@@ -1,0 +1,1367 @@
+namespace SparkyEdit.TimelinePanel.Features;
+
+using SparkyEdit.TimelinePanel.Core;
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
+public struct GpuItemInstance
+{
+    public Vector4 Bounds;      // x: StartFrame, y: ScreenY, z: EndFrame, w: Height
+    public Vector4 BodyColor;   // R, G, B, A
+    public Vector4 HeaderColor; // R, G, B, A
+    public Vector4 ItemState;   // x: SelectMode, y: EdgeHover + framesPerTile*10, z: ItemType, w: SpeedPct
+    public Vector4 Display;     // x: Opacity, y: TitleWidth, z: TitleSlot, w: Flags
+    public Vector4 Media;       // x: ThumbnailAspect (w/h), yzw reserved (Columns, Rows, ...)
+}
+
+/// <summary>
+/// Requests waveform columns for an audio clip. Column j (clip-local physical pixel) covers source time
+/// [srcStartSec + j*srcSecPerPixel, +srcSecPerPixel). Returns the texture row, or -1 if unavailable.
+/// </summary>
+public delegate int WaveformRowResolver(
+    string path, double srcStartSec, double srcSecPerPixel, int firstColumn, int columnCount, out int channels);
+
+public static class TimelineSceneBuilder
+{
+    /// <summary>True when the clip's asset is selected, or the clip is a sequence clip whose sequence contains (at any depth) a clip that is.</summary>
+    private static bool UsesSelectedAsset(Clip clip, IReadOnlySet<int> selectedIds, Dictionary<SparkyEdit.AssetPanel.SequenceAsset, bool> cache)
+    {
+        if (clip.Asset == null)
+            return false;
+        if (selectedIds.Contains(clip.Asset.Id))
+            return true;
+        if (clip.Asset is not SparkyEdit.AssetPanel.SequenceAsset sequence)
+            return false;
+        if (cache.TryGetValue(sequence, out bool known))
+            return known;
+
+        cache[sequence] = false; // guards against a sequence that (wrongly) contains itself
+        bool found = false;
+        foreach (Clip inner in sequence.Timeline.Clips)
+        {
+            if (UsesSelectedAsset(inner, selectedIds, cache))
+            {
+                found = true;
+                break;
+            }
+        }
+        cache[sequence] = found;
+        return found;
+    }
+
+    /// <summary>Audio clips narrower than this (logical px, visible part only) get no waveform: unreadable and not worth a row.</summary>
+    public const float MinWaveformWidthLogical = 6.0f;
+
+    private struct WaveCandidate
+    {
+        public int ClipIndex;
+        public float VisibleWidthPx;
+    }
+
+    // Scratch buffers reused every frame (the scene is built on the render thread only)
+    [ThreadStatic] private static WaveCandidate[]? _waveCandidates;
+    [ThreadStatic] private static bool[]? _waveAllowed;
+
+    // Widest first; stable tie-break on clip index so near-equal clips don't swap in and out between frames
+    private static readonly Comparer<WaveCandidate> WaveWiderFirst = Comparer<WaveCandidate>.Create((a, b) =>
+    {
+        int byWidth = b.VisibleWidthPx.CompareTo(a.VisibleWidthPx);
+        return byWidth != 0 ? byWidth : a.ClipIndex.CompareTo(b.ClipIndex);
+    });
+
+    public static int BuildScene(
+        TimelineViewState state,
+        TimelineLayout layout,
+        GpuItemInstance[] targetBuffer,
+        Func<string?, int>? resolveThumbSlot = null,
+        WaveformRowResolver? resolveWaveform = null,
+        Func<string?, float>? resolveThumbAspect = null,
+        float dpi = 1.0f,
+        int waveformBudget = int.MaxValue
+    )
+    {
+        int idx = 0;
+        int trackCount = state.Tracks.Count;
+        if (trackCount == 0 || targetBuffer.Length == 0)
+            return 0;
+
+        float rulerHeightPx = MathF.Floor(TimelineLayout.RulerHeightLogical * dpi);
+        float headerHeightPx = MathF.Floor(TimelineLayout.HeaderHeightLogical * dpi);
+        float totalTimelineHeightPx = MathF.Floor(layout.TotalHeight * dpi);
+        float scrollOffsetYPx = MathF.Floor(state.ScrollOffsetY * dpi);
+        int fps = (int)Math.Round(state.Timeline.FrameRate.ToFps());
+        if (fps <= 0) fps = 30;
+
+        // Viewport visible frame boundaries (with 100px padding headroom)
+        float zoom = Math.Max(0.0001f, state.Zoom);
+        float paddingFrames = 100.0f / zoom;
+        float minVisibleFrame = MathF.Max(0.0f, (state.ScrollOffsetX / zoom) - paddingFrames);
+        float maxVisibleFrame = ((state.ScrollOffsetX + state.ViewportWidth) / zoom) + paddingFrames;
+
+        // Optimized O(1) helpers when not in preview mode
+        (int Start, int End) GetClipFrames(Clip clip)
+        {
+            if (state.IsPreview)
+            {
+                for (int k = state.Clips.Count - 1; k >= 0; k--)
+                {
+                    var cv = state.Clips[k];
+                    if (cv.Model == clip && cv.IsPreview && !cv.IsDuplicatePreview)
+                        return (cv.StartFramePreview, cv.EndFramePreview);
+                }
+            }
+            return (clip.Start, clip.End);
+        }
+
+        // previewTrackIndex is set when the clip is being dragged onto a track that does not exist yet
+        Track GetAttachedClipTrack(Clip clip, out int previewTrackIndex)
+        {
+            previewTrackIndex = -1;
+            if (state.IsPreview)
+            {
+                for (int k = state.Clips.Count - 1; k >= 0; k--)
+                {
+                    var cv = state.Clips[k];
+                    if (cv.Model == clip && cv.IsPreview && !cv.IsDuplicatePreview && cv.IsDragging)
+                    {
+                        if (cv.TrackIndexPreview >= 0 && cv.TrackIndexPreview < state.Timeline.Tracks.Count)
+                            return state.Timeline.Tracks[cv.TrackIndexPreview];
+
+                        if (cv.TrackIndexPreview >= state.Timeline.Tracks.Count)
+                            previewTrackIndex = cv.TrackIndexPreview;
+                    }
+                }
+            }
+            return clip.Track;
+        }
+
+        // =========================================================================
+        // 1. TRACK LANE BACKGROUNDS (Item 33)
+        // =========================================================================
+        // Preview-only tracks (a clip drag hovering above the top track) sit on top; the zebra striping runs
+        // through them so the lanes look exactly like they will once the Move has really created the tracks.
+        int previewTrackCount = layout.PreviewTracks.Count;
+        for (int pt = 0; pt < previewTrackCount; pt++)
+        {
+            if (idx >= targetBuffer.Length) break;
+            var pg = layout.PreviewTracks[pt];
+
+            // Lane edges are rounded once, from absolute positions, so a lane's bottom is exactly the next lane's top
+            // (no 1px gap / overlap at fractional DPI or scroll) and the divider below lines up with it
+            float topPx = MathF.Floor(pg.TopY * dpi) - scrollOffsetYPx;
+            float heightPx = MathF.Floor(pg.BottomY * dpi) - scrollOffsetYPx - topPx;
+
+            // Zebra by track number (not by position), so a lane keeps its shade when tracks are added above it
+            Vector4 previewColor =
+                (pg.Index % 2 == 0)
+                    ? new Vector4(0.082f, 0.082f, 0.098f, 1.0f)
+                    : new Vector4(0.068f, 0.068f, 0.084f, 1.0f);
+
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(0, topPx, 0, heightPx),
+                BodyColor = previewColor,
+                ItemState = new Vector4(0.0f, 0.0f, 33.0f, 0.0f),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+
+        for (int t = 0; t < layout.Tracks.Count; t++)
+        {
+            if (idx >= targetBuffer.Length) break;
+            var geom = layout.Tracks[t];
+            var tr = geom.Model;
+
+            float topPx = MathF.Floor(geom.TopY * dpi) - scrollOffsetYPx;
+            float heightPx = MathF.Floor(geom.BottomY * dpi) - scrollOffsetYPx - topPx;
+
+            Vector4 baseColor =
+                (tr.Index % 2 == 0)
+                    ? new Vector4(0.082f, 0.082f, 0.098f, 1.0f)
+                    : new Vector4(0.068f, 0.068f, 0.084f, 1.0f);
+
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(0, topPx, 0, heightPx),
+                BodyColor = baseColor,
+                ItemState = new Vector4(
+        tr.IsLocked ? 1.0f : 0.0f,
+               !tr.IsEnabled ? 1.0f : 0.0f,
+        33.0f,
+        0.0f
+    ),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+
+        // =========================================================================
+        // 2. GAP OVERLAYS (Item 38)
+        // =========================================================================
+        for (int g = 0; g < state.GapViewState.Count; g++)
+        {
+            if (idx >= targetBuffer.Length) break;
+            var gap = state.GapViewState[g].Model;
+            if (gap.End < minVisibleFrame || gap.Start > maxVisibleFrame)
+                continue;
+
+            if (gap.Track != null && layout.TryGetTrackGeometry(gap.Track, out var tGeom))
+            {
+                float topPx = MathF.Floor(tGeom.TopY * dpi) - scrollOffsetYPx;
+                float heightPx = MathF.Floor(tGeom.Height * dpi);
+
+                targetBuffer[idx++] = new GpuItemInstance
+                {
+                    Bounds = new Vector4(gap.Start, topPx, gap.End, heightPx),
+                    BodyColor = new Vector4(0.36f, 0.62f, 1.0f, 0.42f), // selected gap
+                    ItemState = new Vector4(0, 0, 38.0f, 0),
+                    Display = new Vector4(1.0f, 0, 0, 0),
+                };
+            }
+        }
+
+        // Hovered gap (Gap select type): a click would select it. Already selected gaps keep their selection colour.
+        if (state.HoveredGap is { } hoveredGap
+            && idx < targetBuffer.Length
+            && hoveredGap.End >= minVisibleFrame && hoveredGap.Start <= maxVisibleFrame
+            && !TimelineEditor.Gaps.IsSelected(hoveredGap)
+            && hoveredGap.Track != null
+            && layout.TryGetTrackGeometry(hoveredGap.Track, out var hoverGeom))
+        {
+            float hTop = MathF.Floor(hoverGeom.TopY * dpi) - scrollOffsetYPx;
+            float hHeight = MathF.Floor(hoverGeom.Height * dpi);
+
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(hoveredGap.Start, hTop, hoveredGap.End, hHeight),
+                BodyColor = new Vector4(1.0f, 1.0f, 1.0f, 0.16f),
+                ItemState = new Vector4(0, 0, 38.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+
+        // =========================================================================
+        // 3. CLIPS
+        // =========================================================================
+        List<GpuItemInstance>? deferredGhosts = null;
+
+        // ---------------------------------------------------------------------
+        // Waveform row allocation. The waveform texture only has `waveformBudget` rows per frame, so decide up front
+        // which audio clips get one: clips whose visible part is too narrow to read are skipped, and when more
+        // clips remain than rows exist the widest (on screen) win.
+        // ---------------------------------------------------------------------
+        bool[]? waveAllowed = null;
+        if (resolveWaveform != null && waveformBudget > 0)
+        {
+            int clipCountAll = state.Clips.Count;
+            if (_waveCandidates == null || _waveCandidates.Length < clipCountAll)
+                _waveCandidates = new WaveCandidate[Math.Max(clipCountAll, 1024)];
+            if (_waveAllowed == null || _waveAllowed.Length < clipCountAll)
+                _waveAllowed = new bool[Math.Max(clipCountAll, 1024)];
+            else
+                Array.Clear(_waveAllowed, 0, clipCountAll);
+
+            var candidates = _waveCandidates;
+            waveAllowed = _waveAllowed;
+
+            float minWavePx = MinWaveformWidthLogical * dpi;
+            float viewportPxW = state.ViewportWidth * dpi;
+            float viewportPxH = state.ViewportHeight * dpi;
+            int candCount = 0;
+
+            for (int i = 0; i < clipCountAll; i++)
+            {
+                var cv = state.Clips[i];
+                var c = cv.Model;
+                if (c.Type != ClipType.Audio || string.IsNullOrEmpty(cv.PeakFilePath))
+                    continue;
+
+                int clipStart = (cv.IsPreview && !cv.IsDuplicatePreview) ? cv.StartFramePreview : c.Start;
+                int clipEnd = (cv.IsPreview && !cv.IsDuplicatePreview) ? cv.EndFramePreview : c.End;
+                if (clipEnd <= clipStart)
+                    clipEnd = clipStart + 1;
+                if (clipEnd < minVisibleFrame || clipStart > maxVisibleFrame)
+                    continue;
+
+                // Visible horizontal extent in physical pixels
+                float leftPx = (clipStart * zoom - state.ScrollOffsetX) * dpi;
+                float rightPx = (clipEnd * zoom - state.ScrollOffsetX) * dpi;
+                float visibleWidthPx = MathF.Min(rightPx, viewportPxW) - MathF.Max(leftPx, 0.0f);
+                if (visibleWidthPx < minWavePx)
+                    continue;
+
+                // Vertical on-screen test (same geometry as the clip loop below)
+                float slotTopY, slotHeight;
+                if (cv.IsPreview && !cv.IsDuplicatePreview && cv.IsDragging && cv.TrackIndexPreview >= state.Timeline.Tracks.Count)
+                {
+                    if (!layout.TryGetPreviewTrack(cv.TrackIndexPreview, out slotTopY, out slotHeight))
+                        continue;
+                }
+                else
+                {
+                    Track targetTrack = (cv.IsPreview && !cv.IsDuplicatePreview && cv.IsDragging &&
+                                         cv.TrackIndexPreview >= 0 &&
+                                         cv.TrackIndexPreview < state.Timeline.Tracks.Count)
+                        ? state.Timeline.Tracks[cv.TrackIndexPreview]
+                        : c.Track;
+                    if (!layout.TryGetTrackGeometry(targetTrack, out var tGeom))
+                        continue;
+                    slotTopY = tGeom.TopY;
+                    slotHeight = tGeom.Height;
+                }
+
+                float trackTopPx = MathF.Floor(slotTopY * dpi) - scrollOffsetYPx;
+                float trackHeightPx = MathF.Floor(slotHeight * dpi);
+                float clipHeightPx = MathF.Floor(Math.Clamp(trackHeightPx * 0.88f, headerHeightPx, trackHeightPx));
+                float clipTopPx = MathF.Floor(trackTopPx + (trackHeightPx - clipHeightPx) * 0.5f);
+                bool onScreen = viewportPxH <= 0.0f
+                    || (clipTopPx + clipHeightPx > rulerHeightPx && clipTopPx < viewportPxH);
+                if (!onScreen)
+                    continue;
+
+                candidates[candCount++] = new WaveCandidate { ClipIndex = i, VisibleWidthPx = visibleWidthPx };
+            }
+
+            if (candCount > waveformBudget)
+                Array.Sort(candidates, 0, candCount, WaveWiderFirst);
+
+            int granted = Math.Min(candCount, waveformBudget);
+            for (int k = 0; k < granted; k++)
+                waveAllowed[candidates[k].ClipIndex] = true;
+        }
+
+        // Selection borders of fully selected clips: drawn after the transitions (see section 4) so a transition
+        // that overlaps a clip's edge never covers the border
+        List<GpuItemInstance>? clipBorders = null;
+
+        // Assets selected in the asset panel: a clip is outlined in yellow when it uses one, or when it is a sequence
+        // clip whose sequence (at any depth) contains such a clip. The per-build cache keeps the nested lookup cheap.
+        // (nothing is outlined while the asset panel's highlight toggle is off)
+        var assetContext = SparkyEdit.AssetPanel.AssetPanelContext.Instance;
+        System.Collections.Generic.IReadOnlySet<int> selectedAssetIds = assetContext.ShowClipHighlight
+            ? assetContext.SelectedAssetIds
+            : new HashSet<int>();
+        Dictionary<SparkyEdit.AssetPanel.SequenceAsset, bool>? sequenceUsesSelected = null;
+
+        for (int i = 0; i < state.Clips.Count; i++)
+        {
+            if (idx >= targetBuffer.Length) break;
+            var cv = state.Clips[i];
+            var c = cv.Model;
+            for (int pass = 0; pass < 2; pass++)
+            {
+            // Pass 1 only exists for an Alt-drag: the clip itself is drawn in place (pass 0), its ghost follows the pointer (pass 1)
+            if (pass == 1 && !(cv.IsPreview && cv.IsDuplicatePreview))
+                break;
+            bool ghostPass = pass == 1;
+            bool usePreview = cv.IsPreview && (!cv.IsDuplicatePreview || ghostPass);
+
+
+            int clipStart = usePreview ? cv.StartFramePreview : c.Start;
+            int clipEnd = usePreview ? cv.EndFramePreview : c.End;
+            if (clipEnd <= clipStart)
+                clipEnd = clipStart + 1;
+
+            // ⚡ Viewport Culling: Skip offscreen clips instantly
+            if (clipEnd < minVisibleFrame || clipStart > maxVisibleFrame)
+                continue;
+
+            // ⚡ O(1) Track Lookup: cv is already the current item
+            float slotTopY;
+            float slotHeight;
+            bool trackEnabled;
+            bool trackLocked;
+
+            if (usePreview && cv.IsDragging && cv.TrackIndexPreview >= state.Timeline.Tracks.Count)
+            {
+                // Dragged onto a track that does not exist yet: it lives in the preview lanes above the top track
+                if (!layout.TryGetPreviewTrack(cv.TrackIndexPreview, out slotTopY, out slotHeight))
+                    continue;
+
+                trackEnabled = true;
+                trackLocked = false;
+            }
+            else
+            {
+                Track targetTrack = (usePreview && cv.IsDragging &&
+                                     cv.TrackIndexPreview >= 0 &&
+                                     cv.TrackIndexPreview < state.Timeline.Tracks.Count)
+                    ? state.Timeline.Tracks[cv.TrackIndexPreview]
+                    : c.Track;
+
+                if (!layout.TryGetTrackGeometry(targetTrack, out var tGeom))
+                    continue;
+
+                slotTopY = tGeom.TopY;
+                slotHeight = tGeom.Height;
+                trackEnabled = targetTrack.IsEnabled;
+                trackLocked = targetTrack.IsLocked;
+            }
+
+            float trackTopPx = MathF.Floor(slotTopY * dpi) - scrollOffsetYPx;
+            float trackHeightPx = MathF.Floor(slotHeight * dpi);
+
+            float clipHeightPx = MathF.Floor(
+                Math.Clamp(trackHeightPx * 0.88f, headerHeightPx, trackHeightPx)
+            );
+            float clipTopPx = MathF.Floor(trackTopPx + (trackHeightPx - clipHeightPx) * 0.5f);
+
+            float clipPixelWidth = (clipEnd - clipStart) * zoom * dpi;
+
+            float selectMode = cv.ClipHighlightArea switch
+            {
+                ClipSelectType.Full => 1.0f,
+                ClipSelectType.Head => 2.0f,
+                ClipSelectType.Tail => 3.0f,
+                ClipSelectType.Edges => 4.0f,
+                _ => 0.0f,
+            };
+
+            // 1/2 = head/tail edge glow. While resizing, the edge keeps the SAME glow as the hover state (the ghost
+            // preview already signals the resize), so it is driven by the resize edge or the hovered edge only,
+            // never by the selection (selectMode above already shows the selection).
+            float edgeVal = (cv.IsResizing ? cv.ResizeEdge : cv.HoverEdge) switch
+            {
+                ClipEdge.Head => 1.0f,
+                ClipEdge.Tail => 2.0f,
+                _ => 0.0f,
+            };
+
+            // 5 / 6 = the same edge glow in red: this resize cannot extend the clip any further
+            if (cv.IsResizing && cv.ResizeAtLimit && edgeVal > 0.0f)
+                edgeVal += 4.0f;
+
+            int flags = 0;
+            if (!c.IsEnabled) flags |= 1;
+            if (c.LinkId.HasValue) flags |= 2;
+            if (c.GroupId.HasValue) flags |= 4;
+            if (c.IsReversed) flags |= 8;
+            if (!trackEnabled) flags |= 16;
+            if (trackLocked) flags |= 32;
+            if (!c.FxEnabled) flags |= 64;
+
+            bool canShowVisuals = clipPixelWidth >= (28.0f * dpi);
+            int effectiveSourceIn = usePreview ? cv.SourceInPreview : c.SourceIn;
+            // A running rate stretch previews the speed the clip will get (label + waveform follow it)
+            double effectiveSpeed = usePreview && cv.SpeedPreview is double previewSpeed ? previewSpeed : c.Speed;
+
+            bool useFilmstripSheet = false;
+            string? visualPath = null;
+            int tileIndex = 0;
+
+            if (canShowVisuals && cv.FilmstripMode != FilmstripDisplayMode.None)
+            {
+                if (cv.FilmstripMode == FilmstripDisplayMode.Continuous && cv.Filmstrip != null && cv.Filmstrip.Sheets.Count > 0)
+                {
+                    useFilmstripSheet = true;
+                    double sourceInSec = (double)effectiveSourceIn / fps;
+                    var (sheetIdx, tIdx) = cv.Filmstrip.GetLocation(sourceInSec);
+                    visualPath = cv.Filmstrip.Sheets[sheetIdx];
+                    tileIndex = tIdx;
+                }
+                else if (cv.FilmstripMode == FilmstripDisplayMode.HeadFrameOnly)
+                {
+                    if (effectiveSourceIn > 0 && cv.Filmstrip != null && cv.Filmstrip.Sheets.Count > 0)
+                    {
+                        useFilmstripSheet = true;
+                        double sourceInSec = (double)effectiveSourceIn / fps;
+                        var (sheetIdx, tIdx) = cv.Filmstrip.GetLocation(sourceInSec);
+                        visualPath = cv.Filmstrip.Sheets[sheetIdx];
+                        tileIndex = tIdx;
+                    }
+                    else if (!string.IsNullOrEmpty(cv.PosterPath))
+                    {
+                        useFilmstripSheet = false;
+                        visualPath = cv.PosterPath;
+                    }
+                    else if (cv.Filmstrip != null && cv.Filmstrip.Sheets.Count > 0)
+                    {
+                        useFilmstripSheet = true;
+                        visualPath = cv.Filmstrip.Sheets[0];
+                        tileIndex = cv.Filmstrip.TotalFrames > 1 ? 1 : 0;
+                    }
+                }
+            }
+
+            // Waveform rows are a small per-frame budget (see the renderer). Clips on tracks scrolled out of view
+            // (above / below the lane area) are not drawn anyway, so they must not use up rows that on-screen clips need.
+            float viewportHeightPx = state.ViewportHeight * dpi;
+            bool laneOnScreen = viewportHeightPx <= 0.0f
+                || (clipTopPx + clipHeightPx > rulerHeightPx && clipTopPx < viewportHeightPx);
+
+            int mediaSlot = 0;
+            float tileAspect = 0f; // 0 => shader falls back to 16:9
+            float waveRow = 0f, waveFirstCol = 0f, waveCols = 0f;
+            if (c.Type == ClipType.Audio && !string.IsNullOrEmpty(cv.PeakFilePath))
+            {
+                if (resolveWaveform != null && laneOnScreen && waveAllowed != null && waveAllowed[i])
+                {
+                    // Only the on-screen part of the clip is evaluated, one peak pair per physical pixel column,
+                    // so detail depends on zoom only - never on how long the audio is.
+                    double clipLeftPx = ((double)clipStart * zoom - state.ScrollOffsetX) * dpi;
+                    double clipWidthPx = Math.Max(1.0, clipPixelWidth);
+                    double viewportPx = Math.Max(1.0, state.ViewportWidth * dpi);
+
+                    int firstCol = Math.Max(0, (int)Math.Floor(-clipLeftPx) - 1);
+                    int lastCol = (int)Math.Ceiling(Math.Min(clipWidthPx, viewportPx - clipLeftPx)) + 1;
+                    lastCol = Math.Min(lastCol, (int)Math.Ceiling(clipWidthPx));
+                    int colCount = lastCol - firstCol;
+
+                    if (colCount > 0)
+                    {
+                        double speed = effectiveSpeed > 0.0 ? effectiveSpeed : 1.0;
+                        double srcSecPerPx = speed / ((double)zoom * dpi * fps);
+                        double srcInSec = (double)effectiveSourceIn / fps;
+                        double srcStart = srcInSec;
+                        if (c.IsReversed)
+                        {
+                            srcStart = srcInSec + (clipEnd - clipStart) * speed / fps;
+                            srcSecPerPx = -srcSecPerPx;
+                        }
+
+                        int row = resolveWaveform(cv.PeakFilePath, srcStart, srcSecPerPx, firstCol, colCount, out int waveChannels);
+                        if (row >= 0)
+                        {
+                            flags |= 256;
+                            // Waveform clips reuse Media.x as the lane mode: 1 = mono, 2 = stereo (two lanes), 3 = stereo combined (one lane)
+                            tileAspect = (waveChannels == 2 && state.CombineWaveformChannels) ? 3f : waveChannels;
+                            waveRow = row;
+                            waveFirstCol = firstCol;
+                            waveCols = Math.Min(colCount, 8192);
+                        }
+                    }
+                }
+            }
+            else if (!string.IsNullOrEmpty(visualPath))
+            {
+                int tSlot = resolveThumbSlot?.Invoke(visualPath) ?? 0;
+                if (tSlot >= 0)
+                {
+                    flags |= 128;
+                    if (cv.FilmstripMode == FilmstripDisplayMode.Continuous && useFilmstripSheet)
+                        flags |= 512;
+                    if (useFilmstripSheet)
+                        flags |= 1024;
+                    mediaSlot = tSlot;
+                    tileAspect = resolveThumbAspect?.Invoke(visualPath) ?? 0f;
+                }
+            }
+
+            flags |= ((tileIndex & 63) << 11);
+            flags |= ((mediaSlot & 31) << 17);
+
+            // Pack framesPerTile (IntervalSeconds * fps) into edgeVal (base 10)
+            int framesPerTile = (int)Math.Max(1, Math.Round((cv.Filmstrip?.IntervalSeconds ?? 2.0f) * fps));
+            float packedEdgeVal = edgeVal + (framesPerTile * 10.0f);
+
+            float speedPct = (float)Math.Round(effectiveSpeed * 100.0);
+            (Vector4 body, Vector4 head) = ResolveColors(c.Color, c.Type);
+            float titleSlot = (float)i;
+
+            if (usePreview && (cv.IsDragging || cv.IsResizing))
+            {
+                deferredGhosts ??= [];
+
+                // A clip the running resize will delete on release: faded and tinted red
+                float ghostAlpha = 0.65f;
+                if (cv.IsDeletePreview)
+                {
+                    var red = new Vector4(0.86f, 0.18f, 0.18f, 1.0f);
+                    body = Vector4.Lerp(body, red, 0.6f);
+                    head = Vector4.Lerp(head, red, 0.6f);
+                    ghostAlpha = 0.35f;
+                }
+
+                if (selectMode == 1.0f)
+                {
+                    clipBorders ??= [];
+                    clipBorders.Add(
+                        new GpuItemInstance
+                        {
+                            Bounds = new Vector4(clipStart, clipTopPx, clipEnd, clipHeightPx),
+                            ItemState = new Vector4(0, 0, 40.0f, 0),
+                            Display = new Vector4(ghostAlpha, 0, 0, trackEnabled ? 0.0f : 16.0f),
+                        }
+                    );
+                }
+
+                deferredGhosts.Add(
+                    new GpuItemInstance
+                    {
+                        Bounds = new Vector4(clipStart, clipTopPx, clipEnd, clipHeightPx),
+                        BodyColor = body,
+                        HeaderColor = head,
+                        ItemState = new Vector4(selectMode, packedEdgeVal, (float)c.Type, speedPct),
+                        Display = new Vector4(ghostAlpha, cv.TitleWidth, titleSlot, (float)flags),
+                        Media = new Vector4(tileAspect, waveRow, waveFirstCol, waveCols),
+                    }
+                );
+                continue;
+            }
+
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(clipStart, clipTopPx, clipEnd, clipHeightPx),
+                BodyColor = body,
+                HeaderColor = head,
+                ItemState = new Vector4(selectMode, packedEdgeVal, (float)c.Type, speedPct),
+                Display = new Vector4(1.0f, cv.TitleWidth, titleSlot, (float)flags),
+                Media = new Vector4(tileAspect, waveRow, waveFirstCol, waveCols),
+            };
+
+            // Razor tool: the cut line where a click would split this clip (same thin-line item as the markers / guides)
+            if (cv.RazorCutFrame is int razorFrame && idx < targetBuffer.Length)
+            {
+                targetBuffer[idx++] = new GpuItemInstance
+                {
+                    Bounds = new Vector4(razorFrame, clipTopPx, razorFrame, clipHeightPx),
+                    BodyColor = new Vector4(1.0f, 1.0f, 1.0f, 0.95f),
+                    ItemState = new Vector4(0, 0, 30.0f, 0),
+                    Display = new Vector4(1.0f, 0, 0, 0),
+                };
+            }
+
+            if (selectMode == 1.0f)
+            {
+                clipBorders ??= [];
+                clipBorders.Add(
+                    new GpuItemInstance
+                    {
+                        Bounds = new Vector4(clipStart, clipTopPx, clipEnd, clipHeightPx),
+                        ItemState = new Vector4(0, 0, 40.0f, 0),
+                        Display = new Vector4(1.0f, 0, 0, trackEnabled ? 0.0f : 16.0f),
+                    }
+                );
+            }
+            else if (selectedAssetIds.Count > 0 && UsesSelectedAsset(c, selectedAssetIds, sequenceUsesSelected ??= []))
+            {
+                // Its asset is selected in the asset panel: the same border as a selected clip, in yellow
+                clipBorders ??= [];
+                clipBorders.Add(
+                    new GpuItemInstance
+                    {
+                        Bounds = new Vector4(clipStart, clipTopPx, clipEnd, clipHeightPx),
+                        BodyColor = new Vector4(1.0f, 0.85f, 0.1f, 1.0f),
+                        ItemState = new Vector4(0, 0, 40.0f, 0),
+                        Display = new Vector4(1.0f, 0, 0, trackEnabled ? 0.0f : 16.0f),
+                    }
+                );
+            }
+            }
+        }
+
+        // =========================================================================
+        // 4. TRANSITIONS
+        // =========================================================================
+        // A transition that is being resized / slid is drawn after all the others, so it is always on top of them
+        List<GpuItemInstance>? deferredTransitions = null;
+
+        // While clips are being dragged / resized, the transitions are drawn as the engine will leave them on release
+        // (durations clamped to the clip, hidden when the clips no longer touch, ...) instead of from the model.
+        var previewedTransitions = state.IsPreview ? TransitionPreviewResolver.Resolve(state) : null;
+
+        for (int i = 0; i < state.Transitions.Count; i++)
+        {
+            if (idx >= targetBuffer.Length) break;
+            var tv = state.Transitions[i];
+            if (tv.IsHidden)
+                continue;
+            var tr = tv.Model;
+
+            Clip? attachedClip = tr.Type switch
+            {
+                TransitionType.Head => tr.ClipRight,
+                TransitionType.Tail => tr.ClipLeft,
+                _ => tr.ClipLeft ?? tr.ClipRight,
+            };
+
+            int transPreviewTrack = -1;
+            Track? targetTrack = attachedClip != null ? GetAttachedClipTrack(attachedClip, out transPreviewTrack) : tr.Track;
+
+            float transSlotTopY;
+            float transSlotHeight;
+            bool transTrackEnabled;
+            bool transTrackLocked;
+
+            if (transPreviewTrack >= 0)
+            {
+                if (!layout.TryGetPreviewTrack(transPreviewTrack, out transSlotTopY, out transSlotHeight))
+                    continue;
+
+                transTrackEnabled = true;
+                transTrackLocked = false;
+            }
+            else
+            {
+                if (targetTrack == null || !layout.TryGetTrackGeometry(targetTrack, out var tGeom))
+                    continue;
+
+                transSlotTopY = tGeom.TopY;
+                transSlotHeight = tGeom.Height;
+                transTrackEnabled = targetTrack.IsEnabled;
+                transTrackLocked = targetTrack.IsLocked;
+            }
+
+            int leftDur = tv.IsPreview ? tv.LeftDurationPreview : tr.LeftDuration;
+            int rightDur = tv.IsPreview ? tv.RightDurationPreview : tr.RightDuration;
+
+            int transStart;
+            int transEnd;
+
+            if (
+                previewedTransitions != null
+                && !tv.IsPreview
+                && previewedTransitions.TryGetValue(tr, out var predicted)
+            )
+            {
+                // The engine drops this transition on release (clips no longer adjacent / clip gone): do not draw it
+                if (!predicted.Visible)
+                    continue;
+
+                leftDur = predicted.LeftDuration;
+                rightDur = predicted.RightDuration;
+                transStart = predicted.Start;
+                transEnd = predicted.End;
+            }
+            else if (tr.Type == TransitionType.Head)
+            {
+                var (rStart, _) = tr.ClipRight != null ? GetClipFrames(tr.ClipRight) : (0, 0);
+                transStart = rStart - leftDur;
+                transEnd = rStart + rightDur;
+            }
+            else
+            {
+                var (_, lEnd) = tr.ClipLeft != null ? GetClipFrames(tr.ClipLeft) : (0, 0);
+                transStart = lEnd - leftDur;
+                transEnd = lEnd + rightDur;
+            }
+
+            if (transEnd <= transStart)
+                transEnd = transStart + 1;
+
+            // ⚡ Viewport Culling: Skip offscreen transitions
+            if (transEnd < minVisibleFrame || transStart > maxVisibleFrame)
+                continue;
+
+            float trackTopPx = MathF.Floor(transSlotTopY * dpi) - scrollOffsetYPx;
+            float trackHeightPx = MathF.Floor(transSlotHeight * dpi);
+
+            float clipHeightPx = MathF.Floor(
+                Math.Clamp(trackHeightPx * 0.88f, headerHeightPx, trackHeightPx)
+            );
+            float clipTopPx = MathF.Floor(trackTopPx + (trackHeightPx - clipHeightPx) * 0.5f);
+
+            bool fullHeight = trackHeightPx < MathF.Floor(42.0f * dpi);
+            float transTopPx = fullHeight ? clipTopPx : clipTopPx + headerHeightPx;
+            float transHeightPx = (clipTopPx + clipHeightPx) - transTopPx;
+
+            float cutRatio =
+                (leftDur + rightDur) > 0 ? (float)leftDur / (leftDur + rightDur) : 0.5f;
+
+            float edgeVal = tv.Highlight switch
+            {
+                TransitionHighlight.LeftEdge => 1.0f,
+                TransitionHighlight.RightEdge => 2.0f,
+                _ => 0.0f,
+            };
+
+            float itemType = tr.Type switch
+            {
+                TransitionType.Head => 11.0f,
+                TransitionType.Tail => 12.0f,
+                _ => 10.0f,
+            };
+
+            float statusVal =
+                (tr.IsSelected ? 1.0f : 0.0f)
+                + (tv.Highlight == TransitionHighlight.Hotspot ? 2.0f : 0.0f);
+            Vector4 bodyColor = tr.IsSelected
+                ? new Vector4(0.078f, 0.137f, 0.235f, 0.765f)
+                : (
+                    edgeVal > 0 || tv.Highlight == TransitionHighlight.Hotspot
+                        ? new Vector4(0.059f, 0.090f, 0.165f, 0.667f)
+                        : new Vector4(0.039f, 0.059f, 0.102f, 0.569f)
+                );
+
+            float transFlags = 0f;
+            if (!transTrackEnabled)
+                transFlags += 16f;
+            if (transTrackLocked)
+                transFlags += 32f;
+
+            int titleIdx = 0;
+            string transName = tr.Asset?.Name ?? string.Empty;
+            if (transName.Contains("Black", StringComparison.OrdinalIgnoreCase))
+                titleIdx = 1;
+            else if (transName.Contains("White", StringComparison.OrdinalIgnoreCase))
+                titleIdx = 2;
+            else if (transName.Contains("Wipe", StringComparison.OrdinalIgnoreCase))
+                titleIdx = 3;
+
+            var transInstance = new GpuItemInstance
+            {
+                Bounds = new Vector4(transStart, transTopPx, transEnd, transHeightPx),
+                BodyColor = bodyColor,
+                HeaderColor = new Vector4(0.9f, 0.9f, 0.9f, 0.8f),
+                ItemState = new Vector4(statusVal, edgeVal, itemType, cutRatio),
+                Display = new Vector4(1.0f, fullHeight ? 1.0f : 0.0f, (float)titleIdx, transFlags),
+            };
+
+            if (tv.IsPreview && (tv.IsResizing || tv.IsDragging))
+            {
+                deferredTransitions ??= [];
+                deferredTransitions.Add(transInstance);
+            }
+            else
+            {
+                targetBuffer[idx++] = transInstance;
+            }
+        }
+
+        if (deferredTransitions != null)
+        {
+            for (int i = 0; i < deferredTransitions.Count && idx < targetBuffer.Length; i++)
+                targetBuffer[idx++] = deferredTransitions[i];
+        }
+
+        // Clip selection borders go on top of the transitions
+        if (clipBorders != null)
+        {
+            for (int i = 0; i < clipBorders.Count && idx < targetBuffer.Length; i++)
+                targetBuffer[idx++] = clipBorders[i];
+        }
+
+        // =========================================================================
+        // 4b. CUT MARKS (Item 38): the selected cuts and the hovered cut, a bar across the clip height at the edit
+        //     point, drawn over the clips and transitions (a cut has no width of its own, so the bar gets one in pixels)
+        // =========================================================================
+        float cutHalfFrames = 3.0f / zoom;
+        int cutMarkCount = state.CutViewState.Count + 1;
+        for (int cm = 0; cm < cutMarkCount; cm++)
+        {
+            if (idx >= targetBuffer.Length) break;
+
+            Cut? cutMark;
+            Vector4 cutColor;
+            if (cm < state.CutViewState.Count)
+            {
+                cutMark = state.CutViewState[cm].Model;
+                cutColor = new Vector4(0.36f, 0.62f, 1.0f, 0.95f); // selected cut
+            }
+            else
+            {
+                // Hovered cut (Cut select type): a click would select it. Already selected cuts keep their selection colour.
+                cutMark = state.HoveredCut;
+                cutColor = new Vector4(1.0f, 1.0f, 1.0f, 0.6f);
+                if (cutMark != null && TimelineEditor.Cuts.IsSelected(cutMark))
+                    cutMark = null;
+            }
+
+            if (cutMark == null)
+                continue;
+
+            int cutFrame = cutMark.Frame;
+            if (cutFrame < minVisibleFrame || cutFrame > maxVisibleFrame)
+                continue;
+
+            if (cutMark.Track == null || !layout.TryGetTrackGeometry(cutMark.Track, out var cutGeom))
+                continue;
+
+            float cutTrackTopPx = MathF.Floor(cutGeom.TopY * dpi) - scrollOffsetYPx;
+            float cutTrackHeightPx = MathF.Floor(cutGeom.Height * dpi);
+            float cutHeightPx = MathF.Floor(Math.Clamp(cutTrackHeightPx * 0.88f, headerHeightPx, cutTrackHeightPx));
+            float cutTopPx = MathF.Floor(cutTrackTopPx + (cutTrackHeightPx - cutHeightPx) * 0.5f);
+
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(cutFrame - cutHalfFrames, cutTopPx, cutFrame + cutHalfFrames, cutHeightPx),
+                BodyColor = cutColor,
+                ItemState = new Vector4(0, 0, 38.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+
+        // =========================================================================
+        // 5. TRACK DIVIDERS (Item 31)
+        // =========================================================================
+        float divHPx = Math.Max(1.0f, MathF.Floor(1.0f * dpi));
+        for (int pt = 0; pt < previewTrackCount; pt++)
+        {
+            if (idx >= targetBuffer.Length) break;
+            float previewSepY = MathF.Floor(layout.PreviewTracks[pt].BottomY * dpi) - scrollOffsetYPx - divHPx;
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(0, previewSepY, 0, divHPx),
+                BodyColor = new Vector4(0.18f, 0.18f, 0.22f, 1.0f),
+                ItemState = new Vector4(0, 0, 31.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+
+        // One divider under EVERY lane (the top lane included, so it is separated from the one below it)
+        for (int t = layout.Tracks.Count - 1; t >= 0; t--)
+        {
+            if (idx >= targetBuffer.Length) break;
+            float sepY = MathF.Floor(layout.Tracks[t].BottomY * dpi) - scrollOffsetYPx - divHPx;
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(0, sepY, 0, divHPx),
+                BodyColor = new Vector4(0.18f, 0.18f, 0.22f, 1.0f),
+                ItemState = new Vector4(0, 0, 31.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+
+        if (deferredGhosts != null)
+        {
+            for (int i = 0; i < deferredGhosts.Count; i++)
+            {
+                if (idx >= targetBuffer.Length) break;
+                targetBuffer[idx++] = deferredGhosts[i];
+            }
+        }
+
+        // =========================================================================
+        // 6. MARQUEE SELECTION (Item 32)
+        // =========================================================================
+        if (state.ActiveMarquee.HasValue && idx < targetBuffer.Length)
+        {
+            var m = state.ActiveMarquee.Value;
+
+            // Snap every edge to a whole physical pixel. The border is a fixed whole number of pixels thick, so a
+            // fractional quad origin / size would make it flicker between 1 and 2 px as the pointer moves.
+            float minXPx = MathF.Round(m.MinX * dpi);
+            float maxXPx = MathF.Round(m.MaxX * dpi);
+            float minAllowedY = rulerHeightPx;
+            float maxAllowedY = totalTimelineHeightPx;
+
+            float minYPx = MathF.Round(Math.Clamp(m.MinY * dpi, minAllowedY, maxAllowedY));
+            float maxYPx = MathF.Round(Math.Clamp(m.MaxY * dpi, minAllowedY, maxAllowedY));
+
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(
+                    minXPx,
+                    minYPx,
+                    MathF.Max(1.0f, maxXPx - minXPx),
+                    MathF.Max(1.0f, maxYPx - minYPx)
+                ),
+                BodyColor = new Vector4(0.15f, 0.45f, 0.85f, 0.25f),
+                HeaderColor = new Vector4(0.22f, 0.74f, 0.97f, 0.90f),
+                ItemState = new Vector4(0, 0, 32.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+
+        // =========================================================================
+        // 7. RULER (Drawn after tracks: stays pinned at top)
+        // =========================================================================
+        if (idx < targetBuffer.Length)
+        {
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(0, 0, 0, rulerHeightPx),
+                BodyColor = new Vector4(0.102f, 0.102f, 0.125f, 1.0f),
+                ItemState = new Vector4(0, 0, 34.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+
+        if (idx < targetBuffer.Length)
+        {
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(0, rulerHeightPx - divHPx, 0, divHPx),
+                BodyColor = new Vector4(0.176f, 0.176f, 0.216f, 1.0f),
+                ItemState = new Vector4(0, 0, 31.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+
+        float scroll = state.ScrollOffsetX;
+        float viewportW = state.ViewportWidth;
+
+        int firstFrame = Math.Max(0, (int)Math.Floor(scroll / zoom));
+        int lastFrame = (int)Math.Ceiling((scroll + viewportW) / zoom);
+
+        // Label geometry (logical px). The frame-0 label is left-aligned just right of its tick, every other
+        // label is centered on its tick. For the first centered label to clear the origin label we need:
+        //   originInset + labelW (origin label's right edge) + gap + halfLabelW (next label's left half) <= spacing
+        const float labelW = 71.0f;
+        const float halfLabelW = labelW * 0.5f;
+        const float originLabelInset = 2.0f;   // must match the Item 36 shader offset for the origin label
+        const float labelGap = 8.0f;
+        const float minMajorSpacing = originLabelInset + labelW + labelGap + halfLabelW;
+
+        int step = GetAdaptiveStep(zoom, fps, minMajorSpacing);
+        int subDivisions = GetSubdivisions(step, zoom);
+        int subStep = Math.Max(1, step / subDivisions);
+        int startFrame = (firstFrame / step) * step;
+
+        float majorTickHPx = MathF.Floor(12.0f * dpi);
+        float majorTickTopY = rulerHeightPx - majorTickHPx;
+        float minorTickHPx = MathF.Floor(6.0f * dpi);
+        float minorTickTopY = rulerHeightPx - minorTickHPx;
+
+        // Labels sit a FIXED gap above the major ticks (so the gap never depends on the ruler height); the playhead
+        // cap (bottom 14px of the ruler) stays below them.
+        float labelHPx = MathF.Floor(16.0f * dpi);
+        float labelGapPx = MathF.Floor(LabelToTickGapLogical * dpi);
+        float labelTopY = majorTickTopY - labelGapPx - labelHPx;
+
+        for (int f = startFrame; f <= lastFrame; f += subStep)
+        {
+            if (idx >= targetBuffer.Length - 2) break;
+            float tickX = (f * zoom) - scroll;
+            bool isMajor = (f % step) == 0;
+
+            if (isMajor)
+            {
+                if (tickX >= -2.0f && tickX <= viewportW + 2.0f)
+                {
+                    targetBuffer[idx++] = new GpuItemInstance
+                    {
+                        Bounds = new Vector4(f, majorTickTopY, f, majorTickHPx),
+                        BodyColor = new Vector4(0.392f, 0.392f, 0.471f, 1.0f),
+                        ItemState = new Vector4(1.0f, 0, 35.0f, 0),
+                        Display = new Vector4(1.0f, 0, 0, 0),
+                    };
+                }
+
+                bool isOrigin = f == 0;
+                float labelLeft = isOrigin ? tickX + originLabelInset : tickX - halfLabelW;
+                float labelRight = isOrigin ? tickX + originLabelInset + labelW : tickX + halfLabelW;
+
+                if (labelRight >= 0.0f && labelLeft <= viewportW)
+                {
+                    targetBuffer[idx++] = new GpuItemInstance
+                    {
+                        Bounds = new Vector4(f, labelTopY, f, labelHPx),
+                        BodyColor = new Vector4(0.627f, 0.627f, 0.706f, 1.0f),
+                        ItemState = new Vector4(f, fps, 36.0f, isOrigin ? 1.0f : 0.0f),
+                        Display = new Vector4(1.0f, step, 0, 0), // y = ruler step in frames: decides whether a frame count is shown
+                    };
+                }
+            }
+            else
+            {
+                if (tickX >= -2.0f && tickX <= viewportW + 2.0f)
+                {
+                    targetBuffer[idx++] = new GpuItemInstance
+                    {
+                        Bounds = new Vector4(f, minorTickTopY, f, minorTickHPx),
+                        BodyColor = new Vector4(0.235f, 0.235f, 0.294f, 1.0f),
+                        ItemState = new Vector4(0.0f, 0, 35.0f, 0),
+                        Display = new Vector4(1.0f, 0, 0, 0),
+                    };
+                }
+            }
+        }
+
+        // =========================================================================
+        // 8. PLAYHEAD NEEDLE & CAP BADGE (Items 30 & 37)
+        // =========================================================================
+        if (idx < targetBuffer.Length - 2)
+        {
+            // Work area (In / Out points). Drawn before markers, snap guides and the playhead so those stay on top.
+            AppendWorkArea(
+                state,
+                targetBuffer,
+                ref idx,
+                rulerHeightPx,
+                divHPx,
+                Math.Max(totalTimelineHeightPx, state.ViewportHeight * dpi),
+                dpi,
+                minVisibleFrame,
+                maxVisibleFrame
+            );
+
+            // Markers: a flag at the bottom of the ruler (the playhead-cap pentagon, smaller) in the marker's colour, plus a
+            // faint line down through the lanes. Selected markers are lightened and get a stronger line. Drawn before the
+            // snap guides and the playhead so those stay on top.
+            var sceneMarkers = state.Timeline.Markers;
+            float mkFlagH = MathF.Floor(10.0f * dpi);
+            float mkFlagTopY = rulerHeightPx - mkFlagH;
+            float mkLineH = Math.Max(totalTimelineHeightPx, state.ViewportHeight * dpi) - rulerHeightPx;
+            var mkDragSet = state.MarkerDragSet;
+            int mkDragDelta = state.MarkerDragDelta;
+            for (int mkI = 0; mkI < sceneMarkers.Count && idx < targetBuffer.Length - 6; mkI++)
+            {
+                Marker mk = sceneMarkers[mkI];
+                int mkStart = mk.Start + (mkDragSet != null && mkDragSet.Contains(mk) ? mkDragDelta : 0);
+                if (mkStart < minVisibleFrame || mkStart > maxVisibleFrame)
+                    continue;
+
+                Vector4 mkColor = ResolveColors(mk.Color, ClipType.Video).Header;
+                if (mk.IsSelected)
+                    mkColor = Vector4.Lerp(mkColor, Vector4.One, 0.45f);
+                else if (ReferenceEquals(state.HoveredMarker, mk))
+                    mkColor = Vector4.Lerp(mkColor, Vector4.One, 0.22f);
+
+                targetBuffer[idx++] = new GpuItemInstance
+                {
+                    Bounds = new Vector4(mkStart, rulerHeightPx, mkStart, mkLineH),
+                    BodyColor = new Vector4(mkColor.X, mkColor.Y, mkColor.Z, mk.IsSelected ? 0.55f : 0.30f),
+                    ItemState = new Vector4(0, 0, 30.0f, 0),
+                    Display = new Vector4(1.0f, 0, 0, 0),
+                };
+
+                targetBuffer[idx++] = new GpuItemInstance
+                {
+                    Bounds = new Vector4(mkStart, mkFlagTopY, mkStart, mkFlagH),
+                    BodyColor = new Vector4(mkColor.X, mkColor.Y, mkColor.Z, 1.0f),
+                    ItemState = new Vector4(0, 0, 37.0f, 0),
+                    Display = new Vector4(1.0f, 0, 0, 0),
+                };
+            }
+
+            // Snap guide(s): a thin amber line through the ruler and all lanes while a drag is snapped
+            var guides = state.SnapGuideFrames;
+            float guideCapH = MathF.Floor(14.0f * dpi);
+            float guideTopY = MathF.Floor((rulerHeightPx - guideCapH) + guideCapH * 0.50f);
+            float guideH = Math.Max(totalTimelineHeightPx, state.ViewportHeight * dpi) - guideTopY;
+            for (int g = 0; g < guides.Count && idx < targetBuffer.Length - 3; g++)
+            {
+                targetBuffer[idx++] = new GpuItemInstance
+                {
+                    Bounds = new Vector4(guides[g], guideTopY, guides[g], guideH),
+                    BodyColor = new Vector4(1.0f, 0.74f, 0.10f, 1.0f),
+                    ItemState = new Vector4(0, 0, 30.0f, 0),
+                    Display = new Vector4(1.0f, 0, 0, 0),
+                };
+            }
+
+            int playheadFrame = state.IsScrubbing
+                ? state.PlayheadFramePreview
+                : state.Timeline.PlayheadPosition;
+            // Buzz offset (logical px -> frames); 0 except while Playhead.Buzz() is running
+            float playhead = playheadFrame + state.PlayheadOffsetPx / zoom;
+
+            // Normal cyan, blended toward red while Playhead.Buzz() is running
+            float alert = Math.Clamp(state.PlayheadAlert, 0.0f, 1.0f);
+            var playheadColor = Vector4.Lerp(
+                new Vector4(0.04f, 0.71f, 0.83f, 1.0f),
+                new Vector4(0.94f, 0.27f, 0.27f, 1.0f),
+                alert
+            );
+            // The cap lives in the bottom of the ruler, below the timecode labels,
+            // so it never covers a timestamp. The needle starts where the cap starts to taper (same colour => no seam).
+            float capHeight = MathF.Floor(14.0f * dpi);
+            float capTopY = rulerHeightPx - capHeight;
+            float needleTopY = MathF.Floor(capTopY + capHeight * 0.50f);
+            float needleHeight =
+                Math.Max(totalTimelineHeightPx, state.ViewportHeight * dpi) - needleTopY;
+
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(playhead, needleTopY, playhead, needleHeight),
+                BodyColor = playheadColor,
+                ItemState = new Vector4(0, 0, 30.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+
+            targetBuffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(playhead, capTopY, playhead, capHeight),
+                BodyColor = playheadColor,
+                ItemState = new Vector4(0, 0, 37.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+
+        return idx;
+    }
+
+    // Soft blue-white: distinct from the cyan playhead, the amber snap guides and every clip / marker label colour.
+    private static readonly Vector4 WorkAreaColor = new(0.78f, 0.84f, 0.98f, 1.0f);
+
+    /// <summary>Fixed distance (logical px) between the bottom of a timecode label and the top of the major tick under it.</summary>
+    private const float LabelToTickGapLogical = 4.0f;
+
+    /// <summary>
+    /// Draws the work area (In / Out points) :
+    ///   * a "[" flag at In and a "]" flag at Out at the bottom of the ruler (serifs point into the area),
+    ///   * when both are set: a strip joining the two flags along the bottom of the ruler plus a faint tint over the ruler,
+    ///   * a thin line down through the lanes at each point (Out is exclusive: its line sits on the left edge of frame Out).
+    /// With only one point set only that flag + line are drawn: the other end is undefined, so no range is implied.
+    /// When both are set, everything outside the area (ruler and lanes) is also dimmed slightly.
+    /// Instances emitted: up to 8.
+    /// </summary>
+    private static void AppendWorkArea(
+        TimelineViewState state,
+        GpuItemInstance[] buffer,
+        ref int idx,
+        float rulerHeightPx,
+        float dividerHeightPx,
+        float laneBottomPx,
+        float dpi,
+        float minVisibleFrame,
+        float maxVisibleFrame
+    )
+    {
+        int? wIn = state.Timeline.WorkAreaIn;
+        int? wOut = state.Timeline.WorkAreaOut;
+        if (wIn == null && wOut == null)
+            return;
+        if (idx > buffer.Length - 8)
+            return;
+
+        // Bottom edge of the ruler's content area (just above the divider line)
+        float rulerContentBottomY = rulerHeightPx - dividerHeightPx;
+        // Must match "serifT" in the item 39 fragment shader
+        float serifPx = Math.Max(1.0f, MathF.Floor(WorkAreaSerifPx * dpi));
+        float flagH = Math.Max(2.0f * serifPx + 2.0f, MathF.Floor(14.0f * dpi));
+        float flagTopY = rulerContentBottomY - flagH;
+        float laneLineH = laneBottomPx - rulerHeightPx;
+
+        // Range strip + ruler tint (only when the area is fully defined)
+        if (wIn is int a && wOut is int b && b > a && b >= minVisibleFrame && a <= maxVisibleFrame)
+        {
+            // Clamp to the visible window so a huge area never becomes a huge quad
+            float x0 = MathF.Max(a, minVisibleFrame);
+            float x1 = MathF.Min(b, maxVisibleFrame);
+
+            // Dim everything outside the work area (ruler + lanes). Drawn first so the range strip, flags and lines stay crisp.
+            if (a > minVisibleFrame)
+            {
+                buffer[idx++] = new GpuItemInstance
+                {
+                    Bounds = new Vector4(minVisibleFrame, 0, a, laneBottomPx),
+                    BodyColor = new Vector4(0, 0, 0, WorkAreaDimAlpha),
+                    ItemState = new Vector4(0, 0, 38.0f, 0),
+                    Display = new Vector4(1.0f, 0, 0, 0),
+                };
+            }
+            if (b < maxVisibleFrame)
+            {
+                buffer[idx++] = new GpuItemInstance
+                {
+                    Bounds = new Vector4(b, 0, maxVisibleFrame, laneBottomPx),
+                    BodyColor = new Vector4(0, 0, 0, WorkAreaDimAlpha),
+                    ItemState = new Vector4(0, 0, 38.0f, 0),
+                    Display = new Vector4(1.0f, 0, 0, 0),
+                };
+            }
+
+            buffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(x0, 0, x1, rulerContentBottomY),
+                BodyColor = new Vector4(WorkAreaColor.X, WorkAreaColor.Y, WorkAreaColor.Z, 0.10f),
+                ItemState = new Vector4(0, 0, 38.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+
+            buffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(x0, rulerContentBottomY - serifPx, x1, serifPx),
+                BodyColor = new Vector4(WorkAreaColor.X, WorkAreaColor.Y, WorkAreaColor.Z, 0.90f),
+                ItemState = new Vector4(0, 0, 38.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+
+        for (int k = 0; k < 2; k++)
+        {
+            bool isOut = k == 1;
+            int? point = isOut ? wOut : wIn;
+            if (point is not int frame || frame < minVisibleFrame || frame > maxVisibleFrame)
+                continue;
+
+            buffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(frame, rulerHeightPx, frame, laneLineH),
+                BodyColor = new Vector4(WorkAreaColor.X, WorkAreaColor.Y, WorkAreaColor.Z, 0.55f),
+                ItemState = new Vector4(0, 0, 30.0f, 0),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+
+            buffer[idx++] = new GpuItemInstance
+            {
+                Bounds = new Vector4(frame, flagTopY, frame, flagH),
+                BodyColor = WorkAreaColor,
+                ItemState = new Vector4(0, 0, 39.0f, isOut ? 1.0f : 0.0f),
+                Display = new Vector4(1.0f, 0, 0, 0),
+            };
+        }
+    }
+
+    // Thickness (logical px) of the bracket serifs and of the strip joining them
+    private const float WorkAreaSerifPx = 3.0f;
+
+    // Black overlay strength for the area outside a fully defined work area
+    private const float WorkAreaDimAlpha = 0.28f;
+
+    private static int GetAdaptiveStep(float zoom, int fps, float minLabelSpacing)
+    {
+        int[] steps =
+        [
+            1, 2, 5, 10, 15,
+            fps, fps * 2, fps * 5, fps * 10, fps * 15, fps * 30,
+            fps * 60, fps * 120, fps * 300, fps * 600, fps * 900, fps * 1800, fps * 3600,
+        ];
+
+        for (int i = 0; i < steps.Length; i++)
+        {
+            if (steps[i] * zoom >= minLabelSpacing)
+                return steps[i];
+        }
+
+        int maxStep = steps[^1];
+        int mult = (int)MathF.Ceiling(minLabelSpacing / (maxStep * zoom));
+        return maxStep * Math.Max(1, mult);
+    }
+
+    private static int GetSubdivisions(int step, float zoom)
+    {
+        float majorSpacing = step * zoom;
+        if (majorSpacing >= 200.0f)
+            return (step % 10 == 0) ? 10 : ((step % 5 == 0) ? 5 : ((step % 2 == 0) ? 2 : 1));
+        if (majorSpacing >= 100.0f)
+            return (step % 5 == 0) ? 5 : ((step % 2 == 0) ? 2 : 1);
+        if (majorSpacing >= 50.0f && step % 2 == 0)
+            return 2;
+
+        return 1;
+    }
+
+    private static (Vector4 Body, Vector4 Header) ResolveColors(LabelColor? label, ClipType type)
+    {
+        LabelColor resolved =
+            label
+            ?? type switch
+            {
+                ClipType.Video => LabelColor.Sky,
+                ClipType.Audio => LabelColor.Green,
+                ClipType.Image => LabelColor.Pink,
+                ClipType.Text => LabelColor.Orange,
+                ClipType.ThreeD => LabelColor.Purple,
+                ClipType.Adjustment => LabelColor.Amber,
+                ClipType.Sequence => LabelColor.Teal,
+                ClipType.Vector => LabelColor.Lime,
+                _ => LabelColor.Blue,
+            };
+
+        return resolved switch
+        {
+            LabelColor.Sky => (new(0.06f, 0.22f, 0.35f, 1f), new(0.14f, 0.55f, 0.85f, 1f)),
+            LabelColor.Green => (new(0.08f, 0.26f, 0.15f, 1f), new(0.16f, 0.65f, 0.38f, 1f)),
+            LabelColor.Pink => (new(0.28f, 0.10f, 0.20f, 1f), new(0.85f, 0.25f, 0.55f, 1f)),
+            LabelColor.Orange => (new(0.30f, 0.16f, 0.06f, 1f), new(0.88f, 0.45f, 0.18f, 1f)),
+            LabelColor.Purple => (new(0.18f, 0.10f, 0.32f, 1f), new(0.55f, 0.38f, 0.88f, 1f)),
+            LabelColor.Yellow => (new(0.28f, 0.22f, 0.05f, 1f), new(0.82f, 0.68f, 0.10f, 1f)),
+            LabelColor.Red => (new(0.32f, 0.08f, 0.08f, 1f), new(0.88f, 0.22f, 0.22f, 1f)),
+            LabelColor.Amber => (new(0.38f, 0.24f, 0.08f, 1f), new(0.92f, 0.62f, 0.14f, 1f)),
+            LabelColor.Lime => (new(0.18f, 0.28f, 0.06f, 1f), new(0.50f, 0.78f, 0.12f, 1f)),
+            LabelColor.Emerald => (new(0.06f, 0.26f, 0.18f, 1f), new(0.10f, 0.70f, 0.45f, 1f)),
+            LabelColor.Teal => (new(0.06f, 0.24f, 0.24f, 1f), new(0.10f, 0.65f, 0.65f, 1f)),
+            LabelColor.Cyan => (new(0.05f, 0.24f, 0.30f, 1f), new(0.10f, 0.68f, 0.82f, 1f)),
+            LabelColor.Blue => (new(0.08f, 0.18f, 0.38f, 1f), new(0.22f, 0.48f, 0.90f, 1f)),
+            LabelColor.Indigo => (new(0.12f, 0.14f, 0.36f, 1f), new(0.38f, 0.42f, 0.88f, 1f)),
+            LabelColor.Magenta => (new(0.28f, 0.08f, 0.28f, 1f), new(0.82f, 0.22f, 0.82f, 1f)),
+            LabelColor.Brown => (new(0.24f, 0.15f, 0.06f, 1f), new(0.60f, 0.38f, 0.12f, 1f)),
+            _ => (new(0.08f, 0.22f, 0.35f, 1f), new(0.14f, 0.55f, 0.85f, 1f)),
+        };
+    }
+}

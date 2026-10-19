@@ -1,0 +1,15 @@
+<UserControl
+    x:Class="SparkyEdit.NotificationViewBlueprint"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid MaxWidth="300" MaxHeight="300" RowDefinitions="30,*,5" x:Name="Root">
+        <Grid Grid.Row="0" Background="Red" ColumnDefinitions="30,*,30" x:Name="Header">
+            <Border Grid.Column="0" Width="20" Height="20" Background="Blue" x:Name="NotificationTypeIcon"/>
+            <Border Grid.Column="1"  Background="Yellow" x:Name="Title"/>
+            <Border Grid.Column="2" Width="20" Height="20" Background="Blue" x:Name="CloseButton"/>
+        </Grid>
+        <Border Grid.Row="1" Background="Green" x:Name="BodyContent"/>
+        <Border Grid.Row="2" Background="Blue" x:Name="ProgressBar"/>
+    </Grid>
+</UserControl>

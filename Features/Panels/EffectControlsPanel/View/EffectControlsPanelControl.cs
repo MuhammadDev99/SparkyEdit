@@ -1,0 +1,1044 @@
+namespace SparkyEdit.EffectControlsPanel;
+
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using SparkyEdit.Helpers;
+using SparkyEdit.Themes;
+using SparkyEdit.TimelinePanel;
+using SparkyEdit.TimelinePanel.Core;
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+/// <summary>
+/// Shows and edits the effect parameters of the selected timeline clips.
+/// The panel never changes the model: every edit goes through <see cref="IEffectCommands"/> (one undo step each) and the panel
+/// re-reads the clips when the change comes back through SyncManager. It keeps no clip state of its own. A field drag is a session
+/// (nothing written until release, Esc reverts); the dragged value is read back from that session, so numbers move live.
+/// UI state (collapsed sections, a field being typed in) is not edit state: never recorded, never saved.
+/// </summary>
+public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLaneActions
+{
+    private readonly IEffectCommands _commands;
+
+    private readonly TextBlock _title;
+    private readonly TextBlock _subtitle;
+    private readonly FxStateButton _fxToggle;
+    private readonly TextBlock _message;
+    private readonly TextBlock _emptyTitle;
+    private readonly Control _emptyState;
+    private readonly Grid _laneHost;
+    private readonly ScrollViewer _scroll;
+    private readonly StackPanel _sectionHost;
+    private readonly KeyframeLaneCanvas _lanes = new();
+    private readonly SpeedCurveEditor _curveEditor = new();
+    private readonly Border _curveToggle;
+    private readonly CurveToggleIcon _curveToggleIcon = new() { IsHitTestVisible = false };
+    private bool _curveOpen; // UI state only: the speed curve panel is shown
+    private readonly Grid _body = new();
+    private readonly Border _corner;
+    private readonly Border _rulerSpacer = new(); // empty room in the scrolling rows where the ruler strip used to be: its scrolled position is where the lane content starts
+    private IReadOnlyList<KeyRef> _curveKeys = []; // the segments (named by their first key) the open speed curve editor works on
+    private Clip? _curveClip;
+    private PanelModel? _model;
+    private readonly EffectShortcutManager _shortcuts;
+    private (EffectRef Fx, string Key)? _activeParam;
+    private string _laneGeometry = string.Empty;
+
+    private readonly List<EffectSectionView> _sections = [];
+    private readonly List<ScrubNumberField> _fieldOrder = [];
+    private string _structureKey = string.Empty;
+
+    // Row hover: worked out from the pointer position over the parameter column (see OnHostPointerMoved)
+    private ParamRowView? _hoverRow;
+    private bool _pointerInHost;
+    private Point _lastViewportPointer;
+
+    private bool _refreshQueued;
+    private bool _dirtyWhileHidden;
+    private bool _updatingHeader;
+    private bool _hasEffects;
+
+    /// <summary>The selection has effects that differ from the defaults (the host puts a dot on the tab).</summary>
+    public event Action<bool>? HasEffectsChanged;
+
+    public EffectControlsPanelControl(IEffectCommands commands)
+    {
+        _commands = commands;
+        _shortcuts = new EffectShortcutManager(commands, () => _activeParam, this);
+
+        Background = ThemeColors.Neutral[1];
+        Focusable = true;
+        ClipToBounds = true;
+
+        // A press anywhere in the panel gives it the keyboard: Delete / Ctrl+A / clipboard must not reach the timeline's clips
+        AddHandler(PointerPressedEvent, (_, _) => SparkyContext.FocusedPanel = AppPanel.Effects, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        _title = new TextBlock
+        {
+            FontSize = 13,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = ThemeColors.Neutral[14],
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        _subtitle = new TextBlock { FontSize = 11, Foreground = ThemeColors.Neutral[10], TextTrimming = TextTrimming.CharacterEllipsis };
+        _fxToggle = new FxStateButton(ToggleState.On);
+        _fxToggle.StateChanged += state =>
+        {
+            if (!_updatingHeader)
+                _commands.SetFxEnabled(_commands.GetTargets(), state == ToggleState.On);
+        };
+        ToolTip.SetTip(_fxToggle, "Turn all effects of the selected clips on or off");
+
+        var titles = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        titles.Children.Add(_title);
+        titles.Children.Add(_subtitle);
+
+        var fxBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        _curveToggle = BuildCurveToggle();
+        fxBox.Children.Add(_curveToggle);
+        fxBox.Children.Add(_fxToggle);
+
+        var headerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(10, 6) };
+        Grid.SetColumn(titles, 0);
+        Grid.SetColumn(fxBox, 1);
+        headerGrid.Children.Add(titles);
+        headerGrid.Children.Add(fxBox);
+
+        var header = new Border
+        {
+            Background = ThemeColors.Neutral[2],
+            BorderBrush = ThemeColors.Neutral[4],
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            MinHeight = 44,
+            Child = headerGrid,
+        };
+
+        _emptyTitle = new TextBlock
+        {
+            FontSize = 13,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = ThemeColors.Neutral[12],
+            TextAlignment = TextAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        _message = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = ThemeColors.Neutral[9],
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MaxWidth = 260,
+        };
+        _emptyState = new StackPanel
+        {
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(24),
+            IsHitTestVisible = false,
+            Children = { BuildEmptyIcon(), _emptyTitle, _message },
+        };
+
+        // Transparent (not null) background: the whole column, gaps between cards and rows included, receives pointer events
+        _sectionHost = new StackPanel { Margin = new Thickness(0, 0, 0, 10), Background = Brushes.Transparent };
+        _sectionHost.AddHandler(PointerMovedEvent, OnHostPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        _sectionHost.PointerExited += (_, _) =>
+        {
+            _pointerInHost = false;
+            SetHoverRow(null, activate: false); // the active row stays: only the hover highlight goes
+        };
+
+        // Parameter rows on the left, keyframe lanes on the right, level with their rows. The lanes are a native (Veldrid) window, which cannot
+        // scroll inside the ScrollViewer: it sits over the viewport (see laneHost below) and is handed where the rows are NOW (PushLanes), so
+        // the ruler strip (row 0, drawn by the lane canvas) and the cards go up with the rows.
+        _corner = new Border
+        {
+            Background = ThemeColors.Neutral[2],
+            BorderBrush = ThemeColors.Neutral[4],
+            BorderThickness = new Thickness(0, 0, 1, 1),
+            Child = BuildCorner(),
+        };
+        // The ruler strip and its corner are PINNED: they stay at the top of the panel while the rows scroll under them. The scrolling content only keeps an
+        // empty spacer of the same height, so the first card starts below the ruler.
+        _corner.Width = 300;
+        _corner.Height = KeyframeLaneCanvas.RulerHeight;
+        _corner.HorizontalAlignment = HorizontalAlignment.Left;
+        _corner.VerticalAlignment = VerticalAlignment.Top;
+        var content = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("300,*"),
+            RowDefinitions = new RowDefinitions($"{KeyframeLaneCanvas.RulerHeight},Auto"),
+        };
+        Grid.SetRow(_rulerSpacer, 0);
+        Grid.SetColumn(_rulerSpacer, 0);
+        Grid.SetRow(_sectionHost, 1);
+        Grid.SetColumn(_sectionHost, 0);
+        content.Children.Add(_rulerSpacer);
+        content.Children.Add(_sectionHost);
+
+        _scroll = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            Content = content,
+        };
+        _sectionHost.LayoutUpdated += (_, _) =>
+        {
+            PushLanes(geometryChangeOnly: true);
+            RefreshHover(); // a collapse / rebuild can move another row under a resting pointer
+        };
+        _scroll.ScrollChanged += (_, _) => RefreshHover(); // so can the wheel
+
+        _lanes.RowPressed += (fx, key) => ((IParamEditor)this).SetActive(fx, key);
+        // Everything the lanes report is CLIP-LOCAL time, shared by all selected clips (second 2 = second 2 of every clip)
+        _lanes.PlayheadRequested += local =>
+        {
+            if (WithTargets() is { } targets)
+                _commands.SetLocalPlayhead(targets, local);
+        };
+        _lanes.MoveRequested += (keys, delta) =>
+        {
+            if (WithTargets() is { } targets)
+                _commands.MoveKeys(targets, keys, delta);
+        };
+        _lanes.DuplicateRequested += (keys, delta) =>
+        {
+            if (WithTargets() is { } targets)
+                _commands.DuplicateKeys(targets, keys, delta);
+        };
+        _lanes.VerticalScrollRequested += notches =>
+        {
+            // Shift+wheel over the lanes: the wheel itself pans them sideways, so the rows scroll from here
+            double max = Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height);
+            _scroll.Offset = new Vector(_scroll.Offset.X, Math.Clamp(_scroll.Offset.Y - (notches * 48), 0, max));
+        };
+        _lanes.EditKeyRequested += (key, value, mask, delta) =>
+        {
+            // A key marker dragged in a speed graph: it moves in time (mask None = value untouched), one undo step
+            if (WithTargets() is { } targets)
+                _commands.EditKey(targets, key, value, mask, delta);
+        };
+        _lanes.DeleteRequested += keys =>
+        {
+            if (WithTargets() is { } targets)
+                _commands.DeleteKeys(targets, keys);
+        };
+        _lanes.InterpolationRequested += (keys, interp) =>
+        {
+            if (WithTargets() is { } targets)
+                _commands.SetKeyInterpolation(targets, keys, interp);
+        };
+        _lanes.ClearKeysRequested += (fx, key) =>
+        {
+            // fx == null: every effect of the clip
+            _commands.ClearKeyframes(_commands.GetTargets(), fx, key);
+        };
+        _lanes.SpeedCurveEditorRequested += OpenCurveEditor;
+        _lanes.SpeedCurveRequested += (keys, curve) =>
+        {
+            if (WithTargets() is { } targets)
+                _commands.SetKeySpeedCurve(targets, keys, curve);
+        };
+
+        // The speed curve panel is docked right of the lanes (its own column: the lane canvas is a native window that paints over anything it overlaps)
+        _lanes.SelectionChanged += RetargetCurveEditor;
+        _curveEditor.Committed += curve =>
+        {
+            if (_curveKeys.Count > 0 && FirstTarget() is { } clip && ReferenceEquals(clip, _curveClip) && WithTargets() is { } targets)
+                _commands.SetKeySpeedCurve(targets, _curveKeys, curve);
+        };
+        _curveEditor.CloseRequested += () => _lanes.Focus();
+
+        // The lane canvas floats over the right column of the viewport. Column 0 has no child, so the rows underneath still get the mouse.
+        // The right margin leaves the scroll bar uncovered (a native window is always drawn on top of Avalonia content).
+        var laneHost = _laneHost = new Grid { ColumnDefinitions = new ColumnDefinitions("300,*,Auto") };
+        Grid.SetColumn(_lanes, 1);
+        _lanes.Margin = new Thickness(0);
+        laneHost.Children.Add(_lanes);
+
+        var dock = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto"), Margin = new Thickness(0, 0, 12, 0) };
+        Grid.SetColumn(_curveEditor, 0);
+        dock.Children.Add(_curveEditor);
+        Grid.SetColumn(dock, 2);
+        laneHost.Children.Add(dock);
+
+        var body = _body;
+        body.ClipToBounds = true;
+        body.Children.Add(_scroll);
+        body.Children.Add(_corner); // over the rows, level with the pinned ruler
+        body.Children.Add(laneHost);
+        body.Children.Add(_emptyState);
+
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        Grid.SetRow(header, 0);
+        Grid.SetRow(body, 1);
+        layout.Children.Add(header);
+        layout.Children.Add(body);
+        Child = layout;
+
+        ApplyModel(ModelBuilder.Build([], 0, null, hasProject: false));
+    }
+
+    // ---- what makes the panel re-read ----
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        PanelShortcuts.Register(_shortcuts);
+        SyncManager.Instance.StateChangeApplied += OnStateChange;
+        SessionManager.Instance.Updated += OnSessionChanged;
+        SessionManager.Instance.Ended += OnSessionChanged;
+        SessionManager.Instance.Cancelled += OnSessionCancelled;
+        TimelineContext.Instance.ActiveTimelineChanged += QueueRefresh;
+        SparkyContext.ActiveProjectChanged += QueueRefresh;
+        EffectControlsContext.Instance.Changed += OnCollapsedChanged;
+        QueueRefresh();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        PanelShortcuts.Unregister(_shortcuts);
+        ClearCurveTargets();
+        SyncManager.Instance.StateChangeApplied -= OnStateChange;
+        SessionManager.Instance.Updated -= OnSessionChanged;
+        SessionManager.Instance.Ended -= OnSessionChanged;
+        SessionManager.Instance.Cancelled -= OnSessionCancelled;
+        TimelineContext.Instance.ActiveTimelineChanged -= QueueRefresh;
+        SparkyContext.ActiveProjectChanged -= QueueRefresh;
+        EffectControlsContext.Instance.Changed -= OnCollapsedChanged;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        // Shown again (the tab was switched back): catch up with whatever changed meanwhile
+        if (change.Property == IsVisibleProperty && !IsVisible)
+            ClearCurveTargets(); // the tab was switched away
+
+        if (change.Property == IsVisibleProperty && IsVisible && _dirtyWhileHidden)
+            QueueRefresh();
+    }
+
+    private void OnStateChange(StateChange change)
+    {
+        // Selection changes arrive as updated clips (SelectType is part of a clip's fingerprint); so do effect edits, undo / redo,
+        // paste and delete. A lock change arrives as an updated track.
+        if (change.UpdatedClips.Count > 0 || change.AddedClips.Count > 0 || change.DeletedClips.Count > 0
+            || change.UpdatedTracks.Count > 0 || change.AddedTimelines.Count > 0 || change.DeletedTimelines.Count > 0
+            || change.UpdatedTimelines.Count > 0) // playhead moves: animated values and key markers follow it
+            QueueRefresh();
+    }
+
+    private void OnSessionChanged(ISession session)
+    {
+        // A marquee drag on the timeline: the panel follows the clips under the band live (see EffectCommands.GetTargets)
+        if (session is EffectScrubSession or MarqueeDragSession)
+            QueueRefresh();
+    }
+
+    private void OnSessionCancelled(ISession session)
+    {
+        if (session is MarqueeDragSession)
+        {
+            QueueRefresh(); // Esc: back to the committed selection
+            return;
+        }
+        if (session is not EffectScrubSession)
+            return;
+
+        // Esc: the fields forget their drag and the numbers snap back to the model
+        foreach (EffectSectionView section in _sections)
+            section.AbortScrub();
+        QueueRefresh();
+    }
+
+    private void OnCollapsedChanged()
+    {
+        foreach (EffectSectionView section in _sections)
+            section.ApplyCollapsed();
+    }
+
+    /// <summary>Coalesced: at most one rebuild per UI tick, however many changes arrive.</summary>
+    private void QueueRefresh()
+    {
+        if (_refreshQueued)
+            return;
+        _refreshQueued = true;
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                _refreshQueued = false;
+                Refresh();
+            },
+            DispatcherPriority.Render
+        );
+    }
+
+    private void Refresh()
+    {
+        if (!IsVisible || VisualRoot == null)
+        {
+            _dirtyWhileHidden = true;
+            return;
+        }
+        _dirtyWhileHidden = false;
+
+        var scrub = SessionManager.Instance.Current as EffectScrubSession;
+        bool hasProject = TimelineContext.Instance.ActiveTimeline != null;
+        IReadOnlyList<Clip> targets = hasProject ? _commands.GetTargets() : [];
+        ApplyModel(ModelBuilder.Build(targets, _commands.PlayheadFrame, scrub, hasProject));
+    }
+
+    // ---- showing a model ----
+
+    private Clip? FirstTarget()
+    {
+        IReadOnlyList<Clip> targets = _commands.GetTargets();
+        return targets.Count > 0 ? targets[0] : null;
+    }
+
+    /// <summary>The selected clips, or null when there are none.</summary>
+    private IReadOnlyList<Clip>? WithTargets()
+    {
+        IReadOnlyList<Clip> targets = _commands.GetTargets();
+        return targets.Count > 0 ? targets : null;
+    }
+
+    /// <summary>Timeline frame of local time 0 on the reference clip (only the ruler's global-time display needs it).</summary>
+    private int LaneStart => _model?.LaneStart ?? 0;
+
+    /// <summary>
+    /// Hands the lane canvas where each card and parameter row sits (measured from the real rows, so the lanes follow wrapping,
+    /// collapsing and scrolling) and what keys the first target has. <paramref name="geometryChangeOnly"/>: called after layout
+    /// passes, which are frequent, so it does nothing unless something moved.
+    /// </summary>
+    private void PushLanes(bool geometryChangeOnly)
+    {
+        _lanes.SetTime(
+            TimelineContext.Instance.ActiveTimeline is { } tl ? (int)Math.Round(tl.FrameRate.ToFps()) : 30,
+            LaneStart,
+            _globalTime
+        );
+
+        if (_model is not { Mode: PanelMode.Ready } model || _sections.Count != model.Sections.Count)
+        {
+            _laneGeometry = string.Empty;
+            _lanes.SetLayout([], [], 1, -1, true);
+            return;
+        }
+
+        var cards = new List<LaneSection>(_sections.Count);
+        var rows = new List<LaneRow>();
+        var sig = new StringBuilder();
+
+        // Where the lane content starts (the rows scroll, the ruler does not): the spacer's top in the canvas' coordinates is 0 or negative
+        double rulerTop = _rulerSpacer.TranslatePoint(default, _lanes) is { } corner ? Math.Min(0, corner.Y) : 0;
+        sig.Append(rulerTop.ToString("F1")).Append('#');
+
+        for (int i = 0; i < _sections.Count; i++)
+        {
+            EffectSectionView view = _sections[i];
+            SectionModel section = model.Sections[i];
+            if (view.TranslatePoint(default, _lanes) is not { } top)
+                continue;
+
+            cards.Add(new LaneSection(top.Y, view.Bounds.Height, EffectSectionView.HeaderHeight + 1, section.Ref, section.Def.Name));
+            sig.Append(top.Y.ToString("F1")).Append(',').Append(view.Bounds.Height.ToString("F1")).Append(';');
+
+            for (int j = 0; j < view.Rows.Count && j < section.Rows.Count; j++)
+            {
+                ParamRowView rowView = view.Rows[j];
+                RowModel rm = section.Rows[j];
+                if (!rowView.IsEffectivelyVisible || !rm.Def.Animatable)
+                    continue;
+                if (rowView.TranslatePoint(default, _lanes) is not { } at)
+                    continue;
+
+                bool dormant = rm.HasDormantKeys && !rm.Animated; // keyframing is off: the keys are shown dimmed and cannot be edited
+                bool editable = !model.IsReadOnly && rm.IsEnabled && !dormant;
+
+                // An open value-graph track: where it sits (the strip under the row) and what the graph needs to scale itself
+                double graphY = 0;
+                double graphH = 0;
+                if (rowView.IsGraphExpanded && rowView.GraphTrack.IsEffectivelyVisible && rowView.GraphTrack.TranslatePoint(default, _lanes) is { } gp)
+                {
+                    graphY = gp.Y;
+                    graphH = rowView.GraphTrack.Bounds.Height;
+                }
+
+                ParamDef d = rm.Def;
+                double softLow = d.SoftMax > d.SoftMin ? d.SoftMin : 0;
+                double softHigh = d.SoftMax > d.SoftMin ? d.SoftMax : 1;
+                rows.Add(new LaneRow(
+                    section.Ref, d.Key, at.Y, ParamRowView.LineHeight, rm.Keys ?? [], rm.Animated, d.IsInterpolable, editable, dormant, d.Label, section.Def.Name,
+                    graphY, graphH, d.Kind, rm.Value, softLow, softHigh, d.Min, d.Max, d.Decimals, d.Unit));
+                sig.Append(at.Y.ToString("F1")).Append('|').Append(graphY.ToString("F1")).Append('/').Append(graphH.ToString("F1")).Append('|');
+            }
+        }
+
+        string geometry = sig.ToString();
+        if (geometryChangeOnly && geometry == _laneGeometry)
+            return;
+        _laneGeometry = geometry;
+        _lanes.SetLayout(cards, rows, model.LaneDuration, model.LanePlayhead, model.IsReadOnly, rulerTop);
+    }
+
+    private void ApplyModel(PanelModel model)
+    {
+        _model = model;
+        bool noClips = model.Mode is PanelMode.NoProject or PanelMode.NothingSelected;
+        _title.Text = noClips ? "Effect Controls" : model.Title;
+        _subtitle.Text = model.Mode == PanelMode.Ready ? model.Subtitle : null;
+        _subtitle.IsVisible = !string.IsNullOrEmpty(_subtitle.Text);
+
+        bool ready = model.Mode == PanelMode.Ready;
+        _fxToggle.IsVisible = ready || model.Mode == PanelMode.Unsupported;
+        _curveToggle.IsVisible = ready;
+        // The lane canvas is a native window: it paints over the empty state, so it must go. It is collapsed to zero width, NOT hidden:
+        // hiding destroys the window, and the new one stayed blank until the panel was resized. Zero width keeps the window alive, and the
+        // width coming back is the same path as a resize (the canvas renders itself on the size change).
+        bool wasShown = !_laneHost.Width.Equals(0.0);
+        _laneHost.Width = ready ? double.NaN : 0;
+        _laneHost.IsHitTestVisible = ready;
+        if (ready && !wasShown)
+        {
+            Dispatcher.UIThread.Post(
+                () =>
+                {
+                    PushLanes(geometryChangeOnly: false);
+                    _lanes.Invalidate();
+                },
+                DispatcherPriority.Loaded
+            );
+        }
+
+        _updatingHeader = true;
+        try
+        {
+            _fxToggle.IsEnabled = !model.IsReadOnly;
+            _fxToggle.State = model.FxMaster;
+        }
+        finally
+        {
+            _updatingHeader = false;
+        }
+
+        if (!ready)
+        {
+            _scroll.IsVisible = false;
+            _emptyState.IsVisible = true;
+            (_emptyTitle.Text, _message.Text) = model.Mode switch
+            {
+                PanelMode.NoProject => ("No project open", "Open or create a project to edit effects."),
+                PanelMode.NothingSelected => ("No clip selected", "Select a clip on the timeline to see and edit its effects."),
+                _ => ("No effects", model.Subtitle ?? string.Empty),
+            };
+            SetHasEffects(false);
+            PushLanes(geometryChangeOnly: false);
+            ClearCurveTargets();
+            return;
+        }
+
+        _emptyState.IsVisible = false;
+        _scroll.IsVisible = true;
+
+        string key = StructureKeyOf(model);
+        if (key != _structureKey)
+            Rebuild(model, key);
+
+        bool anyModified = false;
+        for (int i = 0; i < _sections.Count && i < model.Sections.Count; i++)
+        {
+            _sections[i].Update(model.Sections[i], model.IsReadOnly);
+            anyModified |= model.Sections[i].IsModified;
+        }
+        SetHasEffects(anyModified);
+        PushLanes(geometryChangeOnly: false);
+        RefreshCurveEditor();
+    }
+
+    private static string StructureKeyOf(PanelModel model)
+    {
+        var sb = new StringBuilder();
+        foreach (SectionModel section in model.Sections)
+            sb.Append(section.Def.Id).Append(';');
+        return sb.ToString();
+    }
+
+    /// <summary>Only when the SET of sections changes (a different kind of clip): a value change just updates the fields, so scroll position and a field being typed in survive.</summary>
+    private void Rebuild(PanelModel model, string key)
+    {
+        _structureKey = key;
+        _activeParam = null; // the rows are new
+        _hoverRow = null;
+        _sectionHost.Children.Clear();
+        _sections.Clear();
+        _fieldOrder.Clear();
+
+        foreach (SectionModel section in model.Sections)
+        {
+            var view = new EffectSectionView(section.Def, this);
+            _sections.Add(view);
+            _sectionHost.Children.Add(view);
+
+            foreach (ParamRowView row in view.Rows)
+            {
+                foreach (ScrubNumberField field in row.Fields)
+                {
+                    ScrubNumberField captured = field;
+                    field.TabRequested += backwards => MoveFocus(captured, backwards);
+                    _fieldOrder.Add(field);
+                }
+            }
+        }
+    }
+
+    private void SetHasEffects(bool value)
+    {
+        if (_hasEffects == value)
+            return;
+        _hasEffects = value;
+        HasEffectsChanged?.Invoke(value);
+    }
+
+    /// <summary>Tab / Shift+Tab while typing: on to the next editable field (X -> Y -> Z -> next row).</summary>
+    private void MoveFocus(ScrubNumberField from, bool backwards)
+    {
+        int index = _fieldOrder.IndexOf(from);
+        if (index < 0)
+            return;
+
+        int step = backwards ? -1 : 1;
+        for (int i = index + step; i >= 0 && i < _fieldOrder.Count; i += step)
+        {
+            if (_fieldOrder[i].IsReadOnly || !_fieldOrder[i].IsEffectivelyVisible)
+                continue; // (a hidden row: the corner pin points the selected clips do not have)
+            _fieldOrder[i].BeginEdit();
+            return;
+        }
+    }
+
+    // ---- edits: everything becomes a command ----
+
+    void IParamEditor.Commit(EffectRef fx, string key, ParamValue value, Components mask) =>
+        _commands.SetParam(_commands.GetTargets(), fx, key, value, mask);
+
+    void IParamEditor.BeginScrub(EffectRef fx, string key) => _commands.BeginScrub(_commands.GetTargets(), fx, key);
+
+    void IParamEditor.Scrub(ParamValue value, Components mask) => _commands.UpdateScrub(value, mask);
+
+    void IParamEditor.EndScrub(bool commit) => _commands.EndScrub(commit);
+
+    void IParamEditor.ResetParam(EffectRef fx, string key) => _commands.ResetParam(_commands.GetTargets(), fx, key);
+
+    void IParamEditor.ResetEffect(EffectRef fx) => _commands.ResetEffect(_commands.GetTargets(), fx);
+
+    void IParamEditor.ClearKeyframes(EffectRef fx, string? key) => _commands.ClearKeyframes(_commands.GetTargets(), fx, key);
+
+    void IParamEditor.SetAnimated(EffectRef fx, string key, bool animated) => _commands.SetAnimated(_commands.GetTargets(), fx, key, animated);
+
+    void IParamEditor.ToggleKeyframe(EffectRef fx, string key) => _commands.ToggleKeyframe(_commands.GetTargets(), fx, key);
+
+    void IParamEditor.GoToKeyframe(EffectRef fx, string key, bool forward) => _commands.GoToKeyframe(_commands.GetTargets(), fx, key, forward);
+
+    void IEffectLaneActions.ZoomBy(double factor) => _lanes.ZoomBy(factor);
+
+    void IEffectLaneActions.ZoomToFit() => _lanes.ZoomToFit();
+
+    bool IEffectLaneActions.DeleteSelectedKeys() => _lanes.DeleteSelected();
+
+    IReadOnlyList<KeyRef> IEffectLaneActions.GetSelectedKeys() => _lanes.GetSelectedKeys();
+
+    void IEffectLaneActions.SelectKeys(IEnumerable<KeyRef> keys) => _lanes.SelectKeys(keys);
+
+    // The card owns the keyboard only while it has focus; a click on the lanes hands it back (the card stays open, the panel's keys work again)
+    bool IEffectLaneActions.IsCurveEditorOpen => _curveOpen && _curveEditor.IsKeyboardFocusWithin;
+
+    // ---- speed curve editor ----
+
+    /// <summary>The segment that starts at <paramref name="key"/> in the model: its two keys and what to call it. false = it is gone (moved, deleted, undone) or cannot be shaped.</summary>
+    private bool TryFindSegment(KeyRef key, out Keyframe first, out Keyframe next, out string effectName, out string label)
+    {
+        first = default;
+        next = default;
+        effectName = string.Empty;
+        label = string.Empty;
+        if (_model is not { Mode: PanelMode.Ready, IsReadOnly: false } model)
+            return false;
+
+        foreach (SectionModel section in model.Sections)
+        {
+            if (section.Ref != key.Fx)
+                continue;
+            foreach (RowModel row in section.Rows)
+            {
+                if (row.Def.Key != key.Key)
+                    continue;
+                if (!row.Animated || !row.Def.IsInterpolable || !row.IsEnabled || row.Keys is not { } keys)
+                    return false;
+                for (int i = 0; i + 1 < keys.Count; i++)
+                {
+                    if (keys[i].Frame != key.Frame)
+                        continue;
+                    first = keys[i];
+                    next = keys[i + 1];
+                    effectName = section.Def.Name;
+                    label = row.Def.Label;
+                    return true;
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private Border BuildCurveToggle()
+    {
+        var toggle = new Border
+        {
+            Width = 24,
+            Height = 24,
+            CornerRadius = new CornerRadius(4),
+            Margin = new Thickness(0, 0, 8, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = _curveToggleIcon,
+        };
+        ToolTip.SetTip(toggle, "Speed curve");
+        toggle.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(toggle).Properties.IsLeftButtonPressed)
+                ToggleCurvePanel();
+            e.Handled = true;
+        };
+        ApplyCurveOpenState(toggle);
+        return toggle;
+    }
+
+    private void ApplyCurveOpenState(Border? toggle = null)
+    {
+        toggle ??= _curveToggle;
+        _curveEditor.IsVisible = _curveOpen;
+        toggle.Background = _curveOpen ? new SolidColorBrush(ThemeColors.Primary[8].Color, 0.2) : Brushes.Transparent;
+        _curveToggleIcon.Brush = _curveOpen ? ThemeColors.Primary[8] : ThemeColors.Neutral[11];
+        _curveToggleIcon.InvalidateVisual();
+    }
+
+    private void ToggleCurvePanel()
+    {
+        _curveOpen = !_curveOpen;
+        ApplyCurveOpenState();
+        if (_curveOpen)
+            RetargetCurveEditor();
+        else
+            ClearCurveTargets();
+    }
+
+    /// <summary>Double-click on a key / the context menu: shows the panel on these segments.</summary>
+    private void OpenCurveEditor(IReadOnlyList<KeyRef> keys, Point laneAt)
+    {
+        if (FirstTarget() == null)
+            return;
+
+        var valid = new List<KeyRef>(keys.Count);
+        foreach (KeyRef k in keys)
+        {
+            if (TryFindSegment(k, out _, out _, out _, out _))
+                valid.Add(k);
+        }
+        if (valid.Count == 0)
+            return;
+
+        _curveOpen = true;
+        ApplyCurveOpenState();
+        SetCurveTargets(valid);
+        SparkyContext.FocusedPanel = AppPanel.Effects;
+    }
+
+    /// <summary>The panel follows the selection: the segments that start at the selected keys.</summary>
+    private void RetargetCurveEditor()
+    {
+        if (!_curveOpen)
+            return;
+
+        var valid = new List<KeyRef>();
+        if (FirstTarget() != null)
+        {
+            foreach (KeyRef k in _lanes.GetSelectedKeys())
+            {
+                if (TryFindSegment(k, out _, out _, out _, out _))
+                    valid.Add(k);
+            }
+        }
+        SetCurveTargets(valid);
+    }
+
+    private void SetCurveTargets(List<KeyRef> valid)
+    {
+        _curveKeys = valid;
+        _curveClip = valid.Count > 0 ? FirstTarget() : null;
+        _lanes.SetEditedSegments(valid.Count > 0 ? valid : null);
+        if (valid.Count == 0)
+        {
+            _curveEditor.ShowEmpty();
+            return;
+        }
+
+        TryFindSegment(valid[0], out Keyframe a, out Keyframe b, out _, out _);
+        _curveEditor.Present(a.Curve, PlayheadU(a, b), CurvesDiffer(valid));
+    }
+
+    /// <summary>True when the segments do not all have the same speed curve (the card then says "Mixed").</summary>
+    private bool CurvesDiffer(IReadOnlyList<KeyRef> keys)
+    {
+        if (keys.Count < 2)
+            return false;
+        if (!TryFindSegment(keys[0], out Keyframe first, out _, out _, out _))
+            return false;
+        for (int i = 1; i < keys.Count; i++)
+        {
+            if (TryFindSegment(keys[i], out Keyframe other, out _, out _, out _) && !Equals(other.Curve, first.Curve))
+                return true;
+        }
+        return false;
+    }
+
+    private double? PlayheadU(Keyframe a, Keyframe b)
+    {
+        if (_model == null || b.Frame <= a.Frame)
+            return null;
+        double u = (_model.LanePlayhead - a.Frame) / (double)(b.Frame - a.Frame);
+        return u is >= 0 and <= 1 ? u : null;
+    }
+
+    /// <summary>Nothing is edited any more (the panel stays toggled on, dimmed).</summary>
+    private void ClearCurveTargets()
+    {
+        if (_curveKeys.Count == 0 && _curveClip == null)
+            return;
+
+        bool hadFocus = _curveEditor.IsKeyboardFocusWithin;
+        _curveKeys = [];
+        _curveClip = null;
+        _lanes.SetEditedSegments(null);
+        _curveEditor.ShowEmpty();
+        if (hadFocus)
+            _lanes.Focus(); // the keyboard goes back to the lanes (the panel's shortcuts work again)
+    }
+
+    /// <summary>The model changed (an edit came back, undo / redo, the playhead moved): the panel follows it, or falls back to the selection when its segment is gone.</summary>
+    private void RefreshCurveEditor()
+    {
+        if (!_curveOpen)
+            return;
+        if (!ReferenceEquals(FirstTarget(), _curveClip))
+        {
+            RetargetCurveEditor(); // another clip is selected
+            return;
+        }
+
+        var still = new List<KeyRef>(_curveKeys.Count);
+        foreach (KeyRef k in _curveKeys)
+        {
+            if (TryFindSegment(k, out _, out _, out _, out _))
+                still.Add(k);
+        }
+        if (still.Count == 0)
+        {
+            RetargetCurveEditor();
+            return;
+        }
+
+        _curveKeys = still;
+        _lanes.SetEditedSegments(still);
+        TryFindSegment(still[0], out Keyframe a, out Keyframe b, out _, out _);
+        _curveEditor.Update(a.Curve, PlayheadU(a, b), CurvesDiffer(still));
+    }
+
+    void IParamEditor.SetActive(EffectRef fx, string key)
+    {
+        _activeParam = (fx, key);
+        foreach (EffectSectionView section in _sections)
+            section.SetActiveParam(fx, key);
+        _lanes.SetActiveRow(fx, key);
+    }
+
+    /// <summary>Faint "sliders" glyph for the empty state.</summary>
+    private static Control BuildEmptyIcon()
+    {
+        IBrush line = ThemeColors.Neutral[6];
+        IBrush knob = ThemeColors.Neutral[8];
+        var canvas = new Canvas { Width = 40, Height = 40, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 6) };
+        double[] ys = [10, 20, 30];
+        double[] xs = [26, 13, 22];
+        for (int i = 0; i < ys.Length; i++)
+        {
+            canvas.Children.Add(new Avalonia.Controls.Shapes.Line { StartPoint = new Point(5, ys[i]), EndPoint = new Point(35, ys[i]), Stroke = line, StrokeThickness = 2, StrokeLineCap = PenLineCap.Round });
+            var dot = new Avalonia.Controls.Shapes.Ellipse { Width = 8, Height = 8, Fill = knob };
+            Canvas.SetLeft(dot, xs[i] - 4);
+            Canvas.SetTop(dot, ys[i] - 4);
+            canvas.Children.Add(dot);
+        }
+        return canvas;
+    }
+
+    // ---- ruler time toggle ----
+
+    private bool _globalTime; // UI state only: the ruler shows timeline time (true) or time inside the clip (false)
+    private TextBlock _timeModeText = null!;
+
+    /// <summary>Top-left cell, level with the ruler: the "Parameters" caption and the Local / Global switch for the ruler's time.</summary>
+    private Control BuildCorner()
+    {
+        _timeModeText = new TextBlock { FontSize = 10, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        var toggle = new Border
+        {
+            Background = ThemeColors.Neutral[3],
+            BorderBrush = ThemeColors.Neutral[5],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(3),
+            Padding = new Thickness(8, 1),
+            Margin = new Thickness(0, 2, 8, 2),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _timeModeText,
+        };
+        toggle.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(toggle).Properties.IsLeftButtonPressed)
+                return;
+            _globalTime = !_globalTime;
+            UpdateTimeToggle();
+            PushLanes(geometryChangeOnly: false);
+            e.Handled = true;
+        };
+        ToolTip.SetTip(toggle, "Ruler time: Local = time inside the clip (0 at its first frame), Global = time on the timeline");
+        UpdateTimeToggle();
+
+        _magnetText = new TextBlock { Text = "Magnet", FontSize = 10, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        var magnet = new Border
+        {
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(3),
+            Padding = new Thickness(8, 1),
+            Margin = new Thickness(0, 2, 6, 2),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _magnetText,
+        };
+        magnet.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(magnet).Properties.IsLeftButtonPressed)
+                return;
+            _lanes.MagnetEnabled = !_lanes.MagnetEnabled;
+            UpdateMagnetToggle(magnet);
+            e.Handled = true;
+        };
+        ToolTip.SetTip(magnet, "Magnet: dragged keyframes and the playhead snap to the playhead, other keyframes and the clip's ends. Hold Ctrl to ignore it.");
+        UpdateMagnetToggle(magnet);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        buttons.Children.Add(magnet);
+        buttons.Children.Add(toggle);
+
+        var grid = new Grid();
+        grid.Children.Add(new TextBlock
+        {
+            Text = "Parameters",
+            FontSize = 10,
+            Foreground = ThemeColors.Neutral[9],
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0),
+        });
+        grid.Children.Add(buttons);
+        return grid;
+    }
+
+    private TextBlock _magnetText = null!;
+
+    private void UpdateMagnetToggle(Border box)
+    {
+        bool on = _lanes.MagnetEnabled;
+        box.Background = on ? new SolidColorBrush(ThemeColors.Primary[8].Color, 0.2) : ThemeColors.Neutral[3];
+        box.BorderBrush = on ? ThemeColors.Primary[8] : ThemeColors.Neutral[5];
+        _magnetText.Foreground = on ? ThemeColors.Primary[8] : ThemeColors.Neutral[10];
+    }
+
+    private void UpdateTimeToggle()
+    {
+        _timeModeText.Text = _globalTime ? "Global" : "Local";
+        _timeModeText.Foreground = _globalTime ? ThemeColors.Primary[8] : ThemeColors.Neutral[10];
+    }
+
+    // ---- row hover ----
+
+    /// <summary>
+    /// The hovered row is the one whose band (its own height plus its 1 px margin, so there is no dead gap between two rows) holds the
+    /// pointer's Y. Done here, from the position, instead of from each row's PointerEntered / Exited: a Grid only receives those over
+    /// its children, so the empty parts of a row and the gaps between rows used to keep the highlight on the previous row.
+    /// </summary>
+    private void OnHostPointerMoved(object? sender, PointerEventArgs e)
+    {
+        // A drag (a field being scrubbed, a button held) keeps the pointer captured: the row it started on stays the active one
+        if (e.Pointer.Captured != null)
+            return;
+
+        _pointerInHost = true;
+        _lastViewportPointer = e.GetPosition(_scroll);
+        SetHoverRow(RowAtHostY(e.GetPosition(_sectionHost).Y), activate: true);
+    }
+
+    private void RefreshHover()
+    {
+        if (!_pointerInHost || SessionManager.Instance.Current is EffectScrubSession)
+            return;
+        if (_scroll.TranslatePoint(_lastViewportPointer, _sectionHost) is not { } inHost)
+            return;
+        SetHoverRow(RowAtHostY(inHost.Y), activate: true);
+    }
+
+    private ParamRowView? RowAtHostY(double y)
+    {
+        foreach (EffectSectionView section in _sections)
+        {
+            if (!section.IsEffectivelyVisible)
+                continue;
+            foreach (ParamRowView row in section.Rows)
+            {
+                if (!row.IsEffectivelyVisible || row.TranslatePoint(default, _sectionHost) is not { } top)
+                    continue;
+                if (y >= top.Y - 1 && y <= top.Y + row.Bounds.Height + 1)
+                    return row;
+            }
+        }
+        return null;
+    }
+
+    private void SetHoverRow(ParamRowView? row, bool activate)
+    {
+        if (!ReferenceEquals(row, _hoverRow))
+        {
+            if (_hoverRow != null)
+                _hoverRow.IsHovered = false;
+            _hoverRow = row;
+            if (row != null)
+                row.IsHovered = true;
+        }
+
+        if (row != null && activate && (_activeParam is not { } a || a.Fx != row.Fx || a.Key != row.Def.Key))
+            ((IParamEditor)this).SetActive(row.Fx, row.Def.Key);
+    }
+
+    void IParamEditor.SetSectionEnabled(EffectRef fx, bool enabled) => _commands.SetEnabled(_commands.GetTargets(), fx, enabled);
+}

@@ -1,0 +1,291 @@
+namespace SparkyEdit.PlaybackPipeline.VideoAndImageDecoding;
+
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+/// <summary>Thrown when VideoDecoder.dll could not start or open a file. The message comes from the DLL.</summary>
+public sealed class GpuVideoException(string message) : Exception(message);
+
+[Flags]
+public enum GpuDecoderFlags : uint
+{
+    None = 0,
+    /// <summary>Also produce a ready-to-sample RGB texture per picture (one small GPU pass inside the DLL).</summary>
+    ConvertRgb = 1,
+    /// <summary>RGB textures get NT shared handles and a shared fence. For a renderer on D3D12 or on another device. Implies ConvertRgb.</summary>
+    SharedOutput = 2,
+}
+
+public enum GpuYuvFormat { Nv12 = 0, P010 = 1 }
+
+[StructLayout(LayoutKind.Sequential)]
+public struct Float4 { public float X, Y, Z, W; }
+
+/// <summary>YUV to RGB constants (7 x float4, same as the cbuffer in the README's reference shader).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuFrameColor
+{
+    public Float4 R0, R1, R2, Off, UvScale, UvMaxLuma, UvMaxChroma;
+}
+
+/// <summary>
+/// One decoded picture. Every pointer is BORROWED from the DLL: it stays valid until <see cref="GpuVideoDecoder.RingSize"/>
+/// newer pictures were produced on the same clip, or until the clip is disposed. Never Release() any of them.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuVideoFrame
+{
+    /// <summary>Time of this picture in the file, in seconds.</summary>
+    public double Pts;
+    /// <summary>Visible size in pixels.</summary>
+    public int Width, Height;
+    /// <summary>Display width / height (includes the pixel aspect ratio): use it for the quad's aspect.</summary>
+    public double DisplayAspect;
+
+    /// <summary>ID3D11Texture2D* (render target + shader resource). Zero unless <see cref="GpuDecoderFlags.ConvertRgb"/>.</summary>
+    public IntPtr RgbTexture;
+    /// <summary>Still images only: the picture has an alpha channel (straight alpha), so the renderer must use it instead of drawing the picture opaque.</summary>
+    public bool HasAlpha;
+    /// <summary>DXGI_FORMAT of <see cref="RgbTexture"/> (B8G8R8A8_UNORM = 87, R10G10B10A2_UNORM = 24).</summary>
+    public int RgbDxgiFormat;
+    /// <summary>NT HANDLE for OpenSharedHandle. Zero unless <see cref="GpuDecoderFlags.SharedOutput"/>. Do not CloseHandle.</summary>
+    public IntPtr RgbSharedHandle;
+    /// <summary>SharedOutput only: make your queue wait for this value on <see cref="GpuVideoDecoder.SharedFenceHandle"/> before reading.</summary>
+    public ulong FenceValue;
+
+    /// <summary>The decoder's own NV12/P010 texture array (always filled).</summary>
+    public int YuvFormat;
+    public IntPtr YuvTexture;
+    public uint YuvSlice;
+    public uint YuvTexWidth, YuvTexHeight;
+    public IntPtr YuvSrvLuma;
+    public IntPtr YuvSrvChroma;
+    public GpuFrameColor Color;
+
+    public readonly GpuYuvFormat Yuv => (GpuYuvFormat)YuvFormat;
+}
+
+/// <summary>A video file opened on a <see cref="GpuVideoDecoder"/>. Keep one per timeline clip (each has its own read position).</summary>
+public sealed class GpuVideoClip : IDisposable
+{
+    private readonly GpuVideoDecoder _owner;
+    internal IntPtr Handle;
+
+    public string Path { get; }
+    public int Width { get; }
+    public int Height { get; }
+    public double Fps { get; }
+    public double Duration { get; }
+    public int FrameCount { get; }
+
+    /// <summary>Every frame is a keyframe: seeking costs one decode, so scrubbing is equally smooth everywhere.</summary>
+    public bool AllIntra { get; }
+
+    internal GpuVideoClip(GpuVideoDecoder owner, IntPtr handle, string path, in GpuVideoDecoder.NativeInfo info)
+    {
+        _owner = owner;
+        Handle = handle;
+        Path = path;
+        Width = info.Width;
+        Height = info.Height;
+        Fps = info.Fps;
+        Duration = info.Duration;
+        FrameCount = info.FrameCount;
+        AllIntra = info.AllIntra != 0;
+    }
+
+    public void Dispose() => _owner.Close(this);
+}
+
+/// <summary>
+/// GPU video decoding (FFmpeg + D3D11VA) with no window, no swap chain and no presenting. You say which picture (a time in the
+/// file); it decodes exactly that frame and returns it as GPU textures for your renderer (Diligent) to draw. No audio, no clock.
+/// <code>
+/// using var dec = new GpuVideoDecoder();                       // or new GpuVideoDecoder(diligentD3D11Device)
+/// using var clip = dec.Open(@"C:\clips\a.mp4");
+/// if (dec.GetFrame(clip, 12.345, out GpuVideoFrame f))
+///     DrawOnQuad(f.RgbTexture);                                // zero copy: still on the GPU
+/// </code>
+/// Thread safe: calls are serialized, so the UI thread and a presenter thread may both use it.
+/// </summary>
+public sealed class GpuVideoDecoder : IDisposable
+{
+    private const string Dll = "VideoDecoder";
+
+    /// <summary>A frame stays valid until this many newer pictures were produced on the same clip.</summary>
+    public const int RingSize = 4;
+
+    private readonly object _gate = new();
+    private readonly List<GpuVideoClip> _clips = [];
+    private IntPtr _handle;
+
+    static GpuVideoDecoder()
+    {
+        // Guards the hand-written struct against the C header (checked: sizeof(VdFrame) == 216 on x64).
+        if (Marshal.SizeOf<GpuVideoFrame>() != 216 || Marshal.SizeOf<GpuFrameColor>() != 112 || Marshal.SizeOf<NativeInfo>() != 32)
+            throw new InvalidOperationException("GpuVideoFrame does not match VdFrame in VideoDecoder.h.");
+    }
+
+    /// <summary>Name of the GPU that decodes.</summary>
+    public string GpuName { get; }
+
+    /// <summary>ID3D11Device* in use (not AddRef'd; valid until Dispose). Let Diligent attach to it for a single shared device.</summary>
+    public IntPtr D3D11Device { get; }
+
+    /// <summary>NT HANDLE of the shared fence, or zero without <see cref="GpuDecoderFlags.SharedOutput"/>.</summary>
+    public IntPtr SharedFenceHandle { get; }
+
+    /// <summary>Why the last call that returned false failed.</summary>
+    public string? LastError { get; private set; }
+
+    /// <param name="d3d11Device">Zero: the DLL creates its own device. Otherwise the host's ID3D11Device*, which must have
+    /// been created with D3D11_CREATE_DEVICE_VIDEO_SUPPORT and BGRA_SUPPORT (the DLL AddRef()s it).</param>
+    /// <param name="gpuIndex">0 = first hardware GPU (ignored with a host device).</param>
+    public GpuVideoDecoder(IntPtr d3d11Device = default, int gpuIndex = 0, GpuDecoderFlags flags = GpuDecoderFlags.ConvertRgb)
+    {
+        _handle = vd_create(d3d11Device, gpuIndex, (uint)flags);
+        if (_handle == IntPtr.Zero)
+            throw new GpuVideoException("VideoDecoder could not start: " + Error());
+        GpuName = Marshal.PtrToStringUTF8(vd_gpu_name(_handle)) ?? "";
+        D3D11Device = vd_d3d11_device(_handle);
+        SharedFenceHandle = vd_shared_fence_handle(_handle);
+    }
+
+    /// <summary>Opens a video file. Throws <see cref="GpuVideoException"/> when it cannot be opened or the GPU cannot decode it.</summary>
+    public GpuVideoClip Open(string path)
+    {
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            NativeInfo info = default;
+            IntPtr clip = vd_open(_handle, path, ref info);
+            if (clip == IntPtr.Zero)
+                throw new GpuVideoException(Error());
+            GpuVideoClip result = new(this, clip, path, info);
+            _clips.Add(result);
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Decodes the picture at <paramref name="seconds"/> (source time; frame accurate: the picture at or just before it).
+    /// Asking for the picture you already have returns it again without decoding.
+    /// Returns false when it could not be produced (see <see cref="LastError"/>); <paramref name="frame"/> is then default.
+    /// </summary>
+    public bool GetFrame(GpuVideoClip clip, double seconds, out GpuVideoFrame frame)
+    {
+        lock (_gate)
+        {
+            frame = default;
+            if (_handle == IntPtr.Zero) { LastError = "The decoder is disposed."; return false; }
+            if (clip.Handle == IntPtr.Zero) { LastError = "The clip is closed."; return false; }
+            if (vd_get_frame(_handle, clip.Handle, seconds, out frame) != 0)
+            {
+                frame = default;
+                LastError = Error();
+                return false;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Creates a B8G8R8A8 GPU texture on this decoder's device from CPU pixels (still images). Does NOT take the decoder's lock: it can run on
+    /// a background thread while another thread decodes or draws. The caller owns the texture (<see cref="ReleaseTexture"/>). The decoder must
+    /// not be disposed during the call.
+    /// </summary>
+    /// <param name="levelPixels">One pointer per mip level (level 0 is width x height, each next one half the size, at least 1).</param>
+    /// <param name="levelPitches">Bytes per row of each level.</param>
+    public IntPtr CreateTexture(int width, int height, IntPtr[] levelPixels, int[] levelPitches, out string? error)
+    {
+        error = null;
+        IntPtr handle = _handle;   // not under _gate on purpose: a decode in progress must not delay an image upload
+        if (handle == IntPtr.Zero) { error = "The decoder is disposed."; return IntPtr.Zero; }
+        if (levelPixels.Length == 0 || levelPixels.Length != levelPitches.Length) { error = "Bad mip level arrays."; return IntPtr.Zero; }
+
+        IntPtr texture = vd_texture_create(handle, width, height, levelPixels.Length, levelPixels, levelPitches);
+        if (texture == IntPtr.Zero)
+            error = Error();
+        return texture;
+    }
+
+    /// <summary>Releases a texture from <see cref="CreateTexture"/>. Safe after the decoder was disposed (the texture keeps the device alive).</summary>
+    public static void ReleaseTexture(IntPtr texture)
+    {
+        if (texture != IntPtr.Zero)
+            vd_texture_release(texture);
+    }
+
+    internal void Close(GpuVideoClip clip)
+    {
+        lock (_gate)
+        {
+            if (clip.Handle == IntPtr.Zero) return;
+            if (_handle != IntPtr.Zero)          // after Dispose the DLL already closed it
+                vd_close(clip.Handle);
+            clip.Handle = IntPtr.Zero;
+            _clips.Remove(clip);
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_handle == IntPtr.Zero) return;
+            foreach (GpuVideoClip c in _clips) c.Handle = IntPtr.Zero;   // vd_destroy closes them
+            _clips.Clear();
+            vd_destroy(_handle);
+            _handle = IntPtr.Zero;
+        }
+    }
+
+    private void ThrowIfDisposed()
+    {
+        if (_handle == IntPtr.Zero) throw new ObjectDisposedException(nameof(GpuVideoDecoder));
+    }
+
+    private static string Error() => Marshal.PtrToStringUTF8(vd_last_error()) ?? "unknown error";
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativeInfo
+    {
+        public int Width, Height;
+        public double Fps, Duration;
+        public int FrameCount, AllIntra;
+    }
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr vd_create(IntPtr d3d11Device, int gpuIndex, uint flags);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void vd_destroy(IntPtr d);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr vd_d3d11_device(IntPtr d);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr vd_gpu_name(IntPtr d);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr vd_shared_fence_handle(IntPtr d);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr vd_open(IntPtr d, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, ref NativeInfo info);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void vd_close(IntPtr c);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int vd_get_frame(IntPtr d, IntPtr c, double seconds, out GpuVideoFrame frame);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr vd_texture_create(IntPtr d, int width, int height, int levels, [In] IntPtr[] pixels, [In] int[] rowPitches);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void vd_texture_release(IntPtr texture);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr vd_last_error();
+}

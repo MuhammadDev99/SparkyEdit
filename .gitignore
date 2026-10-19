@@ -1,0 +1,10 @@
+.vs/ 
+bin/ 
+obj/ 
+Native/build/ 
+Native/ThirdParties/ 
+lib/ 
+*.pch 
+*.lib 
+*.iobj 
+*.pdb 

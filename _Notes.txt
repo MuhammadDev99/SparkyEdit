@@ -1,0 +1,17 @@
+<X>.Sync.cs // helps sync ui element with core data
+
+<X>.Input.cs // handles user interactions that happen over a preiod of time like dragging something
+
+<X>.Operations.cs // handles user instant commands like cut, paste, delete etc using keyboard shortcuts
+
+<X>.View.State.cs // holds the visual state of an element
+
+<X>.Session.cs // helps coordinate the interactions
+
+<X>.Icons.cs // simply contains icons
+
+<X>.Hover.State.cs // contains the hover state for the visual element, helps alot having a clean logic branches and a single source of truth for the hover state
+
+<X>.View.cs // contains the pure visual element
+
+<X>.View.Blueprint.cs // contains the blueprint for where stuff should be placed

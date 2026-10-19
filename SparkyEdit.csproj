@@ -1,0 +1,88 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net10.0-windows</TargetFramework>
+		<Nullable>enable</Nullable>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<ApplicationManifest>app.manifest</ApplicationManifest>
+	</PropertyGroup>
+
+	<!-- Native sources, their build tree and the third-party libraries live in Native\ (built by BuildDlls.py): not part of the C# project -->
+	<ItemGroup>
+		<Compile Remove="Native\**" />
+		<AvaloniaXaml Remove="Native\**" />
+		<EmbeddedResource Remove="Native\**" />
+		<None Remove="Native\**" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Avalonia" Version="12.1.3" />
+		<PackageReference Include="Avalonia.Desktop" Version="12.1.3" />
+		<PackageReference Include="Avalonia.Labs.Panels" Version="12.0.2" />
+		<PackageReference Include="Avalonia.Markup.Xaml.Loader" Version="12.1.3" />
+		<PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.3" />
+		<PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.3" />
+		<PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
+			<IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
+			<PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+		</PackageReference>
+		<PackageReference Include="HotAvalonia" Version="3.1.5" />
+		<PackageReference Include="System.Drawing.Common" Version="10.0.12" />
+		<PackageReference Include="Veldrid" Version="4.9.0" />
+		<PackageReference Include="Veldrid.SPIRV" Version="1.0.15" />
+		<PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+		<PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+
+
+	</ItemGroup>
+
+	<!-- VideoDecoder.dll (lib) and the FFmpeg DLLs it links against (lib\ffmpeg): copied next to the exe on build. The app itself no longer loads FFmpeg: all decoding goes through VideoDecoder.dll -->
+	<ItemGroup>
+		<None Include="lib\*.dll">
+			<Link>%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<!-- ffmpeg.exe / ffprobe.exe for the in-process cache generator, WITH their own matching DLLs, in their own folder
+		     (lib\ffmpeg-tools\ -> ffmpeg-tools\ next to the exe). Separate from the decoder's FFmpeg DLLs that sit next to SparkyEdit.exe:
+		     Windows loads DLLs from the exe's own folder first, so a different version next to SparkyEdit.exe breaks ffprobe -->
+		<None Include="lib\ffmpeg-tools\*.exe;lib\ffmpeg-tools\*.dll" Exclude="lib\ffmpeg-tools\ffplay.exe">
+			<Link>ffmpeg-tools\%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Include="lib\ffmpeg\*.dll">
+			<Link>%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<!-- Diligent renderer (Direct3D 11, shares the decoder's device): SceneRenderer.dll, GraphicsEngineD3D11, dxcompiler.dll, dxil.dll -->
+		<None Include="lib\diligent\*.dll">
+			<Link>%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+	</ItemGroup>
+
+	<!-- Embed Timeline Shaders -->
+	<ItemGroup>
+		<EmbeddedResource Include="Features\Panels\TimelinePanel\Features\Timeline\Canvas\Shaders\*.vert" />
+		<EmbeddedResource Include="Features\Panels\TimelinePanel\Features\Timeline\Canvas\Shaders\*.frag" />
+	</ItemGroup>
+
+	<!-- Embed Keyframe Canvas Shaders -->
+	<ItemGroup>
+		<EmbeddedResource Include="Features\Panels\EffectControlsPanel\View\Canvas\Shaders\*.vert" />
+		<EmbeddedResource Include="Features\Panels\EffectControlsPanel\View\Canvas\Shaders\*.frag" />
+	</ItemGroup>
+	<ItemGroup>
+		<Compile Update="Features\Panels\AssetPanel\Asset.Panel.View.Blueprint.axaml.cs">
+			<DependentUpon>Asset.Panel.View.Blueprint.axaml</DependentUpon>
+		</Compile>
+		<Compile Update="Features\Shared\Notification\NotificationViewBlueprint.axaml.cs">
+			<DependentUpon>NotificationViewBlueprint.axaml</DependentUpon>
+		</Compile>
+		<Compile Update="Features\Panels\TimelinePanel\Features\Track\TrackHeaderViewBlueprint.axaml.cs">
+			<DependentUpon>TrackHeaderViewBlueprint.axaml</DependentUpon>
+		</Compile>
+		<Compile Update="Features\Panels\TimelinePanel\Timeline.Panel.Blueprint.axaml.cs">
+			<DependentUpon>Timeline.Panel.Blueprint.axaml</DependentUpon>
+		</Compile>
+	</ItemGroup>
+</Project>

@@ -1,0 +1,300 @@
+﻿using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using SparkyEdit.Themes;
+using System;
+using System.Collections.Generic;
+
+namespace SparkyEdit.Features;
+
+/// <summary>
+/// Host for the open context menu. Add it as the last child of a grid that spans the whole window
+/// (like NotificationView).
+///
+/// The menu itself lives in a <see cref="Popup"/>, i.e. its own top-level window. That matters because the
+/// timeline canvas is a NativeControlHost (a Win32 HWND with a Veldrid swapchain), and a native child window
+/// always paints above ordinary Avalonia visuals. A menu drawn inside this canvas would be hidden behind the
+/// timeline; a popup window is not.
+///
+/// Input needs no extra wiring: InputDispatcher hooks every TopLevel (a popup root is one), so presses on the
+/// items reach ContextMenuInput with the items' Tag-ed option in the hit-test snapshot, exactly as before.
+/// </summary>
+public class ContextMenuView : Canvas
+{
+    private const double MenuMinWidth = 230;
+    private const double ItemHeight = 28;
+
+    private Popup? _popup;
+
+    // The menu's content, so ContextMenuInput can tell whether a pointer event came from the menu's window
+    private static Control? s_menuContent;
+
+    /// <summary>
+    /// Hit-tests a screen-pixel position against the open menu. Returns true when the position is anywhere on the menu;
+    /// <paramref name="option"/> is the option row under it, if any. Used by the timeline's native window, which receives
+    /// raw Win32 mouse messages and must know when they land on the menu.
+    /// </summary>
+    internal static bool TryHitTestScreen(PixelPoint screen, out ContextMenuOption? option)
+    {
+        option = null;
+        if (s_menuContent is not Border menu || !ContainsScreen(menu, screen))
+            return false;
+
+        if (menu.Child is Panel rows)
+        {
+            foreach (Control row in rows.Children)
+            {
+                if (row is Border { Tag: ContextMenuOption o } && ContainsScreen(row, screen))
+                {
+                    option = o;
+                    break;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    internal static string DescribeScreenBounds()
+    {
+        if (s_menuContent is not Control menu || TopLevel.GetTopLevel(menu) is not { } top)
+            return "<no menu>";
+
+        PixelPoint o = menu.PointToScreen(new Point(0, 0));
+        double s = top.RenderScaling;
+        return $"x={o.X}..{o.X + (int)(menu.Bounds.Width * s)}, y={o.Y}..{o.Y + (int)(menu.Bounds.Height * s)}";
+    }
+
+    private static bool ContainsScreen(Control control, PixelPoint screen)
+    {
+        if (TopLevel.GetTopLevel(control) is not { } top)
+            return false;
+
+        PixelPoint origin = control.PointToScreen(new Point(0, 0));
+        double scale = top.RenderScaling;
+        return screen.X >= origin.X && screen.X < origin.X + control.Bounds.Width * scale
+            && screen.Y >= origin.Y && screen.Y < origin.Y + control.Bounds.Height * scale;
+    }
+
+    /// <summary>True when <paramref name="top"/> is the popup window that currently hosts the menu.</summary>
+    internal static bool IsMenuWindow(TopLevel? top) =>
+        top != null && s_menuContent != null && ReferenceEquals(TopLevel.GetTopLevel(s_menuContent), top);
+
+    public ContextMenuView()
+    {
+        ContextMenuPortal.Instance.Opened += OnOpened;
+        ContextMenuPortal.Instance.Closed += OnClosed;
+    }
+
+    private void OnOpened(UIPoint position, IReadOnlyList<ContextMenuOption> options)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnOpened(position, options));
+            return;
+        }
+
+        RemoveMenu();
+
+        // The portal speaks window coordinates; this overlay does not have to start at the window's origin
+        Point at = TopLevel.GetTopLevel(this)?.TranslatePoint(new Point(position.X, position.Y), this)
+                   ?? new Point(position.X, position.Y);
+
+        _popup = new Popup
+        {
+            PlacementTarget = this,
+            // Top-left corner of the menu at the pointer; the popup flips/slides itself when it would leave the screen
+            Placement = PlacementMode.BottomEdgeAlignedLeft,
+            PlacementRect = new Rect(at, new Size(1, 1)),
+            IsLightDismissEnabled = false, // ContextMenuInput dismisses on the next press (also presses on the HWND)
+            WindowManagerAddShadowHint = false, // the rounded border would sit inside a square OS shadow
+            Child = BuildMenu(options),
+        };
+
+        s_menuContent = _popup.Child;
+        Children.Add(_popup);
+        _popup.IsOpen = true;
+
+    }
+
+    private void OnClosed()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(OnClosed);
+            return;
+        }
+
+        RemoveMenu();
+    }
+
+    private void RemoveMenu()
+    {
+        if (_popup == null)
+            return;
+
+        _popup.IsOpen = false;
+        Children.Remove(_popup);
+        _popup = null;
+        s_menuContent = null;
+    }
+
+    private static Border BuildMenu(IReadOnlyList<ContextMenuOption> options)
+    {
+        var stack = new StackPanel { MinWidth = MenuMinWidth };
+        bool anyIcon = false;
+        foreach (ContextMenuOption option in options)
+            anyIcon |= option.Icon != MenuIcon.None;
+        foreach (ContextMenuOption option in options)
+            stack.Children.Add(BuildItem(option, anyIcon));
+
+        return new Border
+        {
+            Background = ThemeColors.Neutral[2],
+            BorderBrush = ThemeColors.Neutral[4],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            ClipToBounds = true, // rows run edge to edge; keep their hover fill inside the rounded corners
+            Child = stack,
+        };
+    }
+
+    private static Border BuildItem(ContextMenuOption option, bool anyIcon)
+    {
+        if (option.IsSeparator)
+        {
+            return new Border
+            {
+                Height = 9,
+                Background = Brushes.Transparent,
+                Child = new Border
+                {
+                    Height = 1,
+                    Margin = new Thickness(8, 0),
+                    Background = ThemeColors.Neutral[4],
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+        }
+
+        IBrush hover = ThemeColors.Neutral[4];
+        bool enabled = option.IsEnabled;
+
+        var label = new TextBlock
+        {
+            Text = option.Text,
+            Foreground = !enabled ? ThemeColors.Neutral[7] : option.IsDestructive ? ThemeColors.Danger[9] : ThemeColors.Neutral[12],
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        if (anyIcon)
+        {
+            var icon = new MenuIconView(option.Icon, !enabled ? ThemeColors.Neutral[7] : option.IsDestructive ? ThemeColors.Danger[9] : ThemeColors.Neutral[11])
+            {
+                Margin = new Thickness(0, 0, 9, 0),
+            };
+            row.Children.Add(icon); // column 0
+        }
+        Grid.SetColumn(label, 1);
+        row.Children.Add(label);
+        if (!string.IsNullOrEmpty(option.Shortcut))
+        {
+            var hint = new TextBlock
+            {
+                Text = option.Shortcut,
+                Foreground = ThemeColors.Neutral[7],
+                FontSize = 11,
+                Margin = new Thickness(24, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(hint, 2);
+            row.Children.Add(hint);
+        }
+
+        var item = new Border
+        {
+            Tag = option, // ContextMenuInput finds the option again through the hit test
+            Height = ItemHeight,
+            Background = Brushes.Transparent, // transparent but not null, so the whole row is hit-testable
+            Padding = new Thickness(12, 0),
+            Child = row,
+        };
+
+        item.PointerEntered += (_, _) =>
+        {
+            if (enabled)
+                item.Background = hover;
+        };
+        item.PointerExited += (_, _) => item.Background = Brushes.Transparent;
+
+        // The option is picked here, on the item's own pointer event, rather than through the dispatcher's hit-test
+        // snapshot: the popup is its own window, and this is the one path that cannot miss the item that was released.
+        item.PointerReleased += (_, e) =>
+        {
+            if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Left)
+                return;
+
+            if (!enabled)
+            {
+                e.Handled = true; // a disabled row swallows the click and the menu stays open
+                return;
+            }
+
+            Point p = e.GetPosition(item);
+            if (p.X < 0 || p.Y < 0 || p.X > item.Bounds.Width || p.Y > item.Bounds.Height)
+                return; // released outside the row: not a selection
+
+            e.Handled = true;
+            ContextMenuPortal.Instance.Select(option);
+        };
+        return item;
+    }
+}
+
+/// <summary>The icon of a menu row: 14 x 14, drawn with the shared vector helpers.</summary>
+internal sealed class MenuIconView : Control
+{
+    private readonly MenuIcon _icon;
+    private readonly IBrush _brush;
+
+    public MenuIconView(MenuIcon icon, IBrush brush)
+    {
+        _icon = icon;
+        _brush = brush;
+        Width = 14;
+        Height = 14;
+        VerticalAlignment = VerticalAlignment.Center;
+        IsHitTestVisible = false;
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        var c = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        switch (_icon)
+        {
+            case MenuIcon.Diamond:
+                global::SparkyEdit.Helpers.VectorIcons.DrawDiamond(context, c, 5.2, _brush, null);
+                break;
+            case MenuIcon.Square:
+                global::SparkyEdit.Helpers.VectorIcons.DrawSquare(context, c, 5.4, _brush, null);
+                break;
+            case MenuIcon.Trash:
+                global::SparkyEdit.Helpers.VectorIcons.DrawTrash(context, c, _brush);
+                break;
+            case MenuIcon.Track:
+                global::SparkyEdit.Helpers.VectorIcons.DrawTrack(context, c, _brush);
+                break;
+            case MenuIcon.Lanes:
+                global::SparkyEdit.Helpers.VectorIcons.DrawLanes(context, c, _brush);
+                break;
+            case MenuIcon.Curve:
+                global::SparkyEdit.Helpers.VectorIcons.DrawSpeedCurve(context, c, _brush);
+                break;
+        }
+    }
+}
