@@ -57,6 +57,9 @@ public sealed class ModelMaterial
     /// <summary>How much a <see cref="SeeThrough"/> part shows of itself: 1 = solid, 0 = invisible.</summary>
     public float Opacity { get; init; } = 1f;
 
+    /// <summary>The part ignores the lights and shows its plain colour (glTF KHR_materials_unlit): lamp bulbs, screens, anything that glows.</summary>
+    public bool Unlit { get; init; }
+
     /// <summary>The material's name in the file (such as "water"), empty when it has none.</summary>
     public string Name { get; init; } = string.Empty;
 }
@@ -73,6 +76,9 @@ public sealed class ModelPart
     public required int[] Indices { get; init; }
 
     public ModelMaterial Material { get; init; } = ModelMaterial.Default;
+
+    /// <summary>Set for a part a skeleton moves (a rigged model): the rest vertices and joint weights. <see cref="Positions"/> / <see cref="Normals"/> then hold the REST pose, already skinned.</summary>
+    public ModelPartSkin? Skin { get; init; }
 }
 
 /// <summary>
@@ -97,4 +103,13 @@ public sealed class ModelData
 
     public int TriangleCount { get; init; }
     public int VertexCount { get; init; }
+
+    /// <summary>The bones of a rigged model (null for a static one). The Pose effect turns them, <see cref="ModelSkinner"/> moves the vertices of the parts that have a <see cref="ModelPart.Skin"/>.</summary>
+    public ModelSkeleton? Skeleton { get; init; }
+
+    /// <summary>Scale that fits the model into a sphere of diameter 1 (what the renderer uploads: (vertex - <see cref="Center"/>) * this).</summary>
+    public float UnitScale => Radius > 1e-9f ? 0.5f / Radius : 1f;
+
+    /// <summary>True for geometry that is already where the draw's world matrix expects it (the solid of a 3D text): uploaded as is, not centred and fitted to a sphere of diameter 1.</summary>
+    public bool Raw { get; init; }
 }

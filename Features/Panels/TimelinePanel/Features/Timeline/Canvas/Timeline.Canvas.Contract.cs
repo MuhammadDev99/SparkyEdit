@@ -147,6 +147,12 @@ public class ClipViewState
 
     public string Title { get; set; } = string.Empty;
     public float TitleWidth { get; set; } = 0.0f;
+
+    /// <summary>
+    /// The row of the title atlas that holds this clip's name (0..127), given out by TextAtlasManager.UpdateDynamicTitles every frame. -1 = no row (the clip is
+    /// not on screen, or more than 128 clips are): the clip then shows "Unknown" instead of its name.
+    /// </summary>
+    public int TitleSlot { get; set; } = -1;
     public FilmstripDisplayMode FilmstripMode { get; set; } = FilmstripDisplayMode.HeadFrameOnly;
 
     public string? PeakFilePath { get; set; }
@@ -236,6 +242,9 @@ public class TransitionViewState
     public bool IsDragging { get; set; } = false;
     public bool IsResizing { get; set; } = false;
     public bool IsHidden { get; set; } = false;
+
+    /// <summary>Drop preview of a transition card being dragged over the timeline: drawn translucent, not engine-owned.</summary>
+    public bool IsGhost { get; set; } = false;
 }
 
 public class MarkerViewState
@@ -260,11 +269,18 @@ public class TimelineViewState
     public IReadOnlyList<ClipViewState> Clips { get; set; } = [];
     public IReadOnlyList<TrackViewState> Tracks { get; set; } = [];
     public IReadOnlyList<TransitionViewState> Transitions { get; set; } = [];
+
     public IReadOnlyList<MarkerViewState> Markers { get; set; } = [];
     public IReadOnlyList<GapViewState> GapViewState { get; set; } = [];
     public IReadOnlyList<CutViewState> CutViewState { get; set; } = [];
 
     public IReadOnlyList<int> SnapGuideFrames { get; set; } = [];
+
+    /// <summary>An effect card is being dragged over the timeline: the clips that WILL get the effect when it is dropped (drawn tinted green with a green border). Null = no effect drag.</summary>
+    public IReadOnlySet<Clip>? EffectDropTargets { get; set; }
+
+    /// <summary>An effect card is being dragged over this clip but it cannot take the effect (wrong kind of clip, has it already, chain full): drawn tinted red with a red border.</summary>
+    public Clip? EffectDropBlocked { get; set; }
 
     /// <summary>The marker under the pointer (drawn lightened); null when none.</summary>
     public Marker? HoveredMarker { get; set; }
@@ -274,7 +290,24 @@ public class TimelineViewState
     public int MarkerDragDelta { get; set; }
     public CanvasRect? ActiveMarquee { get; set; }
 
-    public float Zoom { get; set; } = 1.0f;
+    private float _zoom = 1.0f;
+
+    /// <summary>Pixels per frame (logical pixels). Changing it raises <see cref="ZoomChanged"/>, so views that must match the timeline's zoom (the keyframe lanes) can follow.</summary>
+    public float Zoom
+    {
+        get => _zoom;
+        set
+        {
+            if (_zoom == value)
+                return;
+            _zoom = value;
+            ZoomChanged?.Invoke(this);
+        }
+    }
+
+    /// <summary>Raised (on the thread that changed it, normally the UI thread) after any timeline view's zoom changed. The argument is the view whose zoom it was.</summary>
+    public static event Action<TimelineViewState>? ZoomChanged;
+
     public float ScrollOffsetX { get; set; } = 0.0f;
     public float ScrollOffsetY { get; set; } = 0.0f;
 

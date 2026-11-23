@@ -7,8 +7,13 @@ using AssetCore = SparkyEdit.AssetPanel.Core;
 namespace SparkyEdit.TimelinePanel.Core;
 
 /// <summary>
-/// Nesting: clips become ONE sequence clip that plays a sequence (a timeline stored as a <see cref="SequenceAsset"/> in the
+/// Nesting: clips become a sequence clip that plays a sequence (a timeline stored as a <see cref="SequenceAsset"/> in the
 /// asset panel), and a sequence clip can be turned back into the clips it plays.
+///
+/// Like a video file with sound, a sequence that has both picture and sound is nested as TWO linked clips: a
+/// <see cref="ClipType.Sequence"/> clip (the picture) and a <see cref="ClipType.Audio"/> clip of the same sequence directly under it (the sound).
+/// A sequence with only picture or only sound gets just the one clip. A sequence clip is always picture only: only the audio clip plays the sequence's
+/// sound (and shows its waveform), so unlinking the two or deleting one never brings the sound back on the other.
 ///
 /// Every clip that plays a sequence shares the same asset (and so the same timeline): copy / paste and duplicate keep
 /// sharing it, a change to the sequence shows everywhere. <see cref="MakeSequencesUnique"/> gives clips their own copy.
@@ -53,11 +58,125 @@ public partial class ClipOperations : IClipOperations
         if (maxEnd <= minStart)
             throw ClipErrors.NestBlocked();
 
-        // The sequence clip is one clip: it goes on the lowest track (from the lowest clip up) where it fits
-        int targetTrack = FindFreeTrack(timeline, minTrack, minStart, maxEnd, sourceSet);
+        // Picture and sound each get a clip of their own (a sequence that only has one of them gets just that clip)
+        bool hasVisual = source.Any(static c => c.Type != ClipType.Audio);
+        bool hasAudio = source.Any(static c => ContainsAudio(c, 0));
+
+        // The clips go on the lowest tracks (from the lowest clip up) where they fit: the pair as audio track + the video track right above it
+        int videoTrack = -1;
+        int audioTrack = -1;
+        if (hasVisual && hasAudio)
+        {
+            audioTrack = FindFreePair(timeline, minTrack, minStart, maxEnd, sourceSet);
+            videoTrack = audioTrack + 1;
+        }
+        else if (hasAudio)
+        {
+            audioTrack = FindFreeTrack(timeline, minTrack, minStart, maxEnd, sourceSet);
+        }
+        else
+        {
+            videoTrack = FindFreeTrack(timeline, minTrack, minStart, maxEnd, sourceSet);
+        }
 
         // ---- the new sequence ----
-        string name = NextSequenceName();
+        SequenceAsset asset = BuildSequence(timeline, source, minStart, minTrack);
+
+        // ---- swap the clips for the sequence clip ----
+        TimelineEditor.Clips.Delete(source);
+
+        // The picture and the sound share a link, so they select, move and cut together
+        int? pairLink = videoTrack >= 0 && audioTrack >= 0 ? Clip.GenerateNextId() : null;
+        List<Clip> placed = [];
+        Clip? videoClip = null;
+        if (videoTrack >= 0)
+        {
+            videoClip = new Clip
+            {
+                Type = ClipType.Sequence,
+                TrackIndex = videoTrack,
+                Start = minStart,
+                Duration = maxEnd - minStart,
+                Asset = asset,
+                LinkId = pairLink,
+            };
+            placed.Add(videoClip);
+        }
+
+        Clip? audioClip = null;
+        if (audioTrack >= 0)
+        {
+            audioClip = new Clip
+            {
+                Type = ClipType.Audio,
+                TrackIndex = audioTrack,
+                Start = minStart,
+                Duration = maxEnd - minStart,
+                Asset = asset,
+                LinkId = pairLink,
+            };
+            placed.Add(audioClip);
+        }
+
+        TimelineEditor.Clips.Deselect();
+        TimelineEditor.Clips.Add(placed);
+        TimelineEditor.Clips.Select([.. placed.Select(c => new SelectClip(c, ClipSelectType.Full))]);
+        return videoClip ?? audioClip!;
+    }
+
+    // =====================================================================
+    // Save to assets
+    // =====================================================================
+
+    public EditedClipAsset SaveToAssets(IReadOnlyList<Clip> clips)
+    {
+        using var _ = ChangeTracker.Track(label: "Save to Assets");
+        ArgumentNullException.ThrowIfNull(clips);
+
+        Timeline timeline = TimelineOperations.ActiveTimeline;
+
+        // Unlike Nest nothing is taken away, so clips on locked tracks are fine: they are only read
+        List<Clip> source = [];
+        HashSet<Clip> sourceSet = [];
+        for (int i = 0; i < clips.Count; i++)
+        {
+            Clip clip = clips[i];
+            if (clip.Track == null || !ReferenceEquals(clip.Track.Timeline, timeline))
+                continue;
+            if (sourceSet.Add(clip))
+                source.Add(clip);
+        }
+
+        if (source.Count == 0)
+            throw ClipErrors.NothingToSave();
+
+        int minStart = int.MaxValue;
+        int maxEnd = int.MinValue;
+        int minTrack = int.MaxValue;
+        foreach (Clip clip in source)
+        {
+            minStart = Math.Min(minStart, clip.Start);
+            maxEnd = Math.Max(maxEnd, clip.End);
+            minTrack = Math.Min(minTrack, clip.Track.Index);
+        }
+
+        if (maxEnd <= minStart)
+            throw ClipErrors.NothingToSave();
+
+        // Every call makes a new edited clip (the name is the next free one), saving the same clips twice never replaces the first copy.
+        // The timeline, the selection and the clips stay exactly as they are. What is stored is the snapshot of the clips; it is NOT played as a sequence (see EditedClipAsset).
+        return (EditedClipAsset)BuildSequence(timeline, source, minStart, minTrack, editedClip: true);
+    }
+
+    /// <summary>
+    /// Copies <paramref name="source"/> into a brand new sequence (a new timeline, stored as a <see cref="SequenceAsset"/> in the asset panel) and returns it.
+    /// The clips keep their relative time (<paramref name="minStart"/> becomes frame 0) and track order (<paramref name="minTrack"/> becomes track 0). Links, groups and the
+    /// transitions whose clips all go along are carried over. The source clips are NOT touched: Nest deletes them afterwards, Save to Assets leaves them where they are.
+    /// With <paramref name="editedClip"/> the result is an <see cref="EditedClipAsset"/> (named after the clip) instead of a plain sequence.
+    /// </summary>
+    private static SequenceAsset BuildSequence(Timeline timeline, List<Clip> source, int minStart, int minTrack, bool editedClip = false)
+    {
+        string name = editedClip ? NextEditedClipName(source) : NextSequenceName();
         var inner = new Timeline { Name = name, FrameRate = timeline.FrameRate, Width = timeline.Width, Height = timeline.Height, SampleRate = timeline.SampleRate };
         Dictionary<Clip, Clip> copies = [];
 
@@ -87,6 +206,7 @@ public partial class ClipOperations : IClipOperations
                 SourceIn = clip.SourceIn,
                 Color = clip.Color,
                 IsEnabled = clip.IsEnabled,
+                IsViewLocked = clip.IsViewLocked,
                 FxEnabled = clip.FxEnabled,
                 Effects = clip.Effects,
                 LinkId = clip.LinkId is int l && linkCounts[l] > 1 ? l : null,
@@ -123,29 +243,93 @@ public partial class ClipOperations : IClipOperations
                     ClipRight = right,
                     LeftDuration = tr.LeftDuration,
                     RightDuration = tr.RightDuration,
+                    Settings = tr.Settings,
                 });
             }
         }
 
-        var asset = new SequenceAsset { Name = name, Timeline = inner };
+        SequenceAsset asset = editedClip ? new EditedClipAsset { Name = name, Timeline = inner } : new SequenceAsset { Name = name, Timeline = inner };
         TimelineEditor.Timeline.Add(inner);
         AssetCore.Instance.Add(asset);
 
-        // ---- swap the clips for the sequence clip ----
-        TimelineEditor.Clips.Delete(source);
+        return asset;
+    }
 
-        var nested = new Clip
+    /// <summary>
+    /// The name of a new edited clip: the name of the media it was cut from (without its extension) + " (edited)", " (edited 2)" ... the first one no sequence asset or timeline uses yet.
+    /// Several clips of different media are called "Edited Clips"; a video and its own sound count as one media.
+    /// </summary>
+    private static string NextEditedClipName(List<Clip> source)
+    {
+        // The media the clips play: the picture clips' assets, or the sound clips' assets when there is no picture
+        List<Asset> media = [.. source.Where(static c => c.Type != ClipType.Audio && c.Asset != null).Select(static c => c.Asset!).Distinct()];
+        if (media.Count == 0)
+            media = [.. source.Where(static c => c.Asset != null).Select(static c => c.Asset!).Distinct()];
+
+        string baseName = media.Count switch
         {
-            Type = ClipType.Sequence,
-            TrackIndex = targetTrack,
-            Start = minStart,
-            Duration = maxEnd - minStart,
-            Asset = asset,
+            0 => "Edited Clip",
+            1 => string.IsNullOrWhiteSpace(media[0].Name) ? "Edited Clip" : System.IO.Path.GetFileNameWithoutExtension(media[0].Name),
+            _ => "Edited Clips",
         };
-        TimelineEditor.Clips.Deselect();
-        TimelineEditor.Clips.Add([nested]);
-        TimelineEditor.Clips.Select([new SelectClip(nested, ClipSelectType.Full)]);
-        return nested;
+        if (string.IsNullOrWhiteSpace(baseName))
+            baseName = "Edited Clip";
+
+        HashSet<string> used = new(StringComparer.OrdinalIgnoreCase);
+        foreach (SequenceAsset s in AssetCore.Instance.GetProjectItems().Sequences)
+            used.Add(s.Name);
+        foreach (Timeline t in TimelineEditor.Timeline.GetAll())
+            used.Add(t.Name);
+
+        string name = media.Count > 1 ? baseName : $"{baseName} (edited)";
+        for (int n = 2; used.Contains(name); n++)
+            name = media.Count > 1 ? $"{baseName} {n}" : $"{baseName} (edited {n})";
+        return name;
+    }
+
+    /// <summary>True when the clip makes sound: an audio clip, or a sequence clip with sound somewhere inside (<paramref name="depth"/> stops a sequence that contains itself).</summary>
+    private static bool ContainsAudio(Clip clip, int depth)
+    {
+        if (clip.Type == ClipType.Audio)
+            return true;
+        if (clip.Type != ClipType.Sequence || clip.Asset is not SequenceAsset sequence || depth > 8)
+            return false;
+
+        foreach (Clip inner in sequence.Timeline.Clips)
+        {
+            if (ContainsAudio(inner, depth + 1))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>The audio clips that carry the sound of <paramref name="videoClip"/>: audio clips of the same sequence that share its link (see <c>AudioPlanBuilder.HasAudioTwin</c>).</summary>
+    private static List<Clip> FindAudioTwins(Timeline timeline, Clip videoClip)
+    {
+        List<Clip> twins = [];
+        if (videoClip.Type != ClipType.Sequence || videoClip.Asset is not SequenceAsset sequence || videoClip.LinkId is not int link)
+            return twins;
+
+        foreach (Clip other in timeline.Clips)
+        {
+            if (other.Type == ClipType.Audio && other.LinkId == link && ReferenceEquals(other.Asset, sequence))
+                twins.Add(other);
+        }
+        return twins;
+    }
+
+    /// <summary>The sequence clip an audio clip of a sequence is the sound of (null when the audio clip stands alone).</summary>
+    private static Clip? FindVideoTwin(Timeline timeline, Clip audioClip)
+    {
+        if (audioClip.Type != ClipType.Audio || audioClip.Asset is not SequenceAsset sequence || audioClip.Asset is ProjectAsset || audioClip.LinkId is not int link)
+            return null;
+
+        foreach (Clip other in timeline.Clips)
+        {
+            if (other.Type == ClipType.Sequence && other.LinkId == link && ReferenceEquals(other.Asset, sequence))
+                return other;
+        }
+        return null;
     }
 
     /// <summary>The lowest unlocked track from <paramref name="firstTrack"/> up with nothing in [start, end) except the clips in <paramref name="ignore"/>.</summary>
@@ -153,27 +337,41 @@ public partial class ClipOperations : IClipOperations
     {
         for (int index = firstTrack; index < Limits.TrackCount; index++)
         {
-            if (index >= timeline.Tracks.Count)
-                return index; // a track that does not exist yet is empty
-
-            Track track = timeline.Tracks[index];
-            if (track.IsLocked)
-                continue;
-
-            bool free = true;
-            foreach (Clip other in track.Clips)
-            {
-                if (other.Start < end && other.End > start && !ignore.Contains(other))
-                {
-                    free = false;
-                    break;
-                }
-            }
-            if (free)
+            if (IsTrackFree(timeline, index, start, end, ignore))
                 return index;
         }
 
         throw ClipErrors.NestBlocked();
+    }
+
+    /// <summary>The lowest track from <paramref name="firstTrack"/> up that is free together with the track right above it (picture over sound). Returns the lower one.</summary>
+    private static int FindFreePair(Timeline timeline, int firstTrack, int start, int end, HashSet<Clip> ignore)
+    {
+        for (int index = firstTrack; index + 1 < Limits.TrackCount; index++)
+        {
+            if (IsTrackFree(timeline, index, start, end, ignore) && IsTrackFree(timeline, index + 1, start, end, ignore))
+                return index;
+        }
+
+        throw ClipErrors.NestBlocked();
+    }
+
+    /// <summary>An unlocked track with nothing in [start, end) except the clips in <paramref name="ignore"/>. A track that does not exist yet is empty.</summary>
+    private static bool IsTrackFree(Timeline timeline, int index, int start, int end, HashSet<Clip> ignore)
+    {
+        if (index >= timeline.Tracks.Count)
+            return true;
+
+        Track track = timeline.Tracks[index];
+        if (track.IsLocked)
+            return false;
+
+        foreach (Clip other in track.Clips)
+        {
+            if (other.Start < end && other.End > start && !ignore.Contains(other))
+                return false;
+        }
+        return true;
     }
 
     /// <summary>"Sequence 2", "Sequence 3" ... the first name no sequence asset or timeline uses yet.</summary>
@@ -211,11 +409,18 @@ public partial class ClipOperations : IClipOperations
         HashSet<Clip> seen = [];
         for (int i = 0; i < clips.Count; i++)
         {
+            // The sound of a sequence clip is an audio clip of its own: picking either one of the pair unnests the sequence, and the pair is replaced as a whole.
+            // An audio clip of a sequence that has no picture clip is a sequence of its own.
             Clip clip = clips[i];
-            if (clip.Type != ClipType.Sequence || clip.Asset is not SequenceAsset)
+            if (clip.Type == ClipType.Audio && clip.Asset is SequenceAsset and not ProjectAsset)   // (the sound of a project is not unnested: a project stays one world)
+                clip = FindVideoTwin(timeline, clip) ?? clip;
+            else if (clip.Type != ClipType.Sequence || clip.Asset is not SequenceAsset)
                 continue;
+
             if (clip.Track == null || clip.Track.IsLocked || !ReferenceEquals(clip.Track.Timeline, timeline))
                 continue;
+            if (FindAudioTwins(timeline, clip).Any(static twin => twin.Track.IsLocked))
+                continue; // the sound could not be taken away, so it would play twice
             if (seen.Add(clip))
                 targets.Add(clip);
         }
@@ -247,7 +452,12 @@ public partial class ClipOperations : IClipOperations
             throw ClipErrors.SequenceInsideItself();
 
         Timeline inner = asset.Timeline;
+
+        // The sound of the sequence clip goes with it. The clips inflate upward from the lowest track of the pair, as they were before nesting.
+        List<Clip> twins = FindAudioTwins(timeline, sequenceClip);
         int baseTrack = sequenceClip.Track.Index;
+        foreach (Clip twin in twins)
+            baseTrack = Math.Min(baseTrack, twin.Track.Index);
         double speed = sequenceClip.Speed > 0.0 ? sequenceClip.Speed : 1.0;
 
         // The part of the sequence the clip shows (inner frames)
@@ -297,6 +507,7 @@ public partial class ClipOperations : IClipOperations
                     SourceIn = ic.SourceIn + (int)Math.Round((s - ic.Start) * ic.Speed),
                     Color = ic.Color,
                     IsEnabled = ic.IsEnabled && sequenceClip.IsEnabled,
+                    IsViewLocked = ic.IsViewLocked,
                     FxEnabled = ic.FxEnabled,
                     Effects = ic.Effects,
                     LinkId = ic.LinkId is int l ? Remap(links, l) : null,
@@ -307,8 +518,8 @@ public partial class ClipOperations : IClipOperations
             }
         }
 
-        // The sequence clip goes first: its track is the bottom row of the inflated clips
-        TimelineEditor.Clips.Delete([sequenceClip]);
+        // The sequence clip (and its sound) goes first: its track is the bottom row of the inflated clips
+        TimelineEditor.Clips.Delete([sequenceClip, .. twins]);
 
         PushClipsUp(timeline, pieces, baseTrack, maxLevel, sequenceClip.Start, sequenceClip.End);
 
@@ -341,6 +552,7 @@ public partial class ClipOperations : IClipOperations
                     ClipRight = right,
                     LeftDuration = Math.Max(0, (int)Math.Round(tr.LeftDuration / speed)),
                     RightDuration = Math.Max(0, (int)Math.Round(tr.RightDuration / speed)),
+                    Settings = tr.Settings,
                 });
                 touched.Add(track);
             }
@@ -491,7 +703,8 @@ public partial class ClipOperations : IClipOperations
         {
             foreach (Clip c in t.Clips)
             {
-                if (c.Asset is SequenceAsset s)
+                // The audio clip that carries the sound of a sequence clip belongs to it: the pair is ONE user of the sequence
+                if (c.Asset is SequenceAsset s && FindVideoTwin(t, c) == null)
                     counts[s] = counts.GetValueOrDefault(s) + 1;
             }
         }
@@ -549,9 +762,49 @@ public partial class ClipOperations : IClipOperations
             for (int i = first; i < users.Count; i++)
             {
                 SequenceAsset copy = CopySequence(original);
+
+                // Its sound follows (an audio twin of the old sequence would no longer be one, and the sound would play twice)
+                foreach (Clip twin in FindAudioTwins(users[i].Track.Timeline, users[i]))
+                    twin.Asset = copy;
                 users[i].Asset = copy;
             }
         }
+    }
+
+    /// <summary>How many clips play <paramref name="text"/>, over every timeline of the project.</summary>
+    private static int CountTextUsers(TextAsset text)
+    {
+        int count = 0;
+        foreach (Timeline t in TimelineEditor.Timeline.GetAll())
+        {
+            foreach (Clip c in t.Clips)
+            {
+                if (ReferenceEquals(c.Asset, text))
+                    count++;
+            }
+        }
+        return count;
+    }
+
+    public bool MakeTextUnique(Clip clip)
+    {
+        ArgumentNullException.ThrowIfNull(clip);
+        if (clip.Asset is not TextAsset original || clip.Track == null || clip.Track.IsLocked || CountTextUsers(original) < 2)
+            return false;
+
+        using var _ = ChangeTracker.Track(label: "Make Text Unique");
+        TextAsset copy = original.Duplicate();
+        AssetCore.Instance.Add(copy);
+        clip.Asset = copy;
+        return true;
+    }
+
+    /// <summary>Duplicate in the Assets panel: a new sequence asset with its own copy of the timeline (one undo step).</summary>
+    public static SequenceAsset DuplicateSequenceAsset(SequenceAsset original)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        using var _ = ChangeTracker.Track(label: "Duplicate Sequence");
+        return CopySequence(original);
     }
 
     /// <summary>A new sequence asset with its own copy of the timeline. Sequences nested inside it stay shared.</summary>
@@ -602,6 +855,7 @@ public partial class ClipOperations : IClipOperations
                     SourceIn = c.SourceIn,
                     Color = c.Color,
                     IsEnabled = c.IsEnabled,
+                    IsViewLocked = c.IsViewLocked,
                     FxEnabled = c.FxEnabled,
                     Effects = c.Effects,
                     LinkId = c.LinkId is int l ? Remap(links, l) : null,
@@ -632,6 +886,7 @@ public partial class ClipOperations : IClipOperations
                     ClipRight = right,
                     LeftDuration = tr.LeftDuration,
                     RightDuration = tr.RightDuration,
+                    Settings = tr.Settings,
                 });
             }
         }
@@ -639,7 +894,11 @@ public partial class ClipOperations : IClipOperations
         foreach (Marker m in source.Markers)
             inner.Markers.Add(new Marker { Start = m.Start, Name = m.Name, Color = m.Color });
 
-        var asset = new SequenceAsset { Name = name, Timeline = inner };
+        // (a copy of a project is a project: the copy is stored in this file, even when the original is linked to another one)
+        // (a copy of an edited clip is an edited clip)
+        SequenceAsset asset = original is ProjectAsset ? new ProjectAsset { Name = name, Timeline = inner }
+            : original is EditedClipAsset ? new EditedClipAsset { Name = name, Timeline = inner }
+            : new SequenceAsset { Name = name, Timeline = inner };
         TimelineEditor.Timeline.Add(inner);
         AssetCore.Instance.Add(asset);
         return asset;

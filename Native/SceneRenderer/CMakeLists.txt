@@ -1,12 +1,86 @@
 # SceneRenderer.dll: a thin flat-C layer over Diligent Engine (D3D11, attaches to the video decoder's device).
 # It links the engine as shared libraries; copy_required_dlls puts the engine and shader compiler DLLs next to SceneRenderer.dll.
-add_library(SceneRenderer SHARED
-    SceneRenderer.cpp
-    SceneRenderer.h
+set(SCENE_RENDERER_SOURCES
+    RtCutoutPack.h
+    RtShadows.cpp
+    RtShadows.h
     SceneMath.h
-    ShadowSystem.cpp
-    ShadowSystem.h
+    SceneRenderer.h
+    ShadowPerf.h
+    Internal/Common.h
+    Internal/CrashLog.h
+    Internal/Globals.cpp
+    Internal/Globals.h
+    Internal/RendererContext.h
+    Internal/Types.h
+    Shaders/BlendShaders.h
+    Shaders/BlurShaders.h
+    Shaders/DofShaders.h
+    Shaders/SkyShaders.h
+    Shaders/LayerShaders.h
+    Shaders/MaskShaders.h
+    Shaders/MeshShaders.h
+    Shaders/MultiPassShaders.h
+    Shaders/ParticleShaders.h
+    Shaders/RtTraceShaders.h
+    Shaders/ScreenShaders.h
+    Shaders/SparkyFront.gen.h
+    Shaders/SparkyStd.gen.h
+    Shaders/SparkyStdTex.gen.h
+    Shaders/SparkyStdUse.h
+    Shaders/TextShadowShaders.h
+    Pipelines/BlitOverlayPipelines.cpp
+    Pipelines/BlurPipeline.cpp
+    Pipelines/EffectPipeline.cpp
+    Pipelines/LayerPipeline.cpp
+    Pipelines/TextShadowPipeline.cpp
+    Pipelines/MeshPipeline.cpp
+    Pipelines/ModelPipeline.cpp
+    Pipelines/ParticlePipeline.cpp
+    Pipelines/TransitionPipeline.cpp
+    Pipelines/ViewPipelines.cpp
+    Frame/Backdrop.cpp
+    Frame/Temporal.cpp
+    Frame/BlendComposite.cpp
+    Frame/Canvas.cpp
+    Frame/ChainPlanner.cpp
+    Frame/HalfFloat.h
+    Frame/PassExecutor.cpp
+    Frame/InlinePasses.cpp
+    Frame/DepthGrid.cpp
+    Frame/DepthOfField.cpp
+    Frame/DrawMesh.cpp
+    Frame/EffectTextures.cpp
+    Frame/GaussianBlur.cpp
+    Frame/MultiPass.cpp
+    Frame/LayerSlots.cpp
+    Frame/Lighting.cpp
+    Frame/Overlay.cpp
+    Frame/PairComposite.cpp
+    Frame/Present.cpp
+    Frame/SkyWeather.cpp
+    Frame/RenderCanvas.cpp
+    Frame/TextShadow.cpp
+    Shadows/MaskPass.cpp
+    Shadows/MaskPipelines.cpp
+    Shadows/RtBinding.cpp
+    Shadows/RtFrame.cpp
+    Diagnostics/CrashLog.cpp
+    Diagnostics/GpuTiming.cpp
+    Api/D3D12Api.cpp
+    Api/FrameApi.cpp
+    Api/Layers.cpp
+    Api/Lifecycle.cpp
+    Api/Models.cpp
+    Api/ReadbackApi.cpp
+    Api/SceneSettings.cpp
+    Api/ViewApi.cpp
 )
+
+add_library(SceneRenderer SHARED ${SCENE_RENDERER_SOURCES})
+
+# Folders in the IDE follow the folders on disk (Internal, Shaders, Pipelines, Frame, Shadows, Diagnostics, Api).
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${SCENE_RENDERER_SOURCES})
 
 target_include_directories(SceneRenderer PRIVATE "${DILIGENT_CORE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
 

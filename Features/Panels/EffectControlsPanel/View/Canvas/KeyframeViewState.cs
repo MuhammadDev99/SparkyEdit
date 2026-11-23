@@ -59,9 +59,20 @@ internal sealed class KeyframeViewState
     public bool UserZoomed;
     public int FittedDuration = -1;
 
+    // ---- view linked to the clips timeline ----
+    // Once the panel hands over the timeline's zoom the lanes stop fitting the clip: Ppf IS the timeline's pixels-per-frame. Like the timeline, the view only
+    // moves when the user scrolls or zooms (the playhead is never pulled to the middle), and it never shows more than the clip.
+    public bool LinkedToTimeline;
+    public double TimelinePpf = 4;
+    public double RangeMin;
+    public double RangeMax;
+
+
     // ---- selection / hover ----
     public readonly HashSet<KeyRef> Selected = [];
     public readonly HashSet<KeyRef> EditedSegments = [];
+    public bool HasCurvePreview; // the speed curve panel is dragging a handle: its working curve is shown on the edited segments (not committed yet)
+    public SpeedCurve? CurvePreview;
     public (int Row, int Key)? Hover;
     public (int Row, int Key)? GraphHover;
     public (int Row, int Seg, int Handle)? GraphHandleHover;
@@ -117,6 +128,7 @@ internal sealed class KeyframeViewState
         Scroll = 0;
     }
 
+    /// <summary>The lanes show the clip and nothing else: the first frame of the clip is at the left edge when scrolled all the way left (no empty stretch of the timeline before it), the last frame at the right edge when scrolled all the way right.</summary>
     public void ClampScroll()
     {
         double visibleFrames = Visible / Ppf;
@@ -291,6 +303,8 @@ internal sealed class KeyframeViewState
     /// <summary>The curve a segment is drawn with: the working copy while one of its handles is dragged, else the one the key stores (null = straight line).</summary>
     public SpeedCurve? CurveOf(LaneRow row, IReadOnlyList<Keyframe> keys, int seg)
     {
+        if (HasCurvePreview && EditedSegments.Contains(new KeyRef(row.Fx, row.Key, keys[seg].Frame)))
+            return CurvePreview;
         if (ShowsWorkingCurve(row, keys[seg].Frame))
             return SpeedCurve.Build(CurveHandles!);
         return keys[seg].Curve;
@@ -298,6 +312,8 @@ internal sealed class KeyframeViewState
 
     public IReadOnlyList<CurveHandle> HandlesOf(LaneRow row, IReadOnlyList<Keyframe> keys, int seg)
     {
+        if (HasCurvePreview && EditedSegments.Contains(new KeyRef(row.Fx, row.Key, keys[seg].Frame)))
+            return CurvePreview?.Handles ?? new List<CurveHandle>();
         if (ShowsWorkingCurve(row, keys[seg].Frame))
             return CurveHandles!;
         return keys[seg].Curve?.Handles ?? new List<CurveHandle>();

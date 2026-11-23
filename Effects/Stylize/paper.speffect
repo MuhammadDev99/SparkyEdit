@@ -1,0 +1,64 @@
+{
+  "id": "paper",
+  "name": "Paper",
+  "description": "Makes the picture look printed on real crumpled paper: a frame of real paper footage is laid over the picture with a blend mode (Linear Burn by default, exactly like that footage on a layer above with that Blend Mode). Seed picks which sheet of paper (a frame of the footage) is used. Boil (fps) swaps the sheet for another one that many times a second (default 2; 0 = the paper stays still; 6 to 12 reads as hand made). Blend Mode is the same list as the Opacity effect's Blend Mode.",
+  "category": "Stylize",
+  "shader": "paper.hlsl",
+  "strength": false,
+  "params": [
+    {
+      "name": "Seed",
+      "default": 1,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Boil (fps)",
+      "default": 2,
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Blend Mode",
+      "type": "dropdown",
+      "default": 4,
+      "choices": [
+        "Normal",
+        "Darken",
+        "Multiply",
+        "Color Burn",
+        "Linear Burn",
+        "Lighten",
+        "Screen",
+        "Color Dodge",
+        "Add",
+        "Overlay",
+        "Soft Light",
+        "Hard Light",
+        "Linear Light",
+        "Vivid Light",
+        "Pin Light",
+        "Difference",
+        "Exclusion",
+        "Subtract",
+        "Divide",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity"
+      ]
+    }
+  ],
+  "textures": [
+    {
+      "name": "paper",
+      "folder": "paper",
+      "channels": 4,
+      "srgb": false
+    }
+  ]
+}

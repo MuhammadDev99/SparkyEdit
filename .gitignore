@@ -8,3 +8,8 @@ lib/
 *.lib 
 *.iobj 
 *.pdb 
+dist/
+installer/redist/
+__pycache__/
+*.Backup.tmp
+SceneRenderer_shaders/

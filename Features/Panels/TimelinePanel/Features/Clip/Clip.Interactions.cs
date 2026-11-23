@@ -158,7 +158,8 @@ public class ClipInteractions : IInputListener, ISingleton<ClipInteractions>
             return;
 
         var hit = canvas.HitTest((float)p.X, (float)p.Y);
-        if (!hit.IsClip || hit.Clip is not { Type: ClipType.Sequence, Asset: SparkyEdit.AssetPanel.SequenceAsset sequence })
+
+        if (!hit.IsClip || hit.Clip is not { Type: ClipType.Sequence or ClipType.Project, Asset: SparkyEdit.AssetPanel.SequenceAsset sequence })
             return;
 
         // The press that started this double-click began a pending drag: drop it so the clip does not move under the new tab

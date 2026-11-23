@@ -45,6 +45,7 @@ public static class AppLauncher
         {
             // Settings and the recent list first: the startup window needs ProjectsFolder and ShowStartupWindow before it is shown.
             await SettingsStore.Instance.LoadAsync();
+            await ShortcutStore.LoadAsync(); // the user's own keys, before any panel looks a key up
             await RecentProjectsStore.Instance.LoadAsync();
             RecentProjectsStore.Instance.Start(); // before the first project is opened, so that one is remembered too
 
@@ -76,7 +77,9 @@ public static class AppLauncher
 
         if (choice is { Action: StartupAction.Quit })
         {
+            AiInstallService.Instance.CancelAll();
             SettingsStore.Instance.Flush();
+            ShortcutStore.Flush();
             RecentProjectsStore.Instance.Flush();
             desktop.Shutdown();
             return;

@@ -270,6 +270,42 @@ internal sealed class KeyNavButton : IconButtonBase
     }
 }
 
+/// <summary>Removes an effect of the Effects panel from the clip: a trash bin that turns red under the pointer. Hidden / not created for built-in effects (they are on every clip and cannot be removed).</summary>
+internal sealed class MoveIconButton : IconButtonBase
+{
+    private readonly bool _up;
+
+    public MoveIconButton(string tooltip, bool up)
+        : base(tooltip, 18)
+    {
+        _up = up;
+    }
+
+    protected override void DrawIcon(DrawingContext context, Rect b)
+    {
+        IBrush brush = !IsActive ? ThemeColors.Neutral[5] : Hovered ? ThemeColors.Neutral[14] : ThemeColors.Neutral[10];
+        double cx = b.Width / 2, cy = b.Height / 2, w = 4.5, h = 2.8;
+        double dir = _up ? -1 : 1;
+        var pen = new Pen(brush, 1.6, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        context.DrawLine(pen, new Point(cx - w, cy - (dir * h * 0.5)), new Point(cx, cy + (dir * h * 0.5)));
+        context.DrawLine(pen, new Point(cx, cy + (dir * h * 0.5)), new Point(cx + w, cy - (dir * h * 0.5)));
+    }
+}
+
+internal sealed class RemoveIconButton : IconButtonBase
+{
+    public RemoveIconButton(string tooltip)
+        : base(tooltip)
+    {
+    }
+
+    protected override void DrawIcon(DrawingContext context, Rect b)
+    {
+        IBrush brush = !IsActive ? ThemeColors.Neutral[5] : Hovered ? ThemeColors.Danger[10] : ThemeColors.Neutral[10];
+        global::SparkyEdit.Helpers.VectorIcons.DrawTrash(context, new Point(b.Width / 2, b.Height / 2), brush);
+    }
+}
+
 /// <summary>
 /// Reset to default: a circular arrow. While Shift is held over it, it turns into a red trash bin and a click deletes the keyframes
 /// instead (<see cref="DeleteMode"/>). Reset and delete can each be unavailable on their own (<see cref="CanReset"/>, <see cref="CanDelete"/>).

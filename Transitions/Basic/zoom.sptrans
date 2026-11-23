@@ -1,0 +1,8 @@
+{
+  "id": "zoom",
+  "name": "Zoom",
+  "description": "The next clip grows into place while it fades in.",
+  "category": "Basic",
+  "shader": "zoom.hlsl",
+  "params": []
+}

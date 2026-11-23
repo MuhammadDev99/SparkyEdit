@@ -1,0 +1,27 @@
+{
+  "id": "vignette",
+  "name": "Vignette",
+  "description": "Darkens the corners.",
+  "category": "Stylize",
+  "shader": "vignette.hlsl",
+  "params": [
+    {
+      "name": "Amount",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Softness",
+      "default": 50,
+      "min": 1,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

@@ -14,6 +14,12 @@ public enum ClipType
     Adjustment,
     Sequence,
     Vector,
+
+    /// <summary>A particle emitter (smoke, clouds, gas, steam, fog): drawn per frame from the clip's Particles effect. Values are saved in project files: only ever add at the end.</summary>
+    Particles,
+
+    /// <summary>A project played like a video: an isolated timeline (its own camera, sky, lights, resolution and frame rate) drawn to a flat picture (see <see cref="ProjectAsset"/>). Values are saved in project files: only ever add at the end.</summary>
+    Project,
 }
 
 public enum ClipSelectType
@@ -69,6 +75,12 @@ public class Clip
     public int? GroupId { get; set; }
     public bool IsEnabled { get; set; } = true;
 
+    /// <summary>
+    /// The clip cannot be picked in the viewers (Viewport and Scene Viewer: click, marquee, Select All) and has no controls there. Not the track lock: the clip stays fully
+    /// editable in the timeline and in the panels. Saved with the project and part of undo / redo.
+    /// </summary>
+    public bool IsViewLocked { get; set; }
+
     public int End => Start + Duration;
     public int SourceDuration => (int)Math.Round(Duration * Speed);
     public int SourceOut => SourceIn + SourceDuration;
@@ -97,6 +109,7 @@ public class Clip
             LinkId = source.LinkId,
             GroupId = source.GroupId,
             IsEnabled = source.IsEnabled,
+            IsViewLocked = source.IsViewLocked,
             FxEnabled = source.FxEnabled,
             Effects = source.Effects,
         };
@@ -145,6 +158,9 @@ public interface IClipOperations
     void SetEnabled(IReadOnlyList<Clip> clips, bool isEnabled);
     void SetFxEnabled(IReadOnlyList<Clip> clips, bool isEnabled);
     void ToggleEnableSelected(IReadOnlyList<Clip> clips);
+
+    /// <summary>Locks the clips against being picked in the viewers; if any is locked already they are all unlocked. Works on clips of locked tracks too (it is not an edit of the clip).</summary>
+    void ToggleViewLockSelected(IReadOnlyList<Clip> clips);
     void SetSpeed(IReadOnlyList<SpeedClip> speeds);
 
     /// <summary>
@@ -156,15 +172,26 @@ public interface IClipOperations
     void ToggleGroup(IReadOnlyList<Clip> clips);
 
     /// <summary>
-    /// Replaces the clips by ONE sequence clip: the clips move into a new sequence (a new timeline) that is stored as a
-    /// sequence asset in the asset panel. The sequence clip sits on the lowest track where it fits, from the first start
-    /// to the last end of the clips. Returns the new sequence clip.
+    /// Replaces the clips by a sequence: the clips move into a new sequence (a new timeline) that is stored as a
+    /// sequence asset in the asset panel. A sequence with picture and sound is nested as two linked clips, a sequence clip
+    /// (picture) with an audio clip of the same sequence directly under it (sound); a sequence with only one of them gets
+    /// just that clip. They sit on the lowest tracks where they fit, from the first start to the last end of the clips.
+    /// Returns the new sequence clip (the audio clip when the sequence has no picture).
     /// </summary>
     Clip Nest(IReadOnlyList<Clip> clips);
 
     /// <summary>
-    /// Replaces each sequence clip by the clips of its sequence (the part it shows). The clips inflate upward from the
-    /// sequence clip's track; clips that are in the way are pushed up to the next free track. The sequence asset stays.
+    /// Saves a copy of the clips (cuts, speed, effects, transitions, links, groups ... as they are now) as a NEW edited clip asset in the asset panel,
+    /// so the edited result can be reused: placing it puts the same clips back on the timeline (it is not nested as a sequence). Nothing on the timeline changes:
+    /// the clips stay, are not replaced and the selection is kept. Every call makes another new asset; an earlier one is never overwritten.
+    /// Clips on locked tracks are included (they are only read). Returns the new edited clip asset.
+    /// </summary>
+    EditedClipAsset SaveToAssets(IReadOnlyList<Clip> clips);
+
+    /// <summary>
+    /// Replaces each sequence clip by the clips of its sequence (the part it shows); the audio clip that carries its sound
+    /// is replaced with it, and either clip of the pair can be passed in. The clips inflate upward from the sequence clip's
+    /// track (the lower track of the pair); clips that are in the way are pushed up to the next free track. The sequence asset stays.
     /// Returns the clips that were created.
     /// </summary>
     IReadOnlyList<Clip> UnNest(IReadOnlyList<Clip> clips);
@@ -177,6 +204,12 @@ public interface IClipOperations
     /// editing one no longer changes the others. Clips whose sequence is used by only one clip are left alone.
     /// </summary>
     void MakeSequencesUnique(IReadOnlyList<Clip> clips);
+
+    /// <summary>
+    /// Gives <paramref name="clip"/> its own copy of its text asset when another clip plays the same one (a duplicated text shares its asset), so typing in one no longer changes the others.
+    /// The other clips keep the original. Returns true when a copy was made (the clip's Asset is now the copy); false when the clip's text was not shared (or the clip is not a text / is locked).
+    /// </summary>
+    bool MakeTextUnique(Clip clip);
     void SetColor(IReadOnlyList<Clip> clips, LabelColor? color);
 
     void GoToNext();

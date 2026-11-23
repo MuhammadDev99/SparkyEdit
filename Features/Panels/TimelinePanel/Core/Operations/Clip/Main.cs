@@ -203,9 +203,15 @@ public partial class ClipOperations : IClipOperations
     {
         if (selects.Count == 0)
             return;
+        SelectLog.Touch();
+        using var selectLogScope = SelectLog.Begin("Clips.Select");
+        int requested = selects.Count;
+        SelectLog.Note(() => $"Clips.Select: {requested} requested");
         using var _ = ChangeTracker.Track(label: "Select Clips");
 
-        selects = ExpandToLinkedAndGrouped(selects);
+        using (SelectLog.Begin("Clips.ExpandToLinkedAndGrouped"))
+            selects = ExpandToLinkedAndGrouped(selects);
+        SelectLog.Note(() => $"Clips.Select: expanded to {selects.Count} (link / group members included)");
 
         for (int i = 0; i < selects.Count; i++)
         {
@@ -288,61 +294,46 @@ public partial class ClipOperations : IClipOperations
         return result;
     }
 
+    /// <summary>
+    /// Link / Unlink. When every selected clip (on an unlocked track) is already linked, whether to the same link or to different ones,
+    /// they are all unlinked; otherwise they all become one new link. Clips on the same track can be linked together.
+    /// </summary>
     public void ToggleLink(IReadOnlyList<Clip> clips)
     {
         if (clips.Count < 2)
             return;
         using var _ = ChangeTracker.Track(label: "Link Clips");
 
-        int? firstLinkId = clips[0].LinkId;
-        bool allShareSameLink = firstLinkId.HasValue;
-
-        if (allShareSameLink)
+        bool anyEditable = false;
+        bool allLinked = true;
+        for (int i = 0; i < clips.Count; i++)
         {
-            for (int i = 1; i < clips.Count; i++)
-            {
-                if (clips[i].LinkId != firstLinkId)
-                {
-                    allShareSameLink = false;
-                    break;
-                }
-            }
+            if (clips[i].Track.IsLocked)
+                continue;
+
+            anyEditable = true;
+            if (!clips[i].LinkId.HasValue)
+                allLinked = false;
         }
 
-        if (allShareSameLink)
+        if (!anyEditable)
+            return;
+
+        if (allLinked)
         {
             for (int i = 0; i < clips.Count; i++)
             {
                 if (!clips[i].Track.IsLocked)
-                {
                     clips[i].LinkId = null;
-                }
             }
             return;
-        }
-
-        Span<bool> trackUsed = stackalloc bool[Limits.TrackCount];
-        for (int i = 0; i < clips.Count; i++)
-        {
-            Clip c = clips[i];
-            if (c.Track.IsLocked)
-                continue;
-
-            int trackIdx = c.Track.Index;
-            if (trackUsed[trackIdx])
-            {
-                throw ClipErrors.CannotLinkSameTrack(); // clips sharing the exact same track
-            }
-            trackUsed[trackIdx] = true;
         }
 
         int newLinkId = Clip.GenerateNextId();
         for (int i = 0; i < clips.Count; i++)
         {
             if (!clips[i].Track.IsLocked)
-            {
                 clips[i].LinkId = newLinkId;
-            }
         }
     }
 
@@ -520,6 +511,27 @@ public partial class ClipOperations : IClipOperations
                 continue;
             clip.FxEnabled = isEnabled;
         }
+    }
+
+    public void ToggleViewLockSelected(IReadOnlyList<Clip> clips)
+    {
+        if (clips.Count == 0)
+            return;
+
+        // Any locked: unlock all; else lock all (same rule as Enable). A track lock does not matter: this changes how the viewers treat the clip, not the clip's place or content
+        bool anyLocked = false;
+        for (int i = 0; i < clips.Count; i++)
+        {
+            if (clips[i].IsViewLocked)
+            {
+                anyLocked = true;
+                break;
+            }
+        }
+
+        using var _ = ChangeTracker.Track(label: anyLocked ? "Unlock Clips in Viewers" : "Lock Clips in Viewers");
+        for (int i = 0; i < clips.Count; i++)
+            clips[i].IsViewLocked = !anyLocked;
     }
 
     public void ToggleEnableSelected(IReadOnlyList<Clip> clips)

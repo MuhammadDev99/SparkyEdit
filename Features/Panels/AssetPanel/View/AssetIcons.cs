@@ -32,6 +32,34 @@ internal static class AssetIcons
         L(g, p, 5, 12, 19, 12);
     }
 
+    /// <summary>Books on a shelf: the library (assets shared by every project).</summary>
+    public static void Library(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.9);
+        g.DrawRectangle(null, p, new Rect(4, 4.5, 4.5, 15), 1, 1);
+        g.DrawRectangle(null, p, new Rect(10.5, 4.5, 4.5, 15), 1, 1);
+        L(g, p, 17.2, 6, 20.6, 19);
+    }
+
+    /// <summary>A box with a lid: the assets of this project only (the way back from the library).</summary>
+    public static void ProjectBox(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.9);
+        g.DrawRectangle(null, p, new Rect(3.5, 9.5, 17, 10.5), 1.5, 1.5);
+        L(g, p, 3.5, 13.5, 20.5, 13.5);
+        L(g, p, 7, 5, 17, 5);
+    }
+
+    /// <summary>Arrow pointing up out of a tray: Import.</summary>
+    public static void Upload(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 2.2);
+        L(g, p, 12, 16, 12, 4.5);
+        L(g, p, 7, 9.5, 12, 4.5);
+        L(g, p, 17, 9.5, 12, 4.5);
+        L(g, p, 4.5, 19.5, 19.5, 19.5);
+    }
+
     public static void Grid(DrawingContext g, IBrush c)
     {
         var p = P(c, 1.8);
@@ -49,6 +77,14 @@ internal static class AssetIcons
             g.DrawEllipse(c, null, new Point(4.8, y), 1.5, 1.5);
             L(g, p, 9, y, 20, y);
         }
+    }
+
+    /// <summary>Magnifying glass: shows / hides the search bar.</summary>
+    public static void Search(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 2);
+        g.DrawEllipse(null, p, new Point(10.5, 10.5), 6, 6);
+        L(g, p, 15, 15, 20.5, 20.5);
     }
 
     /// <summary>Arrow up + lines growing downwards (A to Z / small to large).</summary>
@@ -123,7 +159,67 @@ internal static class AssetIcons
         g.DrawGeometry(null, p, Mountains);
     }
 
-    /// <summary>Isometric cube: the 3D objects (and the "add a 3D object" button).</summary>
+    /// <summary>Three sliders: adjustment layers (the "effects" filter).</summary>
+    public static void Adjustment(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.8);
+        L(g, p, 4, 7, 20, 7);
+        L(g, p, 4, 12, 20, 12);
+        L(g, p, 4, 17, 20, 17);
+        g.DrawEllipse(c, null, new Point(9, 7), 2.2, 2.2);
+        g.DrawEllipse(c, null, new Point(15, 12), 2.2, 2.2);
+        g.DrawEllipse(c, null, new Point(8, 17), 2.2, 2.2);
+    }
+
+    /// <summary>Two staggered bars of a timeline: sequences.</summary>
+    public static void Sequence(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.8);
+        g.DrawRectangle(null, p, new Rect(3, 5.5, 12, 5), 1.5, 1.5);
+        g.DrawRectangle(null, p, new Rect(9, 13.5, 12, 5), 1.5, 1.5);
+    }
+
+    /// <summary>A clip with its cut marks: an edited clip (a bar with two trim ticks, the middle of a clip that was cut on both ends).</summary>
+    public static void EditedClip(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.8);
+        g.DrawRectangle(null, p, new Rect(6, 6, 12, 12), 2.5, 2.5);
+        g.DrawGeometry(c, p, Play);
+        L(g, p, 3, 4.5, 3, 19.5);
+        L(g, p, 21, 4.5, 21, 19.5);
+    }
+
+    /// <summary>A capital T: the Text asset.</summary>
+    public static void Text(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 2.2);
+        L(g, p, 6, 6.5, 18, 6.5);
+        L(g, p, 12, 6.5, 12, 18.5);
+        L(g, p, 9.5, 18.5, 14.5, 18.5);
+    }
+
+    /// <summary>A subtitle box with two lines of text: a saved SRT.</summary>
+    public static void Captions(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.8);
+        g.DrawRectangle(null, p, new Rect(3, 5, 18, 14), 2.5, 2.5);
+        L(g, p, 7, 10.5, 11, 10.5);
+        L(g, p, 13, 10.5, 17, 10.5);
+        L(g, p, 7, 14.5, 9.5, 14.5);
+        L(g, p, 11.5, 14.5, 17, 14.5);
+    }
+
+    /// <summary>A picture frame with bars that step up: a depth map.</summary>
+    public static void Depth(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.8);
+        g.DrawRectangle(null, p, new Rect(3, 4, 18, 16), 2.5, 2.5);
+        L(g, p, 7, 16, 7, 14);
+        L(g, p, 10.5, 16, 10.5, 11);
+        L(g, p, 14, 16, 14, 8.5);
+        L(g, p, 17.5, 16, 17.5, 7);
+    }
+
     public static void Cube(DrawingContext g, IBrush c)
     {
         var p = P(c, 1.8);
@@ -165,12 +261,44 @@ internal static class AssetIcons
         L(g, p, 13.6, 15.4, 13.6, 17.6);
     }
 
-    /// <summary>The icon of a built-in 3D asset: its own shape, or the sun / bulb for a light.</summary>
+    /// <summary>A movie camera: a body, a lens and the little bump on top. The camera clip.</summary>
+    public static void Camera(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.8);
+        g.DrawRectangle(null, p, new Rect(3, 8, 13, 10), 2, 2);
+        L(g, p, 16, 11.5, 21, 8.5);
+        L(g, p, 21, 8.5, 21, 17.5);
+        L(g, p, 21, 17.5, 16, 14.5);
+        g.DrawEllipse(null, p, new Point(9.5, 13), 2.6, 2.6);
+        L(g, p, 6.5, 8, 8, 5.5);
+        L(g, p, 8, 5.5, 12, 5.5);
+        L(g, p, 12, 5.5, 13.5, 8);
+    }
+
+    /// <summary>A sun peeking over a cloud: the Sky clip.</summary>
+    public static void Sky(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.8);
+        g.DrawEllipse(null, p, new Point(9, 9), 3.2, 3.2);
+        L(g, p, 9, 2.5, 9, 3.8);
+        L(g, p, 2.5, 9, 3.8, 9);
+        L(g, p, 4.4, 4.4, 5.3, 5.3);
+        L(g, p, 13.6, 4.4, 12.7, 5.3);
+        L(g, p, 9, 14.2, 9, 15);
+        L(g, p, 8, 20, 19, 20);
+        g.DrawEllipse(null, p, new Point(8, 17.2), 2.8, 2.8);
+        g.DrawEllipse(null, p, new Point(13.2, 15.6), 4.2, 4.2);
+        g.DrawEllipse(null, p, new Point(18.2, 17.6), 2.4, 2.4);
+    }
+
+    /// <summary>The icon of a built-in 3D asset: its own shape, the sun / bulb for a light, or the camera.</summary>
     public static IconDrawAction ForPrimitive(PrimitiveShape shape) => shape switch
     {
         PrimitiveShape.Sphere => Sphere,
         PrimitiveShape.Sun => Sun,
         PrimitiveShape.Light => Light,
+        PrimitiveShape.Camera => Camera,
+        PrimitiveShape.Sky => Sky,
         _ => Cube,
     };
 
@@ -189,6 +317,14 @@ internal static class AssetIcons
         AssetType.Audio => Audio,
         AssetType.Image => Image,
         AssetType.ThreeD => Cube,
+        AssetType.Text => Text,
+        AssetType.Track => SparkyEdit.TrackPanel.TrackIcons.Path,
+        AssetType.Roto => SparkyEdit.RotoPanel.RotoIcons.Cutout,
+        AssetType.Caption => Captions,
+        AssetType.Depth => Depth,
+        AssetType.Transition => Sequence,
+        AssetType.Project => Sequence,
+        AssetType.EditedClip => EditedClip,
         _ => All,
     };
 }

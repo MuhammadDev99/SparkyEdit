@@ -34,13 +34,18 @@ public sealed class SyncManager
 
     private void ApplyStateChange(StateChange change)
     {
+        using var selectLogSync = SelectLog.Begin("Sync.ApplyStateChange");
+        SelectLog.Note(() => $"state change: clips +{change.AddedClips.Count} -{change.DeletedClips.Count} ~{change.UpdatedClips.Count}, tracks ~{change.UpdatedTracks.Count}, timelines ~{change.UpdatedTimelines.Count}");
         // 1. Clips
         if (change.AddedClips.Count > 0)
             ClipSync.Instance.Add(change.AddedClips);
         if (change.DeletedClips.Count > 0)
             ClipSync.Instance.Remove(change.DeletedClips);
         if (change.UpdatedClips.Count > 0)
-            ClipSync.Instance.Refresh(change.UpdatedClips);
+        {
+            using (SelectLog.Begin("Sync.ClipSync.Refresh"))
+                ClipSync.Instance.Refresh(change.UpdatedClips);
+        }
 
         // 2. Transitions
         if (change.AddedTransitions.Count > 0)
@@ -75,6 +80,6 @@ public sealed class SyncManager
             MarkerSync.Instance.Refresh(change.UpdatedMarkers);
 
         // 6. Notify UI observers (Canvas, TrackHeaders, Debug tools)
-        StateChangeApplied?.Invoke(change);
+        SelectLog.Invoke("Sync.StateChangeApplied", StateChangeApplied, change);
     }
 }

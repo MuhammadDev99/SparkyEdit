@@ -40,7 +40,7 @@ internal sealed record LaneRow(
 /// <summary>
 /// The keyframe lanes, drawn by Veldrid in ONE native control (a window of the panel's scrolling content: the rows scroll, the panel hands
 /// this control their positions relative to it, see <see cref="SetLayout"/>).
-///   Wheel            pans the lanes sideways; Shift+wheel scrolls the rows up / down; Ctrl (or Alt)+wheel zooms (the timeline's convention).
+///   Wheel            scrolls the rows up / down; Shift+wheel pans the lanes sideways; Ctrl (or Alt)+wheel zooms (the timeline's convention).
 ///   Ruler (top)      click / drag = move the playhead; double-click = fit the clip.
 ///   Diamond / square a key (diamond = Linear to the next key, square = Hold). Click selects, Ctrl / Shift adds, drag moves,
 ///                    Alt+drag duplicates (the originals stay), Delete removes, right-click = Linear / Hold / Delete, Ctrl+A selects all,
@@ -111,6 +111,8 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
     public event Action<IReadOnlyList<KeyRef>, int>? MoveRequested;
     public event Action<IReadOnlyList<KeyRef>, int>? DuplicateRequested; // alt-drag: copies, delta frames later
     public event Action<double>? VerticalScrollRequested; // wheel notches (positive = up) for the panel's scroll viewer
+    public event Action<double>? ZoomRequested; // zoom factor (> 1 = in): the zoom belongs to the clips timeline, the lanes follow it (see SetTimelineView)
+    public event Action? ZoomToFitRequested;
     public event Action<IReadOnlyList<KeyRef>>? DeleteRequested;
     public event Action<IReadOnlyList<KeyRef>, Interpolation>? InterpolationRequested;
     public event Action<EffectRef, string>? RowPressed; // a press on a parameter's lane: that parameter becomes the active one
@@ -150,6 +152,17 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
         Invalidate();
     }
 
+    /// <summary>
+    /// Live preview while a handle of the speed curve panel is dragged: the edited segments are drawn with this curve (null = straight line)
+    /// before anything is committed. <paramref name="active"/> false ends the preview (the model's curves are drawn again).
+    /// </summary>
+    public void SetCurvePreview(bool active, SpeedCurve? curve)
+    {
+        _s.HasCurvePreview = active;
+        _s.CurvePreview = active ? curve : null;
+        Invalidate();
+    }
+
     /// <summary>The x position (in this canvas) of a clip-local frame.</summary>
     public double FrameToX(double frame) => X(frame);
 
@@ -184,6 +197,7 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
             _s.Duration = duration;
             _s.FittedDuration = duration;
             _s.UserZoomed = false;
+            _s.Scroll = 0; // another clip: start at its first frame
             _selected.Clear();
         }
         else
@@ -191,10 +205,57 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
             _s.Duration = duration;
         }
 
-        if (!_s.UserZoomed)
-            _s.Fit();
-        _s.ClampScroll();
+        ApplyView();
         Invalidate();
+    }
+
+    /// <summary>
+    /// The lanes use the clips timeline's zoom (pixels per frame, exactly). They scroll only when the user does; the playhead is not kept in the middle.
+    /// <paramref name="rangeMin"/> / <paramref name="rangeMax"/> = the first / last clip-local frame the timeline can show.
+    /// </summary>
+    public void SetTimelineView(double ppf, double rangeMin, double rangeMax)
+    {
+        ppf = Math.Max(0.001, ppf);
+        if (_s.LinkedToTimeline && Math.Abs(_s.TimelinePpf - ppf) < 1e-9 && _s.RangeMin == rangeMin && _s.RangeMax == rangeMax)
+            return;
+
+        bool first = !_s.LinkedToTimeline;
+        _s.LinkedToTimeline = true;
+        _s.TimelinePpf = ppf;
+        _s.RangeMin = rangeMin;
+        _s.RangeMax = rangeMax;
+        if (first)
+        {
+            _s.Ppf = ppf;
+            _s.Scroll = 0; // the clip starts at the left edge
+        }
+        ApplyView();
+        Invalidate();
+    }
+
+    /// <summary>
+    /// Brings the view in line with the timeline: the same zoom (pixels per frame). The scroll stays where the user left it, like the timeline's, and only follows a zoom:
+    /// the playhead (or, when it is off screen, the middle of the view) stays at the same place on screen while the scale changes.
+    /// </summary>
+    private void ApplyView()
+    {
+        if (!_s.LinkedToTimeline)
+        {
+            if (!_s.UserZoomed)
+                _s.Fit();
+            _s.ClampScroll();
+            return;
+        }
+
+        if (Math.Abs(_s.Ppf - _s.TimelinePpf) > 1e-9)
+        {
+            double oldVisibleFrames = _s.Visible / _s.Ppf;
+            double anchorFrame = _s.Playhead >= _s.Scroll && _s.Playhead <= _s.Scroll + oldVisibleFrames ? _s.Playhead : _s.Scroll + (oldVisibleFrames / 2.0);
+            double anchorX = _s.X(anchorFrame);
+            _s.Ppf = _s.TimelinePpf;
+            _s.Scroll = anchorFrame - ((anchorX - KeyframeViewState.Pad) / _s.Ppf);
+        }
+        _s.ClampScroll();
     }
 
     /// <summary>Only the position of the content changed (the rows scrolled): cheaper than a full <see cref="SetLayout"/>.</summary>
@@ -215,14 +276,12 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
             return;
         _s.Width = Bounds.Width;
         _s.Height = Bounds.Height;
-        if (!_s.UserZoomed)
-            _s.Fit();
-        _s.ClampScroll();
+        ApplyView();
     }
 
     // ---- magnet ----
 
-    /// <summary>Magnet: dragged keys and the scrubbed playhead snap to the playhead, other keys and the clip's first / last frame. Holding Ctrl ignores it.</summary>
+    /// <summary>Magnet: dragged keys snap to the playhead, other keys and the clip's first / last frame. Holding Ctrl ignores it. (The scrubbed playhead is separate: it snaps only while Ctrl is held.)</summary>
     public bool MagnetEnabled { get; set; } = true;
 
     private bool MagnetActive(KeyModifiers mods) => MagnetEnabled && !mods.HasFlag(KeyModifiers.Control);
@@ -455,13 +514,18 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
         {
             if (clickCount == 2)
             {
+                if (_s.LinkedToTimeline)
+                {
+                    ZoomToFitRequested?.Invoke(); // the zoom is the timeline's
+                    return;
+                }
                 _userZoomed = false;
                 _s.Fit();
                 Invalidate();
                 return;
             }
             _drag = KeyframeDrag.Playhead;
-            RequestPlayhead(ClampFrame(FrameAt(p.X)));
+            RequestPlayhead(ScrubFrame(FrameAt(p.X), mods));
             return;
         }
 
@@ -526,15 +590,25 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
         Invalidate();
     }
 
+    /// <summary>
+    /// The frame the playhead goes to while scrubbing at <paramref name="at"/>. Holding Ctrl snaps it to the keys and the clip's first / last frame
+    /// (the amber guide shows where it landed); without Ctrl the scrub is free.
+    /// </summary>
+    private int ScrubFrame(double at, KeyModifiers mods)
+    {
+        _snapFrame = mods.HasFlag(KeyModifiers.Control)
+            ? NearestSnap(at, SnapTargets(includeSelectedKeys: true, includePlayhead: false), _ppf)
+            : null;
+        return ClampFrame(_snapFrame ?? at);
+    }
+
     private void HandleMove(Point p, KeyModifiers mods)
     {
         switch (_drag)
         {
             case KeyframeDrag.Playhead:
             {
-                double at = FrameAt(p.X);
-                _snapFrame = MagnetActive(mods) ? NearestSnap(at, SnapTargets(includeSelectedKeys: true, includePlayhead: false), _ppf) : null;
-                RequestPlayhead(ClampFrame(_snapFrame ?? at));
+                RequestPlayhead(ScrubFrame(FrameAt(p.X), mods));
                 return;
             }
 
@@ -646,6 +720,7 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
                 FinishCurveDrag();
                 break;
         }
+        ApplyView(); // the scroll was frozen during the drag: the playhead goes back to the middle
         Invalidate();
     }
 
@@ -660,6 +735,7 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
         _dragCopy = false;
         _dragDelta = 0;
         ResetCurveDrag();
+        ApplyView();
         Invalidate();
     }
 
@@ -720,13 +796,18 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
 
     private void HandleWheel(Point pos, double deltaX, double deltaY, KeyModifiers mods)
     {
-        // Same as the timeline: wheel = sideways, Shift+wheel = up / down, Ctrl (or Alt)+wheel = zoom.
-        // A sideways wheel / trackpad swipe reports X; a normal wheel reports Y. Whichever is bigger is the gesture.
+        // Wheel = up / down (the rows scroll), Shift+wheel = sideways (the lanes pan), Ctrl (or Alt)+wheel = zoom.
+        // A sideways wheel / trackpad swipe reports X and always pans sideways.
+        bool zoom = mods.HasFlag(KeyModifiers.Control) || mods.HasFlag(KeyModifiers.Alt);
         double delta = Math.Abs(deltaX) > Math.Abs(deltaY) ? deltaX : deltaY;
         if (delta == 0)
             return;
 
-        if (mods.HasFlag(KeyModifiers.Control) || mods.HasFlag(KeyModifiers.Alt))
+        if (zoom && _s.LinkedToTimeline)
+        {
+            ZoomRequested?.Invoke(delta > 0 ? 1.25 : 0.8); // the clips timeline zooms, these lanes follow (SetTimelineView)
+        }
+        else if (zoom)
         {
             double x = pos.X;
             double anchor = FrameAt(x);
@@ -737,15 +818,15 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
             _s.ClampScroll();
             Invalidate();
         }
-        else if (mods.HasFlag(KeyModifiers.Shift))
-        {
-            VerticalScrollRequested?.Invoke(delta);
-        }
-        else
+        else if (mods.HasFlag(KeyModifiers.Shift) || Math.Abs(deltaX) > Math.Abs(deltaY))
         {
             _scroll -= delta * 40 / _ppf;
             _s.ClampScroll();
             Invalidate();
+        }
+        else
+        {
+            VerticalScrollRequested?.Invoke(delta);
         }
     }
 
@@ -754,6 +835,12 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
     /// <summary>Zoom in (factor &gt; 1) or out around the playhead (or the middle of the view when the playhead is off screen).</summary>
     public void ZoomBy(double factor)
     {
+        if (_s.LinkedToTimeline)
+        {
+            ZoomRequested?.Invoke(factor);
+            return;
+        }
+
         double anchorFrame = _playhead >= _scroll && _playhead <= _scroll + (_s.Visible / _ppf) ? _playhead : _scroll + (_s.Visible / _ppf / 2);
         double x = X(anchorFrame);
         _ppf = Math.Clamp(_ppf * factor, _s.FitPpf, 80);
@@ -765,6 +852,12 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
 
     public void ZoomToFit()
     {
+        if (_s.LinkedToTimeline)
+        {
+            ZoomToFitRequested?.Invoke();
+            return;
+        }
+
         _userZoomed = false;
         _s.Fit();
         Invalidate();
@@ -939,7 +1032,7 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
                 Icon = MenuIcon.Trash,
                 IsDestructive = true,
                 IsEnabled = keys.Count > 0,
-                Shortcut = "Del",
+                Shortcut = global::SparkyEdit.Features.ShortcutRegistry.Effects.HintFor(EffectShortcutAction.DeleteKeyframes),
                 OnSelected = () =>
                 {
                     _selected.Clear();

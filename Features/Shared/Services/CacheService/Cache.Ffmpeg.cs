@@ -342,6 +342,9 @@ internal static class FfmpegTools
         }
     }
 
+    /// <summary>Runs ffprobe with these arguments and returns what it printed, or null when it failed or timed out.</summary>
+    public static Task<string?> ProbeRawAsync(IReadOnlyList<string> args, CancellationToken ct) => ProbeTextAsync(args, ct);
+
     /// <summary>Container duration in seconds, 0 when unknown.</summary>
     public static async Task<double> ProbeDurationAsync(string path, CancellationToken ct)
     {

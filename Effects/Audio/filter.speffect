@@ -1,0 +1,53 @@
+{
+  "id": "audio-filter",
+  "name": "Filter",
+  "description": "Cuts the highs (low-pass), the lows (high-pass), keeps one band, or notches one out.",
+  "category": "Tone",
+  "kind": "audio",
+  "audioMode": "filter",
+  "params": [
+    {
+      "name": "Type",
+      "key": "type",
+      "type": "dropdown",
+      "default": 0,
+      "choices": [
+        "Low-pass",
+        "High-pass",
+        "Band-pass",
+        "Notch"
+      ]
+    },
+    {
+      "name": "Frequency",
+      "key": "frequency",
+      "type": "slider",
+      "default": 3000,
+      "min": 20,
+      "max": 20000,
+      "unit": "Hz",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Resonance (Q)",
+      "key": "q",
+      "type": "slider",
+      "default": 0.71,
+      "min": 0.1,
+      "max": 12,
+      "step": 0.01,
+      "decimals": 2
+    },
+    {
+      "name": "Slope",
+      "key": "slope",
+      "type": "dropdown",
+      "default": 0,
+      "choices": [
+        "12 dB / octave",
+        "24 dB / octave"
+      ]
+    }
+  ]
+}

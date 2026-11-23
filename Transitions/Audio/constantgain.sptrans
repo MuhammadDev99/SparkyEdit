@@ -1,0 +1,20 @@
+{
+  "id": "audio-constantgain",
+  "name": "Constant Gain",
+  "description": "A straight linear crossfade. Can dip a little in the middle with unrelated material; good for clips that are alike.",
+  "category": "Audio",
+  "kind": "audio",
+  "params": [
+    {
+      "name": "Curve",
+      "type": "dropdown",
+      "choices": [
+        "Constant power",
+        "Constant gain",
+        "Exponential",
+        "Smooth"
+      ],
+      "default": 1
+    }
+  ]
+}

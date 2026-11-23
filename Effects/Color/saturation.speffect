@@ -1,0 +1,18 @@
+{
+  "id": "saturation",
+  "name": "Saturation",
+  "description": "Pushes colours to vivid or fades them out.",
+  "category": "Color",
+  "shader": "saturation.hlsl",
+  "params": [
+    {
+      "name": "Saturation",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

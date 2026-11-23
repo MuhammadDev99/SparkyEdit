@@ -1,0 +1,22 @@
+{
+  "id": "physics",
+  "name": "Physics",
+  "description": "The clip falls, bounces and comes to rest on the other clips (and an optional floor).",
+  "category": "Motion",
+  "kind": "physics",
+  "params": [
+    { "name": "Gravity", "key": "gravity", "default": 9.81, "min": 0, "max": 40, "unit": "m/s²", "step": 0.1, "decimals": 2 },
+    { "name": "Bounce", "key": "bounce", "default": 0.3, "min": 0, "max": 1, "step": 0.05, "decimals": 2 },
+    { "name": "Friction", "key": "friction", "default": 0.5, "min": 0, "max": 2, "step": 0.05, "decimals": 2 },
+    { "name": "Air drag", "key": "drag", "default": 0.05, "min": 0, "max": 5, "step": 0.05, "decimals": 2 },
+    { "name": "Floor", "key": "ground", "type": "checkbox", "default": 0 },
+    { "name": "Floor level", "key": "groundlevel", "default": 40, "min": -300, "max": 300, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Start velocity X", "key": "vx", "default": 0, "min": -100, "max": 100, "unit": "m/s", "step": 0.1, "decimals": 2 },
+    { "name": "Start velocity Y", "key": "vy", "default": 0, "min": -100, "max": 100, "unit": "m/s", "step": 0.1, "decimals": 2 },
+    { "name": "Start velocity Z", "key": "vz", "default": 0, "min": -100, "max": 100, "unit": "m/s", "step": 0.1, "decimals": 2 },
+    { "name": "Start spin X", "key": "spinx", "default": 0, "min": -2000, "max": 2000, "unit": "°/s", "step": 1, "decimals": 0 },
+    { "name": "Start spin Y", "key": "spiny", "default": 0, "min": -2000, "max": 2000, "unit": "°/s", "step": 1, "decimals": 0 },
+    { "name": "Start spin Z", "key": "spinz", "default": 0, "min": -2000, "max": 2000, "unit": "°/s", "step": 1, "decimals": 0 },
+    { "name": "Start delay", "key": "delay", "default": 0, "min": 0, "max": 60, "unit": "s", "step": 0.1, "decimals": 2 }
+  ]
+}

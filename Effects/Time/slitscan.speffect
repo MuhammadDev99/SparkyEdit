@@ -1,0 +1,40 @@
+{
+  "id": "slitscan",
+  "name": "Slit Scan",
+  "description": "Every row, column or ring of the picture shows a different moment: the clip is bent along time, so anything that moves is smeared into waves. Direction picks what drives the delay (0 rows, 1 columns, 2 distance from the centre, 3 brightness), Depth is how many frames back the strongest delay reaches (up to 12), Curve bends the delay (below 50 the delay builds up late, above 50 early), Smooth blends neighbouring frames so the steps do not show. It reads the clip's own source pictures at other frames (each one is decoded and kept on the GPU: a wider window is heavier), NOT the result of the effects before it, so put it FIRST in the effect list. A still image or a project clip has no other frames and shows the plain picture.",
+  "category": "Time",
+  "shader": "slitscan.hlsl",
+  "params": [
+    {
+      "name": "Direction",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Depth",
+      "default": 12,
+      "min": 1,
+      "max": 12,
+      "step": 1,
+      "unit": "frames",
+      "decimals": 0
+    },
+    {
+      "name": "Curve",
+      "default": 50,
+      "min": 10,
+      "max": 90,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Smooth",
+      "type": "checkbox",
+      "default": true
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "rgbsplit",
+  "name": "RGB Split",
+  "description": "Pulls the red and blue channels apart.",
+  "category": "Distort",
+  "shader": "rgbsplit.hlsl",
+  "params": [
+    {
+      "name": "Amount",
+      "default": 1.5,
+      "min": 0,
+      "max": 10,
+      "unit": "%",
+      "step": 0.1,
+      "decimals": 1
+    },
+    {
+      "name": "Angle",
+      "default": 0,
+      "min": -180,
+      "max": 180,
+      "unit": "\u00b0",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

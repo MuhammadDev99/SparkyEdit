@@ -213,31 +213,125 @@ public static class ModelImporter
     // PARSED MODELS
     // =========================================================================
 
-    private const int MaxCachedModels = 6;
+    // The cache used to hold 6 models and CLEAR EVERYTHING when a 7th arrived. A scene with 7+ different models then re-parsed and re-uploaded models every frame
+    // (new ModelData objects -> the renderer, which keys its GPU copy on the object, uploaded every texture + mip chain again: GPU Copy engine busy, a few fps).
+    // Now: least recently used goes first, limited by count AND by memory, and a model is never evicted by its own insert.
+    private const int MaxCachedModels = 4096;
+    private const long MaxCachedBytes = 1L << 30; // 1 GB of CPU side vertices + texture pixels
+
+    private sealed class CacheEntry
+    {
+        public required ModelData Data;
+        public long Bytes;
+        public long Tick;
+    }
 
     private static readonly object CacheLock = new();
-    private static readonly Dictionary<string, ModelData> Parsed = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, CacheEntry> Parsed = new(StringComparer.OrdinalIgnoreCase);
+    private static long _cacheTick;
+    private static long _cacheBytes;
 
-    /// <summary>The parsed model for a .gltf / .glb path. Parsed once and kept (a few models at most); the same instance is shared, never modify it.</summary>
+    /// <summary>The parsed model for a .gltf / .glb path. Parsed once and kept (least recently used evicted past a count / memory budget); the same instance is shared, never modify it.</summary>
     public static ModelData Load(string modelPath)
     {
         string key = Path.GetFullPath(modelPath);
 
         lock (CacheLock)
         {
-            if (Parsed.TryGetValue(key, out ModelData? hit))
-                return hit;
+            if (Parsed.TryGetValue(key, out CacheEntry? hit))
+            {
+                hit.Tick = ++_cacheTick;
+                return hit.Data;
+            }
         }
 
+        long parseStart = System.Diagnostics.Stopwatch.GetTimestamp();
         ModelData data = GltfLoader.Load(key); // outside the lock: parsing can take a while
+        double parseMs = HitchLog.Ms(parseStart);
+        HitchLog.Write("Model parse", $"{Path.GetFileName(key)}: {parseMs:F0} ms, {data.TriangleCount:N0} triangles, {data.Parts.Count} parts, textures [{string.Join(", ", data.Parts.Select(p => p.Material.Texture).Where(t => t != null).Distinct().Select(t => t!.Width + "x" + t.Height))}]"
+            + (SparkyEdit.PlaybackPipeline.GpuRendering.RenderThread.IsRenderThread ? " ON THE RENDER THREAD (this stalls a frame)" : ""));
 
         lock (CacheLock)
         {
-            if (Parsed.Count >= MaxCachedModels)
-                Parsed.Clear();
-            Parsed[key] = data;
+            // Another thread may have parsed the same file meanwhile: keep ITS instance so every caller (and the renderer's identity keyed GPU copy) sees one object.
+            if (Parsed.TryGetValue(key, out CacheEntry? raced))
+            {
+                raced.Tick = ++_cacheTick;
+                return raced.Data;
+            }
+
+            long bytes = SizeOf(data);
+            Parsed[key] = new CacheEntry { Data = data, Bytes = bytes, Tick = ++_cacheTick };
+            _cacheBytes += bytes;
+
+            while (Parsed.Count > 1 && (Parsed.Count > MaxCachedModels || _cacheBytes > MaxCachedBytes))
+            {
+                string? oldest = null;
+                long oldestTick = long.MaxValue;
+                foreach (KeyValuePair<string, CacheEntry> e in Parsed)
+                    if (e.Value.Tick < oldestTick && !string.Equals(e.Key, key, StringComparison.OrdinalIgnoreCase))
+                    {
+                        oldestTick = e.Value.Tick;
+                        oldest = e.Key;
+                    }
+                if (oldest == null)
+                    break;
+                _cacheBytes -= Parsed[oldest].Bytes;
+                Parsed.Remove(oldest);
+                SparkyLogger.Log("Parsed 3D model cache evicted the least recently used model (" + Path.GetFileName(oldest) + "): " + Parsed.Count + " kept, "
+                    + (_cacheBytes >> 20) + " MB. If this repeats every frame the scene needs more models than the cache holds.", "ModelCache");
+            }
         }
         return data;
+    }
+
+    /// <summary>The model if it is already parsed and cached, null otherwise. Never parses (cheap, safe on the UI thread).</summary>
+    public static ModelData? TryGetParsed(string modelPath)
+    {
+        string key = Path.GetFullPath(modelPath);
+        lock (CacheLock)
+        {
+            if (!Parsed.TryGetValue(key, out CacheEntry? hit))
+                return null;
+            hit.Tick = ++_cacheTick;
+            return hit.Data;
+        }
+    }
+
+    /// <summary>Approximate CPU memory of a parsed model: vertex streams, indices and texture pixels (a texture shared by several parts is counted once).</summary>
+    private static long SizeOf(ModelData data)
+    {
+        long bytes = 0;
+        HashSet<ModelTexture> seen = [];
+        foreach (ModelPart part in data.Parts)
+        {
+            bytes += (long)part.Positions.Length * 12 + (part.Normals?.Length ?? 0) * 12L + (part.Uvs?.Length ?? 0) * 8L + (part.Colors?.Length ?? 0) * 16L + (long)part.Indices.Length * 4;
+            if (part.Material.Texture is { } tex && seen.Add(tex))
+                bytes += tex.Rgba.Length;
+            if (part.Skin is { } skin)
+                bytes += (long)skin.Positions.Length * 12 + (skin.Normals?.Length ?? 0) * 12L + (long)skin.Joints.Length * 2 + (long)skin.Weights.Length * 4;
+        }
+        return bytes;
+    }
+
+    /// <summary>
+    /// The bones of the model of <paramref name="asset"/> when it is already parsed (null for a static model, or one that is not loaded yet). Never parses: cheap and safe on the UI thread,
+    /// which is what the Effect Controls need to list one Rotation row per bone.
+    /// </summary>
+    public static ModelSkeleton? TrySkeletonOf(ModelAsset asset)
+    {
+        ArgumentNullException.ThrowIfNull(asset);
+        string path = asset.ModelPath;
+        if (string.IsNullOrEmpty(path))
+            return null;
+        try
+        {
+            return TryGetParsed(path)?.Skeleton;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

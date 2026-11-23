@@ -1,0 +1,54 @@
+{
+  "id": "audio-reverb",
+  "name": "Reverb",
+  "description": "The sound in a room. A big room with soft walls rings long and dark.",
+  "category": "Space",
+  "kind": "audio",
+  "audioMode": "reverb",
+  "params": [
+    {
+      "name": "Room Size",
+      "key": "room",
+      "type": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Damping",
+      "key": "damping",
+      "type": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Width",
+      "key": "width",
+      "type": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "key": "mix",
+      "type": "slider",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

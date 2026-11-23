@@ -1,0 +1,18 @@
+{
+  "id": "lightleak",
+  "name": "Light Leak",
+  "description": "Real film light leaks: slow, warm washes of orange, red and magenta light bleed in from the edges of the frame and drift, as if the camera back was not quite shut. Six HDR leak plates cross-fade into each other (Speed), the light is exposed onto the picture like film (it never clips flat), Amount is how strong it is, Drift how far the plates wander, Zoom how large the leaks are, Tint colours the light, Plate holds one plate (0 = cycle through all).",
+  "category": "Stylize",
+  "shader": "lightleak.hlsl",
+  "params": [
+    { "name": "Amount", "default": 60, "min": 0, "max": 200, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Speed", "default": 0.35, "min": 0, "max": 3, "unit": "/s", "step": 0.05, "decimals": 2 },
+    { "name": "Drift", "default": 0.4, "min": 0, "max": 1, "step": 0.05, "decimals": 2 },
+    { "name": "Zoom", "default": 100, "min": 50, "max": 300, "unit": "%", "step": 5, "decimals": 0 },
+    { "name": "Tint", "type": "color", "default": [1.0, 1.0, 1.0, 1.0] },
+    { "name": "Plate", "default": 0, "min": 0, "max": 6, "step": 1, "decimals": 0 }
+  ],
+  "textures": [
+    { "name": "leaks", "folder": "leaks", "kind": "hdr", "channels": 4, "gain": 4 }
+  ]
+}

@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using SparkyEdit.TimelinePanel.Core;
 using SparkyEdit.TimelinePanel.Features;
+using SparkyEdit.ViewerPanel;
 using System;
 using System.Collections.Generic;
 
@@ -14,83 +15,8 @@ public sealed class ShortcutManager
 
     public static event Action<ShortcutAction>? ShortcutExecuted;
 
-    public static readonly Dictionary<KeyGesture, ShortcutAction> KeyMap = new()
-    {
-        // Trimming & Navigation Layout
-        [new KeyGesture(Key.Q)] = ShortcutAction.RippleTrimNext,
-        [new KeyGesture(Key.W)] = ShortcutAction.RippleTrimPrevious,
-        [new KeyGesture(Key.A)] = ShortcutAction.ZoomIn,
-        [new KeyGesture(Key.D)] = ShortcutAction.ZoomOut,
-        [new KeyGesture(Key.S)] = ShortcutAction.SplitAtPlayhead,
-        [new KeyGesture(Key.Z)] = ShortcutAction.StepBackward,
-        [new KeyGesture(Key.Left)] = ShortcutAction.StepBackward,
-        [new KeyGesture(Key.X)] = ShortcutAction.StepForward,
-        [new KeyGesture(Key.Right)] = ShortcutAction.StepForward,
-        [new KeyGesture(Key.E)] = ShortcutAction.ToolTrackSelectForward,
-        [new KeyGesture(Key.E, KeyModifiers.Shift)] = ShortcutAction.ToolTrackSelectBackward,
-        [new KeyGesture(Key.F)] = ShortcutAction.ToolSelection,
-        [new KeyGesture(Key.G)] = ShortcutAction.ToolRateStretch,
-        [new KeyGesture(Key.U)] = ShortcutAction.ToolSlide,
-        [new KeyGesture(Key.N)] = ShortcutAction.ToolRollingEdit,
-        [new KeyGesture(Key.B)] = ShortcutAction.ToolRippleEdit,
-        [new KeyGesture(Key.C)] = ShortcutAction.NestClips,
-        [new KeyGesture(Key.C, KeyModifiers.Shift)] = ShortcutAction.UnNestClips,
-        [new KeyGesture(Key.R)] = ShortcutAction.Delete,
-        [new KeyGesture(Key.Delete)] = ShortcutAction.Delete,
-        [new KeyGesture(Key.Back)] = ShortcutAction.Delete,
-        [new KeyGesture(Key.Y)] = ShortcutAction.MarkInOutSelectedClips,
-
-        // History
-        [new KeyGesture(Key.Z, KeyModifiers.Control)] = ShortcutAction.Undo,
-        [new KeyGesture(Key.Z, KeyModifiers.Control | KeyModifiers.Shift)] = ShortcutAction.Redo,
-
-        // Clipboard & Selection
-        [new KeyGesture(Key.C, KeyModifiers.Control)] = ShortcutAction.Copy,
-        [new KeyGesture(Key.V, KeyModifiers.Control)] = ShortcutAction.Paste,
-        [new KeyGesture(Key.X, KeyModifiers.Control)] = ShortcutAction.Cut,
-        [new KeyGesture(Key.D, KeyModifiers.Control)] = ShortcutAction.Duplicate,
-        [new KeyGesture(Key.A, KeyModifiers.Control)] = ShortcutAction.SelectAll,
-        [new KeyGesture(Key.A, KeyModifiers.Control | KeyModifiers.Shift)] = ShortcutAction.DeselectAll,
-        [new KeyGesture(Key.Escape)] = ShortcutAction.DeselectAll,
-
-        // Playback & Navigation
-        [new KeyGesture(Key.Space)] = ShortcutAction.TogglePlayPause,
-        [new KeyGesture(Key.Home)] = ShortcutAction.GoToStart,
-        [new KeyGesture(Key.End)] = ShortcutAction.GoToEnd,
-        // Up / Down move the selected clips one track; with no clip selected they keep navigating (see ExecuteDefaultAction)
-        [new KeyGesture(Key.Down)] = ShortcutAction.MoveClipsDown,
-        [new KeyGesture(Key.Up)] = ShortcutAction.MoveClipsUp,
-        // Shift: exactly one track, overwriting whatever is there
-        [new KeyGesture(Key.Down, KeyModifiers.Shift)] = ShortcutAction.MoveClipsDownOverwrite,
-        [new KeyGesture(Key.Up, KeyModifiers.Shift)] = ShortcutAction.MoveClipsUpOverwrite,
-
-        // Timeline In / Out
-        [new KeyGesture(Key.I)] = ShortcutAction.MarkIn,
-        [new KeyGesture(Key.O)] = ShortcutAction.MarkOut,
-        [new KeyGesture(Key.X, KeyModifiers.Alt)] = ShortcutAction.ClearInOut,
-
-        // Cutting & Trimming
-        [new KeyGesture(Key.K, KeyModifiers.Control)] = ShortcutAction.SplitAtPlayhead,
-        [new KeyGesture(Key.Delete, KeyModifiers.Shift)] = ShortcutAction.RippleDelete,
-        [new KeyGesture(Key.R, KeyModifiers.Shift)] = ShortcutAction.RippleDelete,
-        [new KeyGesture(Key.OemComma)] = ShortcutAction.InsertEdit,
-        [new KeyGesture(Key.OemPeriod)] = ShortcutAction.OverwriteEdit,
-        [new KeyGesture(Key.OemSemicolon)] = ShortcutAction.Lift,
-        [new KeyGesture(Key.OemQuotes)] = ShortcutAction.Extract,
-
-        // Clip Modification
-        [new KeyGesture(Key.V)] = ShortcutAction.ToggleClipEnabled,
-        [new KeyGesture(Key.T, KeyModifiers.Control)] = ShortcutAction.ToggleClipEnabled,
-        [new KeyGesture(Key.L, KeyModifiers.Control)] = ShortcutAction.ToggleClipLink,
-        [new KeyGesture(Key.Y, KeyModifiers.Control)] = ShortcutAction.ToggleClipGroup,
-        [new KeyGesture(Key.R, KeyModifiers.Control)] = ShortcutAction.SpeedDuration,
-
-        // Markers & View
-        [new KeyGesture(Key.M)] = ShortcutAction.AddMarker,
-        [new KeyGesture(Key.T)] = ShortcutAction.ToggleSelectType,
-        [new KeyGesture(Key.S, KeyModifiers.Shift)] = ShortcutAction.ToggleSnapping,
-        [new KeyGesture(Key.OemBackslash)] = ShortcutAction.ZoomToFit,
-    };
+    /// <summary>The timeline's keys: the defaults (Features/Windows/ShortcutsWindow/Shortcuts.Defaults.cs) with the user's own changes from the Keyboard Shortcuts window.</summary>
+    public static IReadOnlyDictionary<KeyGesture, ShortcutAction> KeyMap => global::SparkyEdit.Features.ShortcutRegistry.Timeline.Active;
 
     private ShortcutManager()
     {
@@ -105,6 +31,12 @@ public sealed class ShortcutManager
 
     private static void HandleKeyDown(TopLevel topLevel, KeyEventArgs e)
     {
+        if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.G or Key.S or Key.R)
+        {
+            bool ownedDialog = topLevel is Window { Owner: not null };
+            string focusedControl = topLevel.FocusManager?.GetFocusedElement()?.GetType().Name ?? "none";
+            SparkyLogger.Log($"{e.Key} arrived: handled={e.Handled}, ownedDialog={ownedDialog}, focusedControl={focusedControl}, focusedPanel={SparkyContext.FocusedPanel}, session={Session.IsActive}, {ViewerShortcutManager.DebugState}", "G/S/R", "Viewer");
+        }
         if (e.Handled) return;
 
         // Guard 0: owned dialogs (e.g. the marker options window) handle their own keys (Esc / Enter / typing)
@@ -112,6 +44,13 @@ public sealed class ShortcutManager
 
         // Guard 1: Don't trigger shortcuts when typing in editable inputs
         if (topLevel.FocusManager?.GetFocusedElement() is TextBox) return;
+
+        // A G on selected path points (Motion Path tool) has no scrub session, so its Esc / Enter / X / Y are taken here, before anything else sees them
+        if (ViewerShortcutManager.TryHandlePathModal(e))
+        {
+            e.Handled = true;
+            return;
+        }
 
         // Guard 2: Cancel active drag / interaction on Escape
         if (e.Key == Key.Escape)
@@ -134,7 +73,13 @@ public sealed class ShortcutManager
         }
 
         // Guard 3: Suppress shortcuts during an active modal drag/scrub
-        if (Session.IsActive || InputDispatcher.Instance.IsDragging) return;
+        if (Session.IsActive || InputDispatcher.Instance.IsDragging)
+        {
+            // ... except the keys of the viewer's own G / S / R that is running (Enter confirms, X / Y pick a direction, Esc is handled above)
+            if (ViewerShortcutManager.TryHandleModal(e))
+                e.Handled = true;
+            return;
+        }
 
         // The focused panel's own shortcuts come first, and ONLY that panel's: focus on the effect controls means the timeline
         // map below is not consulted for its own keys, focus on the timeline means the effect controls' keys are never offered,
@@ -144,6 +89,11 @@ public sealed class ShortcutManager
             e.Handled = true;
             return;
         }
+
+        // The record panel owns the keyboard completely: not even the transport keys (Space) reach the timeline from there.
+        // Left unhandled, the key goes on to the focused control of the panel.
+        if (SparkyContext.FocusedPanel == AppPanel.Record)
+            return;
 
         // Match against key gestures
         foreach (var (gesture, action) in KeyMap)
@@ -155,16 +105,10 @@ public sealed class ShortcutManager
                 if (action == ShortcutAction.Paste && SparkyContext.FocusedPanel != AppPanel.Timeline)
                     return;
 
-                // The effect controls panel and the viewport own the keyboard: only the global actions (transport, undo / redo) reach the timeline's
-                // handling; every other timeline key is ignored and bubbles to the focused control (the keyframe lanes use Delete, Ctrl+A, Esc).
-                if (SparkyContext.FocusedPanel is AppPanel.Effects or AppPanel.Viewport && !IsGlobalAction(action))
-                    return;
-
-                // While the asset panel has focus it owns the editing keys (Delete, Ctrl+A, clipboard): they must not reach the
-                // timeline's clips. Left unhandled, the key bubbles to the focused panel.
-                if (SparkyContext.FocusedPanel == AppPanel.Assets
-                    && action is ShortcutAction.Delete or ShortcutAction.RippleDelete or ShortcutAction.SelectAll
-                        or ShortcutAction.DeselectAll or ShortcutAction.Copy or ShortcutAction.Cut or ShortcutAction.Duplicate)
+                // A panel only gets its keys while IT has the focus. This map is the timeline's: outside the timeline only the global actions (transport, undo / redo)
+                // get through. Every other timeline key is ignored (not handled: it bubbles to the focused control, e.g. the keyframe lanes use Delete, Ctrl+A, Esc), whether
+                // the focus is on another panel or on nothing (a click on the toolbar or the empty window).
+                if (SparkyContext.FocusedPanel != AppPanel.Timeline && !IsGlobalAction(action))
                     return;
 
                 e.Handled = true;
@@ -185,7 +129,8 @@ public sealed class ShortcutManager
     /// <summary>Actions that work whichever panel has focus: playback / playhead movement and history.</summary>
     private static bool IsGlobalAction(ShortcutAction action) =>
         action is ShortcutAction.Undo or ShortcutAction.Redo or ShortcutAction.TogglePlayPause
-            or ShortcutAction.StepBackward or ShortcutAction.StepForward or ShortcutAction.GoToStart or ShortcutAction.GoToEnd;
+            or ShortcutAction.StepBackward or ShortcutAction.StepForward or ShortcutAction.GoToStart or ShortcutAction.GoToEnd
+            or ShortcutAction.PlaybackFaster or ShortcutAction.PlaybackSlower or ShortcutAction.PlaybackNormalSpeed;
 
     private static void ExecuteDefaultAction(ShortcutAction action)
     {
@@ -249,6 +194,9 @@ public sealed class ShortcutManager
             case ShortcutAction.StepBackward: playback.StepBackward(); break;
             case ShortcutAction.GoToStart: playback.GoToStart(); break;
             case ShortcutAction.GoToEnd: playback.GoToEnd(); break;
+            case ShortcutAction.PlaybackFaster: playback.FasterPlayback(); break;
+            case ShortcutAction.PlaybackSlower: playback.SlowerPlayback(); break;
+            case ShortcutAction.PlaybackNormalSpeed: playback.SetPlaybackSpeed(1.0); break;
 
             // Viewport & Zoom
             case ShortcutAction.ZoomIn: timelineCmd.ZoomIn(); break;

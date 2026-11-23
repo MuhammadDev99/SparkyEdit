@@ -1,0 +1,124 @@
+# Environment variables (generated)
+
+Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*` MCP, AI workers, logging). Set them before starting SparkyEdit.exe. Format: name - first use, count; comment found next to it (if any).
+
+- `SPARKYEDIT_AUDIO_LATENCY_MS` - `PlaybackPipeline/AudioOutput/AudioEngine.cs:26` - 30 ms is safe on most machines; raise it with SPARKYEDIT_AUDIO_LATENCY_MS if you hear crackling (10..200).
+- `SPARKYEDIT_AV_OFFSET_MS` - `PlaybackPipeline/AudioOutput/AudioEngine.cs:29` - Manual sync trim for outputs that add delay the OS does not report (Bluetooth...).
+- `SPARKYEDIT_CAM_MAX_LATENCY` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more)
+- `SPARKYEDIT_CAM_PRESENT_TEARING` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more) - SPARKYEDIT_CAM_MAX_LATENCY=n IDXGISwapChain2::SetMaximumFrameLatency(n) (the chain was created FRAME_LATENCY_WAITABLE, flags 0x40)
+- `SPARKYEDIT_CRASHLOG` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:627`
+- `SPARKYEDIT_DRED` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:630` - opt in (SPARKYEDIT_DRED=1); must happen before the device is created
+- `SPARKYEDIT_FRUSTUM_CULL` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:475` - what is on screen. Corner pinned draws and parts without bounds are always drawn.
+- `SPARKYEDIT_FX_ASYNC` - `Native/SceneRenderer/Pipelines/EffectPipeline.cpp:501`
+- `SPARKYEDIT_FX_ASYNC_DEVICE` - `Native/SceneRenderer/Internal/Common.h:83` (+3 more) - opt-in whatever the device reports: this Diligent build reported ENABLED although it was asked for DISABLED
+- `SPARKYEDIT_FX_AUX` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:103` (+1 more)
+- `SPARKYEDIT_FX_BACKDROP` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:151` (+1 more)
+- `SPARKYEDIT_FX_BUDGET_MS` - `Native/SceneRenderer/Frame/PassExecutor.cpp:467`
+- `SPARKYEDIT_FX_CACHE` - `Native/SceneRenderer/Frame/PassExecutor.cpp:398`
+- `SPARKYEDIT_FX_CLASSIFY_ALL` - `PlaybackPipeline/GpuRendering/DiligentRenderer.EffectPerf.cs:652`
+- `SPARKYEDIT_FX_DEPTHMESH` - `Native/SceneRenderer/Shaders/DepthMeshUse.h:11` (+3 more) - kill switch default agrees
+- `SPARKYEDIT_FX_DUMP` - `PlaybackPipeline/GpuRendering/DiligentRenderer.EffectDump.cs:30`
+- `SPARKYEDIT_FX_DUMP_EVERY` - `PlaybackPipeline/GpuRendering/DiligentRenderer.EffectDump.cs:21`
+- `SPARKYEDIT_FX_DUMP_MAX` - `PlaybackPipeline/GpuRendering/DiligentRenderer.EffectDump.cs:22`
+- `SPARKYEDIT_FX_GOVERNOR` - `Native/SceneRenderer/Frame/PassExecutor.cpp:448`
+- `SPARKYEDIT_FX_MULTIPASS_EFFECTS` - `Native/SceneRenderer/Pipelines/EffectPipeline.cpp:630` (+1 more)
+- `SPARKYEDIT_FX_PAIR` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:640` (+1 more)
+- `SPARKYEDIT_FX_PASSES` - `Native/SceneRenderer/Frame/InlinePasses.cpp:48` (+1 more)
+- `SPARKYEDIT_FX_PICTURE_PARTICLES` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:113` (+1 more)
+- `SPARKYEDIT_FX_POOL_MB` - `Native/SceneRenderer/Frame/PassExecutor.cpp:240`
+- `SPARKYEDIT_FX_QUALITY` - `Native/SceneRenderer/Frame/PassExecutor.cpp:227`
+- `SPARKYEDIT_FX_SCENE` - `PlaybackPipeline/SceneComposition/SceneTransitions/SceneTransitionCompiler.cs:42`
+- `SPARKYEDIT_FX_STD` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:27`
+- `SPARKYEDIT_FX_TEMPORAL` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:82` (+2 more)
+- `SPARKYEDIT_FX_TEMPORAL_CAP_MB` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:92` (+3 more)
+- `SPARKYEDIT_FX_TEX` - `Features/Panels/EffectsPanel/EffectImageSets.cs:114` (+1 more)
+- `SPARKYEDIT_FX_TEX_MB` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:1710`
+- `SPARKYEDIT_FX_WARMUP` - `Native/SceneRenderer/Pipelines/EffectPipeline.cpp:576`
+- `SPARKYEDIT_GPU_TIMING` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more)
+- `SPARKYEDIT_GPU_WAIT` - `Features/Panels/SceneViewerPanel/SceneViewerPanelControl.NavDebug.cs:211` (+2 more)
+- `SPARKYEDIT_HEAPCHECK` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:144`
+- `SPARKYEDIT_LOCKPROBE` - `Features/Panels/ViewerPanel/Surface/LockProbe.cs:13` (+1 more)
+- `SPARKYEDIT_MSAA` - `Features/Panels/SceneViewerPanel/SceneViewerPanelControl.NavDebug.cs:211` (+1 more) - 0 / 1: off, 2, 4, 8
+- `SPARKYEDIT_NO_SCRUB_AUDIO` - `PlaybackPipeline/AudioOutput/ScrubAudio.cs:19`
+- `SPARKYEDIT_PASS_LOG` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:76` - Requires >= 2 so a leftover SPARKYEDIT_PASS_LOG=1 in the environment does not stall the GPU 5 times per frame and write SceneRenderer_lastpass.txt 10 times per frame.
+- `SPARKYEDIT_PERF_LOG` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:449` - the once per second performance reports (shadow tree, shadow cost, effect performance)
+- `SPARKYEDIT_PRESENT_INTERVAL` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more) - SPARKYEDIT_GPU_WAIT=1 wait for the GPU after every frame, so SR_EndFrame's time on the C# side is the REAL GPU time of the frame
+- `SPARKYEDIT_RENDERER` - `PlaybackPipeline/GpuRendering/RenderBackend.cs:35`
+- `SPARKYEDIT_RT_BANDS` - `Native/SceneRenderer/Shadows/MaskPass.cpp:293` - SPARKYEDIT_RT_BANDS=n (1..16) forces the count for testing.
+- `SPARKYEDIT_RT_BENCH` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:209` - The benchmark is armed (F8 in the Scene Viewer, or SPARKYEDIT_RT_BENCH=1) and has not finished: the caller must keep redrawing so the GPU timing keeps coming.
+- `SPARKYEDIT_RT_BUDGET_MS` - `Native/SceneRenderer/Shadows/MaskPass.cpp:252`
+- `SPARKYEDIT_RT_BULBS` - `Native/SceneRenderer/Internal/Globals.cpp:23` - 1 = bulbs that cast shadows are ray traced (0: bulbs cast no shadow)
+- `SPARKYEDIT_RT_BULB_CUTOUTS` - `Native/SceneRenderer/Internal/Globals.cpp:26` - 1 = leaves and grass cast bulb shadows
+- `SPARKYEDIT_RT_BULB_FULLRES` - `Native/SceneRenderer/Internal/Globals.cpp:25` - 1 (default) = follow the RTX shadow quality slider (the Sun and the bulbs share one mask), 1 = always every pixel, 0 = always every 2nd pixel
+- `SPARKYEDIT_RT_BULB_RAYS` - `Native/SceneRenderer/Internal/Globals.cpp:27` - rays per pixel and bulb (1..4): more = smoother soft shadows
+- `SPARKYEDIT_RT_CONTACT_HARDENING` - `Native/SceneRenderer/Internal/Globals.cpp:28` - 1 = the sun's shadow edge stays sharp where it touches its caster (see kMaskUpCS); SR_SetContactHardeningShadows
+- `SPARKYEDIT_RT_DEBUG` - `Native/SceneRenderer/Shadows/RtBinding.cpp:48`
+- `SPARKYEDIT_RT_DENOISE_FAST` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:79` - SPARKYEDIT_RT_DENOISE_V2=0 keeps the 8x8 groupshared denoiser (BLUR_GSM 1); SPARKYEDIT_RT_DENOISE_STRIDE=0 makes the v2 denoiser take every tap on wide kernels too.
+- `SPARKYEDIT_RT_DENOISE_GSM` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:80`
+- `SPARKYEDIT_RT_DENOISE_HALF` - `Native/SceneRenderer/Shadows/MaskPass.cpp:125` - SPARKYEDIT_RT_DENOISE_HALF: 0 (default) = every active penumbra group every frame (prevents checkerboard mismatch between H and V passes), 1 = every 2nd group, 2 = every 4th group
+- `SPARKYEDIT_RT_DENOISE_QUARTER_AFTER` - `Native/SceneRenderer/Shadows/MaskPass.cpp:126` - 16 rays accumulate in ~10 - 16 frames; wait twice that
+- `SPARKYEDIT_RT_DENOISE_RAYS` - `Native/SceneRenderer/Shadows/MaskPass.cpp:127`
+- `SPARKYEDIT_RT_DENOISE_STRIDE` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:83` - 0 (default) = every tap (prevents 2x/3x pixel grid striping on 1-2 ray temporal penumbrae), 1 = every 2nd tap on wide kernels (sigma >= 3), 2 = every 3rd tap when sigma >= 4.5
+- `SPARKYEDIT_RT_DENOISE_V2` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:81`
+- `SPARKYEDIT_RT_DEPTHONLY_PREPASS` - `Native/SceneRenderer/Internal/RendererContext.h:276`
+- `SPARKYEDIT_RT_DEPTHVS` - `Native/SceneRenderer/Internal/RendererContext.h:280` - this and the colour vertex shader so the depth stays bit identical.
+- `SPARKYEDIT_RT_DUAL_THROTTLE` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:139` (+1 more) - Dual-viewport cadence throttling (opt-in via SPARKYEDIT_RT_DUAL_THROTTLE=1): disabled by default so secondary viewports update shadows at full frame rate.
+- `SPARKYEDIT_RT_GUARD` - `Native/SceneRenderer/Shadows/MaskPass.cpp:251` - SPARKYEDIT_RT_GUARD=0 switches it off, SPARKYEDIT_RT_BUDGET_MS (default 250) is the most a frame may spend tracing.
+- `SPARKYEDIT_RT_INPLACE` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:123`
+- `SPARKYEDIT_RT_LOCALCHANGE` - `Native/SceneRenderer/Shadows/MaskPass.cpp:113` - against the dirty boxes): the rest of the screen keeps its converged history and its skipping.
+- `SPARKYEDIT_RT_MAX_BULBS` - `Native/SceneRenderer/Internal/Globals.cpp:24` - how many bulbs are traced at once (1..7); the others cast no shadow
+- `SPARKYEDIT_RT_MODE` - `Features/Panels/SceneViewerPanel/SceneViewerPanelControl.Bench.cs:350` (+3 more) - up to 12 rays (Ultra) 16 = True RT (full resolution, 16 rays from scratch every frame, full bilinear cutout alpha, no temporal or tile-skip shortcuts).
+- `SPARKYEDIT_RT_MOVESKIP` - `Native/SceneRenderer/Shadows/MaskPass.cpp:87`
+- `SPARKYEDIT_RT_PENUMBRA_PERIOD` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:68`
+- `SPARKYEDIT_RT_SHADOWS` - `Native/SceneRenderer/Internal/RendererContext.h:306` - the host's switch (SR_SetRayTracedShadows); 0 in the environment = never
+- `SPARKYEDIT_RT_TEMPORAL` - `Native/SceneRenderer/Shadows/MaskPass.cpp:63`
+- `SPARKYEDIT_SCRUBTRACE` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:78`
+- `SPARKYEDIT_SCRUBTRACE_DIR` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:603`
+- `SPARKYEDIT_SCRUB_MS` - `PlaybackPipeline/AudioOutput/ScrubAudio.cs:24`
+- `SPARKYEDIT_SCRUB_REVERSE` - `PlaybackPipeline/AudioOutput/ScrubAudio.cs:25`
+- `SPARKYEDIT_SHADERDUMP` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:103`
+- `SPARKYEDIT_SHADER_CACHE` - `Native/SceneRenderer/Internal/RendererContext.h:777`
+- `SPARKYEDIT_SHADOW_AB` - `PlaybackPipeline/GpuRendering/DiligentRenderer.ShadowCost.cs:52`
+- `SPARKYEDIT_SHADOW_AB_PERIOD` - `PlaybackPipeline/GpuRendering/DiligentRenderer.ShadowCost.cs:53`
+- `SPARKYEDIT_SHADOW_DIAG` - `Native/SceneRenderer/Shadows/RtFrame.cpp:23` - Do the diagnostics strings this frame?
+- `SPARKYEDIT_SHADOW_PERF_DETAIL` - `Native/SceneRenderer/ShadowPerf.h:467`
+- `SPARKYEDIT_SHADOW_PERF_DRAWS` - `Native/SceneRenderer/Diagnostics/GpuTiming.cpp:11`
+- `SPARKYEDIT_STALLWATCH` - `Features/Panels/SceneViewerPanel/StallWatch.cs:30` (+1 more) - Off unless SPARKYEDIT_STALLWATCH=1: the watcher spins a core at above normal priority and posts a job to the UI thread every few ms, which is itself a cost while scrubbing.
+- `SPARKYEDIT_SWAP_BUFFERS` - `Native/SceneRenderer/Api/Lifecycle.cpp:27` - and Present returns at once.
+- `SPARKYEDIT_VIEW_ASYNC_PRESENT` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more) - Scene Viewer: DXGI Present on a presenter thread, outside the shared lock (SPARKYEDIT_VIEW_ASYNC_PRESENT=0 turns it off)
+- `SPARKYEDIT_VIEW_PRESENT_INTERVAL` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more) - is not quantized down to half refresh rate (~56-60 fps) by Present(1) blocking for 8+ ms.
+- `SPARKYEDIT_WEATHER_SCALE` - `Native/SceneRenderer/Frame/SkyWeather.cpp:158` - SPARKYEDIT_WEATHER_SCALE = 1..4 forces a scale (1 = full resolution, the old cost).
+- `SPARKY_AUDIO3D_DEBUG` - `PlaybackPipeline/AudioOutput/Spatial/SpatialDebug.cs:48`
+- `SPARKY_BROWSER` - `Features/Mcp/Creator/HtmlRasterizer.cs:461`
+- `SPARKY_DEPTHPRO2_DIR` - `Features/Panels/DepthPanel/DepthPro2Client.cs:365`
+- `SPARKY_DEPTHPRO2_HF_HOME` - `Features/Panels/DepthPanel/DepthPro2Client.cs:438`
+- `SPARKY_DEPTHPRO2_MODEL` - `Features/Panels/DepthPanel/depth_worker.py:732`
+- `SPARKY_DEPTHPRO2_PYTHON` - `Features/Panels/DepthPanel/DepthPro2Client.cs:379`
+- `SPARKY_DEPTHPRO2_TORCH_HOME` - `Features/Panels/DepthPanel/DepthPro2Client.cs:434`
+- `SPARKY_DEPTH_TSMOOTH` - `Features/Panels/DepthPanel/depth_worker.py:350`
+- `SPARKY_EXTRA` - `tests/test_multipass.py:53`
+- `SPARKY_EXTRA0` - `tests/test_multipass.py:53`
+- `SPARKY_EXTRA2` - `tests/test_multipass.py:53`
+- `SPARKY_HF_HOME` - `Features/Panels/ImageGenPanel/image_gen_worker.py:10`
+- `SPARKY_HITCHLOG` - `Dev/Logger/HitchLog.cs:17`
+- `SPARKY_INDEX_TTS_DIR` - `Features/Panels/TtsPanel/IndexTtsClient.cs:518`
+- `SPARKY_INDEX_TTS_PYTHON` - `Features/Panels/TtsPanel/IndexTtsClient.cs:536`
+- `SPARKY_KREA2_PYTHON` - `Features/Panels/ImageGenPanel/Krea2Client.cs:86` (+1 more)
+- `SPARKY_MCP` - `Features/Mcp/McpServer.cs:33`
+- `SPARKY_MCP_INPUT` - `Features/Mcp/McpServer.cs:39`
+- `SPARKY_MCP_PORT` - `Features/Mcp/McpServer.cs:35` (+2 more)
+- `SPARKY_MCP_TOKEN` - `Features/Mcp/McpServer.cs:40` (+2 more)
+- `SPARKY_PAPERDEBUG` - `Dev/Logger/PaperDebug.cs:30`
+- `SPARKY_PAPERDEBUG_PROBE` - `Dev/Logger/PaperDebug.cs:31`
+- `SPARKY_PASS_` - `tests/test_multipass.py:53`
+- `SPARKY_QWEN_TTS_PYTHON` - `Features/Mcp/McpAudio.cs:373`
+- `SPARKY_QWEN_TTS_SCRIPT` - `Features/Mcp/McpAudio.cs:375`
+- `SPARKY_SAM_MT_DIR` - `Features/Panels/RotoPanel/SamMtClient.cs:406`
+- `SPARKY_SAM_MT_PYTHON` - `Features/Panels/RotoPanel/SamMtClient.cs:427`
+- `SPARKY_SELECTLOG` - `Dev/Logger/SelectLog.cs:33`
+- `SPARKY_STT_DIR` - `Features/Panels/TranscribePanel/SpeechTranscribeClient.cs:99`
+- `SPARKY_STT_PYTHON` - `Features/Panels/TranscribePanel/SpeechTranscribeClient.cs:117`
+- `SPARKY_TEX_` - `Features/Mcp/McpCreate.cs:334` (+2 more)
+- `SPARKY_VOICE_ISOLATOR_DIR` - `Features/Panels/VocalIsolatorPanel/VocalIsolatorClient.cs:92`
+- `SPARKY_VOICE_ISOLATOR_HF_HOME` - `Features/Panels/VocalIsolatorPanel/VocalIsolatorClient.cs:163` (+1 more)
+- `SPARKY_VOICE_ISOLATOR_PYTHON` - `Features/Panels/VocalIsolatorPanel/VocalIsolatorClient.cs:112`

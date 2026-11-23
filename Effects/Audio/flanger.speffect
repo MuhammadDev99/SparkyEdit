@@ -1,0 +1,65 @@
+{
+  "id": "audio-flanger",
+  "name": "Flanger",
+  "description": "The swooshing jet-plane sound: a very short copy of the sound sweeps back and forth over the original.",
+  "category": "Modulation",
+  "kind": "audio",
+  "audioMode": "flanger",
+  "params": [
+    {
+      "name": "Rate",
+      "key": "rate",
+      "type": "slider",
+      "default": 0.25,
+      "min": 0.05,
+      "max": 5,
+      "unit": "Hz",
+      "step": 0.01,
+      "decimals": 2
+    },
+    {
+      "name": "Depth",
+      "key": "depth",
+      "type": "slider",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Delay",
+      "key": "delay",
+      "type": "slider",
+      "default": 2,
+      "min": 0.1,
+      "max": 10,
+      "unit": "ms",
+      "step": 0.1,
+      "decimals": 1
+    },
+    {
+      "name": "Feedback",
+      "key": "feedback",
+      "type": "slider",
+      "default": 50,
+      "min": -95,
+      "max": 95,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "key": "mix",
+      "type": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

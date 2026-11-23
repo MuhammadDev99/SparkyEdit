@@ -22,6 +22,9 @@ public sealed record SketchfabModel
     public string Name { get; init; } = string.Empty;
     public string Author { get; init; } = string.Empty;
     public string ThumbnailUrl { get; init; } = string.Empty;
+
+    /// <summary>A bigger picture (about 500 px wide) for the AI's search results; empty when Sketchfab sent none.</summary>
+    public string PreviewUrl { get; init; } = string.Empty;
     public string ViewerUrl { get; init; } = string.Empty;
     public int FaceCount { get; init; }
     public int LikeCount { get; init; }
@@ -50,6 +53,9 @@ public sealed class SketchfabSidecar
     public string ViewerUrl { get; set; } = string.Empty;
     public DateTime DownloadedAtUtc { get; set; }
 }
+
+/// <summary>One model as its own page describes it (the same fields as a search result) plus its license label. For the MCP download tool, which has only a uid.</summary>
+public sealed record SketchfabModelInfo(SketchfabModel Model, string License);
 
 /// <summary>What the model page says beyond the search result: license, author and a preview picture.</summary>
 public sealed record SketchfabDetails(string License, string Author, string ThumbnailUrl);

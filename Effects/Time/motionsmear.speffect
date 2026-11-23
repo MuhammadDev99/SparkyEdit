@@ -1,0 +1,36 @@
+{
+  "id": "motionsmear",
+  "name": "Motion Smear",
+  "description": "Smears only what moves: an average of the clip's last frames, each weighted by how different it is from the current picture, so still parts stay sharp and moving parts leave a soft smear. Length is how many frames back it looks (up to 8), Sensitivity how little difference already counts as motion, Strength how much of the smear replaces the picture. It reads the clip's own source pictures at other frames (each one is decoded and kept on the GPU: a wider window is heavier), NOT the result of the effects before it, so put it FIRST in the effect list. A still image or a project clip has no other frames and shows the plain picture.",
+  "category": "Time",
+  "shader": "motionsmear.hlsl",
+  "params": [
+    {
+      "name": "Length",
+      "default": 6,
+      "min": 1,
+      "max": 8,
+      "step": 1,
+      "unit": "frames",
+      "decimals": 0
+    },
+    {
+      "name": "Sensitivity",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Strength",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

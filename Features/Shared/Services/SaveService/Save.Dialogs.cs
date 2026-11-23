@@ -124,8 +124,9 @@ internal static class SparkyDialogs
     /// <summary>
     /// A confirm / cancel question. True only when the confirm button was pressed; closing the dialog any other way (Esc, the X)
     /// counts as Cancel. Cancel has the focus, so Enter alone never confirms. <paramref name="owner"/> null = the application's main window.
+    /// <paramref name="cancelText"/> is the label of the button that backs out (for a question that is itself about cancelling something, "Keep going" reads better than a second "Cancel").
     /// </summary>
-    public static async Task<bool> ConfirmAsync(string title, string message, string confirmText, bool danger = true, Window? owner = null)
+    public static async Task<bool> ConfirmAsync(string title, string message, string confirmText, bool danger = true, Window? owner = null, string cancelText = "Cancel")
     {
         owner ??= Owner;
         if (owner == null)
@@ -157,7 +158,7 @@ internal static class SparkyDialogs
             confirmed = true;
             window.Close();
         };
-        var cancel = new Button { Content = "Cancel", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var cancel = new Button { Content = cancelText, MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Center };
         cancel.Click += (_, _) => window.Close();
 
         var icon = StartupIcons.Make(StartupIcons.Choose(danger, StartupIcons.Warning, StartupIcons.Check), danger ? ThemeColors.Danger[9] : ThemeColors.Primary[9], 22);

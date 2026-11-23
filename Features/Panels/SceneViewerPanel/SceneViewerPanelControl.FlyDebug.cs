@@ -1,7 +1,6 @@
 namespace SparkyEdit.SceneViewerPanel;
 
 using System;
-using System.Runtime;
 using System.Threading;
 
 /// <summary>
@@ -31,17 +30,17 @@ public sealed partial class SceneViewerPanelControl
     private void FlyDebugStart()
     {
         _dbgRunning = false; // the first frame of the flight only sets the baseline
-        SparkyLogger.Log(
+        /*SparkyLogger.Log(
             $"flight started | keys held: {string.Join(' ', _fly)} | GC: {(GCSettings.IsServerGC ? "server" : "workstation")}, latency mode {GCSettings.LatencyMode}, " +
             $"{Environment.ProcessorCount} cores | surface {_surface.PixelSize.Width}x{_surface.PixelSize.Height} px",
-            DbgTitle, DbgGroup);
+            DbgTitle, DbgGroup);*/
     }
 
     private void FlyDebugStop()
     {
         if (_dbgFrames > 0)
             FlyDebugSummary(_clock.Elapsed.TotalSeconds);
-        SparkyLogger.Log("flight stopped", DbgTitle, DbgGroup);
+        /*SparkyLogger.Log("flight stopped", DbgTitle, DbgGroup);*/
         _dbgRunning = false;
         _dbgFrames = 0;
     }
@@ -106,11 +105,11 @@ public sealed partial class SceneViewerPanelControl
                         _dbgPrevLock > 0.5 * (gap - _dbgTypical) ? "render lock held by another thread" :
                         _dbgPrevRender > 0.5 * (gap - _dbgTypical) + _dbgTypical ? "draw / present took long" :
                         _dbgPrevOwn > 0.5 * (gap - _dbgTypical) ? "our own work (geometry, hashing, uploads)" : "unclear";
-                    SparkyLogger.Log(
+                    /*SparkyLogger.Log(
                         $"HITCH {gap * 1000:0.0} ms (typical {_dbgTypical * 1000:0.0}) -> {cause} | previous frame took {_dbgPrevDur * 1000:0.00} ms: own {_dbgPrevOwn * 1000:0.00}, " +
                         $"lock wait {_dbgPrevLock * 1000:0.00}, draw+present {_dbgPrevRender * 1000:0.00} | between frames {between * 1000:0.00} ms | tick delivery {_statLatency * 1000:0.00} ms | " +
                         $"GC since last frame: {gcDelta} collections (gen1 +{g1 - _dbgLastGc1}, gen2 +{g2 - _dbgLastGc2}), pause {pauseDelta * 1000:0.00} ms | stages of the PREVIOUS frame: build {_navPrevBuild * 1000:0.00} ms, geometry {_navPrevGeo * 1000:0.00} ms, items {_navPrevItems * 1000:0.00} ms | native, previous frame: {NavNativeText(_navPrevNative, _navPrevHasNative)}",
-                        DbgTitle, DbgGroup);
+                        DbgTitle, DbgGroup);*/
                 }
                 else
                     _dbgSuppressed++;
@@ -136,12 +135,12 @@ public sealed partial class SceneViewerPanelControl
         double avgGap = _dbgSumGap / n, avgRender = _dbgSumRender / n;
         // when the present waits for the display, the draw + present of a frame takes most of the frame time; when it returns at once, vsync is NOT active
         string vsync = $"draw+present max {_dbgMaxRender * 1000:0.0} ms, over 3 ms in {_dbgSlowPresent} frames | tick delivery avg {_dbgSumLat / n * 1000:0.00} ms, max {_dbgMaxLat * 1000:0.0} ms | refreshes skipped (frame still busy) {Interlocked.Exchange(ref _dbgDropped, 0)}";
-        SparkyLogger.Log(
+        /*SparkyLogger.Log(
             $"{n / secs:0} fps | gap avg {avgGap * 1000:0.0} ms, max {_dbgMaxGap * 1000:0.0} ms | hitches {_dbgHitches}{(_dbgSuppressed > 0 ? $" ({_dbgSuppressed} not listed)" : "")} | " +
             $"avg per frame: own {_dbgSumOwn / n * 1000:0.00} ms, lock wait {_dbgSumLock / n * 1000:0.00} ms, draw+present {avgRender * 1000:0.00} ms, between frames {_dbgSumBetween / n * 1000:0.00} ms | " +
             $"{vsync} | garbage {_dbgAlloc / n / 1024:0.0} KB/frame | GCs gen0/1/2 {GC.CollectionCount(0) - _dbgWinGc0}/{GC.CollectionCount(1) - _dbgWinGc1}/{GC.CollectionCount(2) - _dbgWinGc2}, " +
             $"pause total {_dbgSumPause * 1000:0.0} ms",
-            DbgTitle, DbgGroup);
+            DbgTitle, DbgGroup);*/
 
         _dbgWinStart = now;
         _dbgFrames = 0;

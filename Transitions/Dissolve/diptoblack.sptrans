@@ -1,0 +1,10 @@
+{
+  "id": "diptoblack",
+  "name": "Dip to Black",
+  "description": "The picture fades to black, then the next clip fades up out of the black.",
+  "category": "Dissolve",
+  "shader": "diptoblack.hlsl",
+  "params": [
+    { "name": "Hold", "default": 0.15, "min": 0.0, "max": 0.8 }
+  ]
+}

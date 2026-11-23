@@ -234,6 +234,8 @@ public partial class ClipOperations : IClipOperations
                 }
             );
 
+            SeparateCarvedHalves(timeline, trackSplitMaps);
+
             UpdateTransitionsAfterMove(
                 timeline,
                 activeKeysArray,

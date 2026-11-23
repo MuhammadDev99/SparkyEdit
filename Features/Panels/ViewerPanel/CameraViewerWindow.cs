@@ -1,4 +1,4 @@
-﻿namespace SparkyEdit.ViewerPanel;
+namespace SparkyEdit.ViewerPanel;
 
 using Avalonia;
 using Avalonia.Controls;
@@ -18,6 +18,17 @@ using SparkyEdit.PlaybackPipeline.GpuRendering;
 using SparkyEdit.PlaybackPipeline.FrameScheduling;
 using SparkyEdit.PlaybackPipeline.SceneComposition;
 using SparkyEdit.PlaybackPipeline.VideoAndImageDecoding;
+using SparkyEdit.Paths;
+using SparkyEdit.Tracking;
+using ParticleStyling = SparkyEdit.AssetPanel.ParticleStyling;
+using EffectMask = SparkyEdit.EffectsPanel.EffectMask;
+using RotoMask = SparkyEdit.RotoPanel.RotoMask;
+using RotoSession = SparkyEdit.RotoPanel.RotoSession;
+using RotoToolMode = SparkyEdit.RotoPanel.RotoToolMode;
+using BrushStroke = SparkyEdit.RotoPanel.BrushStroke;
+using FrameRgb = SparkyEdit.RotoPanel.FrameRgb;
+using SmartBrushSolver = SparkyEdit.RotoPanel.SmartBrushSolver;
+using SmartBrushResult = SparkyEdit.RotoPanel.SmartBrushResult;
 
 /// <summary>
 /// The camera viewer: renders the final video output (what the project's camera sees, letterboxed in the project's resolution) and carries the on-screen
@@ -31,12 +42,20 @@ using SparkyEdit.PlaybackPipeline.VideoAndImageDecoding;
 /// Independent toggles in the toolbar in the top left corner of the picture (see <see cref="ViewerHud"/>) choose what a drag does (<see cref="ScreenElementControlType"/>): Move drags the inside of the box
 /// (Position of the Transform effect), Resize drags a corner handle (Scale), Free (corner pin) drags a corner on its own (Pin points); any combination. The box is drawn by the renderer (the viewer is a native window); the mouse comes from the window itself.
 /// </summary>
-public sealed class CameraViewerWindow : Border
+public sealed partial class CameraViewerWindow : Border
 {
+    /// <summary>The editor's camera viewer (there is one). The export draws through its surface, and Copy Frame reads from it.</summary>
+    public static CameraViewerWindow? Current { get; private set; }
+
+    /// <summary>The GPU surface of the viewer; null where there is no Direct3D (not Windows).</summary>
+    public VideoSurface? Surface => _surface;
+
     private readonly Grid _stage;                // row 0: the picture (the GPU surface)
     private readonly VideoSurface? _surface;     // GPU viewer; null where there is no Direct3D 11 (not Windows)
     private readonly TextBlock _message;
-    private readonly TextBlock _info;
+    private string _perfInfo = string.Empty;   // the lines of the performance overlay (Settings > Viewer), set by the preview and playback paths
+    private string _perfKey = string.Empty;    // what the overlay picture was built from
+    private double _perfBuiltMs;               // _fpsClock time of the last build (the picture is rebuilt at most 4 times a second)
     private readonly TextBlock _fpsText;       // viewport fps counter (pictures actually shown per second), right side of the info strip
     private readonly Stopwatch _fpsClock = Stopwatch.StartNew();
     private double _fpsWindowStart;            // ms on _fpsClock when the current 1 s window began
@@ -51,7 +70,7 @@ public sealed class CameraViewerWindow : Border
     private double _engineInfoMs;        // when the info strip was last refreshed from the engine
     private int _lastSignature;    // hash of everything that decides the picture: frame, every layer (clip, source time, effects), proxies
     private bool _hasSignature;
-    private string? _lastProxies;
+    private int _lastProxies; // hash of the proxy paths of the last request (a string was built every tick for it)
     private bool _retryFailed;
     private int _serial;          // number of the newest request
     private int _shownSerial;     // answers with a lower number than this are older than what is on screen
@@ -66,6 +85,26 @@ public sealed class CameraViewerWindow : Border
     private readonly ViewerShortcutManager _shortcuts;
     private (float X, float Y)? _pointer;              // last mouse position over the viewer, window pixels; null when the mouse is outside
     private GizmoDrag? _drag;                          // a move / resize / rotate is in progress
+    private ScreenElementControlType _modalKind;       // Blender-style G / S / R: Move / Resize / Rotate that follows the mouse with NO button held (click / Enter confirms, Esc / right click cancels); None: not running
+    private ModalAxis _modalAxis;                      // ... X / Y keeps it to one direction
+    private bool _swallowRightUp;                      // the right click that cancelled a G / S / R must not open the frame menu when the button comes up
+    private Vector2 _pathPivot;                        // S / R on path points: the middle of the selected points, window pixels
+    private bool _particleMode;                           // the Particle tool is on: the emitter of the selected particle clips is drawn on the picture and its handles can be dragged
+    private List<EmitterTarget> _emitters = [];           // the particle clips the tool shows controls for (rebuilt every tick)
+    private EmitterDrag? _emitterDrag;                    // the emitter handle being dragged
+    private (int ClipId, int Handle)? _emitterHover;      // the handle under the mouse
+    private bool _maskMode;                               // the Mask tool is on: the mask of the selected clips' effects is drawn on the picture and can be shaped by dragging
+    private List<MaskTarget> _masks = [];                 // the masks the tool shows controls for (rebuilt every tick)
+    private MaskDrag? _maskDrag;                          // the mask handle being dragged
+    private (int ClipId, int Handle)? _maskHover;         // the handle under the mouse
+    private MaskTarget? _rotoBrushTarget;                 // target clip for Smart Brush painting in the viewer
+    private bool _rotoBrushDragging;
+    private bool _rotoBrushFg;
+    private readonly List<Vector2> _rotoBrushUvs = [];
+    private int _rotoSolveSerial;                         // bumped per Smart Brush solve: only the newest solve may apply its contour
+    private int _rotoSolveBusy;                           // Smart Brush solves / erases being worked out right now: a paused Track waits for them to finish before it resumes
+    private bool _pathModal;                         // the G is moving the SELECTED PATH POINTS (Motion Path tool), not the picture: _pathGrab is the point it started from, no button is held
+    private enum ModalAxis { None, X, Y }
     private (ScreenElementControlType Hit, int Handle) _hoverHit = (ScreenElementControlType.None, -1); // what the mouse was over at the last hover move
     private PickState? _pick;                          // a press that did not land on a control: a click selects, a drag draws a marquee
     private RenderScene? _scene;                       // the scene of the last tick (what a click or a marquee can pick)
@@ -74,17 +113,27 @@ public sealed class CameraViewerWindow : Border
     private ViewerHudButton? _hudHover;
     private string _hudKey = string.Empty;
     private float _hudScale;
-    private (float StartX, double StartFov, bool Moved)? _fovScrub; // a press on the FOV value: dragging changes it, a click starts typing
-    private string? _fovEdit;                                      // the digits typed so far while the FOV value is being typed (null: not typing)
-    private bool _hudPanel;                             // the camera settings (FOV) panel is shown
-    private const int HudToolbarId = 0, HudPanelId = 3, HudTipId = 4;
+    private readonly PathOverlay _path = new();        // how the selected clips travel, drawn over the picture (Motion Path tool)
+    private bool _pathMode;                             // the Motion Path tool is on: every move / turn / resize of a picture also keys its pose (Position, Rotation, Scale)
+    private bool _pathRound = true;                     // Motion Path tool: the keys it makes round the path (Interpolation.Smooth) instead of joining by straight lines
+    private int _pathStartFrame;                        // Motion Path tool: the timeline frame where the recording began (the playhead when the tool was switched on)
+    private List<Clip> _pathClips = [];                 // Motion Path tool: the clips whose path was shown last; while the path is edited it stays even if the selection is lost
+    private bool _pathEdit;                             // Motion Path tool, edit mode: the points and handles of the selected paths can be grabbed (the normal controls are off)
+    private bool _pathRounding;                        // the V is running: the mouse sets how round the corners of the selected points get (_pathRoundShare), on top of the G / S / R machinery
+    private double _pathRoundShare;
+    private List<(Clip Clip, int KeyFrame, Vector3 Knot)> _pathGroupStart = []; // the selected points as they were when the button went down (a drag always offsets THESE, never the preview)
+    private PathGrab? _pathGrab;                        // the point / handle under the mouse button
+    private readonly HashSet<PathSelection> _pathSelected = [];  // the points that are selected (click, Shift+click adds, Ctrl+click toggles, marquee): their bezier handles are shown (drag a grip to bend the curve next to it), W makes them sharp / smooth
+    private PathBand? _pathBand;                        // edit mode: a press on empty space; a drag from there is a marquee over the points
+    private PathEditPreview? _pathPreview;              // ... as it is SHOWN while the button is down (written on release)
+    private bool _pathGrabMoved;                        // the mouse went further than a click
+    private bool _pathGrabReset;                        // Alt+click on a handle: automatic again, on release
+    private PathHover? _pathHover;                      // the point / handle under the mouse (it lights up)
+    private (float X, float Y) _pathGrabAt;             // where the button went down
+    private const int HudToolbarId = 0, HudTipId = 4, HudPerfId = 5;
     private readonly ViewerToggle _moveToggle;
     private readonly ViewerToggle _resizeToggle;
     private readonly ViewerToggle _rotateToggle;
-    private readonly Slider _fovSlider;
-    private readonly TextBlock _fovText;
-    private readonly ViewerToggle _projectionToggle;       // off = orthographic, on = perspective
-    private ViewportProjection _projection = ViewportProjection.Orthographic;
     private readonly ViewerToggle _cornerPinToggle;        // Corner Pin: every corner handle moves just that corner (the Pin points of the Transform effect); 4 on a flat element, 8 on a 3D one
     private readonly ViewerToggle _pivotEditToggle;        // Pivot: drag the element's pivot (Anchor Point); Shift snaps it to its bounding box
     private readonly ViewerToggle _pivotIndividual;        // "Individual Origins | Median Point": a pair that works like radio buttons
@@ -113,6 +162,12 @@ public sealed class CameraViewerWindow : Border
     /// (u, v) of the 0..1 box the Corner Pin points are relative to) and its Corner Pin points as they were.
     /// </summary>
     private sealed record PinStart(Vector2 TopLeft, Vector2 AcrossSide, Vector2 DownSide, ParamValue[] Points);
+
+    /// <summary>Corner pin with Alt held: how much of the mouse's movement the corner follows (fine control).</summary>
+    private const float PinFineFactor = 0.1f;
+
+    /// <summary>Corner pin with Ctrl held: how close (window pixels) the corner must come to the height / column of another corner to jump to it.</summary>
+    private const double PinSnapPixels = 24.0;
 
     private sealed class GizmoDrag
     {
@@ -160,6 +215,11 @@ public sealed class CameraViewerWindow : Border
         // Corner pin: the layer's own (unpinned) rectangle on screen, and where the mouse was in that rectangle's 0..1 units when the drag began
         public GizmoMember? PinMember { get; init; }
         public Vector2 PinStartUnits { get; init; }
+        public Vector2 PinLastUnits { get; set; }                                      // flat pin: where the mouse was (box units) at the previous move
+        public Vector2 PinOffset { get; set; }                                         // flat pin: how far the corner has gone from where it started, added up move by move (so Alt can slow it down at any time)
+        public Vector2[]? PinOthers { get; init; }                                     // flat pin: the other three points (box units) as they were, for Ctrl's snapping
+        public Vector2 PinLastMouse { get; set; }                                      // 3D pin: the mouse (window pixels) at the previous move
+        public Vector2 PinMouseOffset { get; set; }                                    // 3D pin: how far the corner has gone on screen, added up move by move
 
         // Pivot and the 3D box (resize / corner pin of a real 3D object): the element as it was when the drag began
         public GizmoMember? Member { get; init; }
@@ -183,6 +243,18 @@ public sealed class CameraViewerWindow : Border
     /// A press on the viewer that did not grab a control. Released without moving it is a click (select the picture under the mouse, or nothing);
     /// moved it is a marquee: every picture the rubber band touches. Shift adds to the selection, Ctrl toggles, like in the timeline.
     /// </summary>
+    /// <summary>A press on empty space in the path edit mode: a click drops the selection of points, a drag draws a marquee that selects the points inside (Shift adds, Ctrl toggles).</summary>
+    private sealed class PathBand
+    {
+        public required Vector2 Start { get; init; }
+        public required HashSet<PathSelection> Initial { get; init; }
+        public bool Shift { get; init; }
+        public bool Ctrl { get; init; }
+        public Vector2 Current { get; set; }
+        public bool Active { get; set; }
+        public PickState? Click { get; init; }   // outside the edit mode a press that never became a marquee is still the normal click on empty space (picks / clears the pictures)
+    }
+
     private sealed class PickState
     {
         public required SurfacePointer Start { get; init; }
@@ -213,6 +285,8 @@ public sealed class CameraViewerWindow : Border
             _rotateToggle.IsChecked = (value & ScreenElementControlType.Rotate) != 0;
             _cornerPinToggle.IsChecked = (value & ScreenElementControlType.CornerPin) != 0;
             _pivotEditToggle.IsChecked = (value & ScreenElementControlType.Pivot) != 0;
+            if ((value & ScreenElementControlType.Text) == 0)
+                SparkyEdit.AssetPanel.TextEditSession.End(); // Text mode left: the typing on the picture is over
             AbortDrag(); // a drag in progress was started with the old set
             if (_surface != null)
                 _surface.CursorShape = ViewerCursor.Arrow;
@@ -255,6 +329,1273 @@ public sealed class CameraViewerWindow : Border
         }
     }
 
+    /// <summary>
+    /// The Motion Path tool: while on, placing a picture (a move, a turn or a resize with the normal controls) keys its whole pose (Position, Rotation, Scale) at
+    /// the playhead, and the way the selected pictures travel is drawn over the picture. Place it, play, click the picture to stop on a frame, place it again:
+    /// that is the path (see <see cref="PathPose"/>, <see cref="PathOverlay"/>).
+    /// </summary>
+    public bool PathMode
+    {
+        get => _pathMode;
+        set
+        {
+            if (_pathMode == value)
+                return;
+            AbortDrag();
+            _pathMode = value;
+            if (value)
+            {
+                MaskMode = false;
+                TrackMode = false;
+            }
+            if (!value)
+            {
+                _pathEdit = false;
+                _pathClips = [];
+                _pathSelected.Clear();
+                _pathBand = null;
+                _pathHover = null;
+            }
+            if (value)
+                _pathStartFrame = Commands.PlayheadFrame; // the recording begins where the playhead is now
+            _overlayFingerprint = 0; // draw the overlay again (the path shows / hides)
+            _hudKey = string.Empty;
+            if (_surface != null)
+                _surface.CursorShape = ViewerCursor.Arrow;
+        }
+    }
+
+    /// <summary>
+    /// The Particle tool: while on, the emitter of the selected particle clips (its shape, direction and spread) is drawn on the picture and every part of it can be dragged.
+    /// The normal move / resize / rotate controls are off meanwhile (see <see cref="ParticleEmitterTool"/>).
+    /// </summary>
+    public bool ParticleMode
+    {
+        get => _particleMode;
+        set
+        {
+            if (_particleMode == value)
+                return;
+            AbortDrag();
+            _particleMode = value;
+            if (value)
+            {
+                PathMode = false;
+                MaskMode = false;
+                TrackMode = false;
+            }
+            else
+                _emitters = [];
+            _emitterHover = null;
+            _overlayFingerprint = 0;
+            _hudKey = string.Empty;
+            if (_surface != null)
+                _surface.CursorShape = ViewerCursor.Arrow;
+        }
+    }
+
+    /// <summary>
+    /// The Mask tool: while on, the mask of the first masked effect of every selected clip (its shape, centre, size, rotation or points) is drawn on the picture and every part of it can be dragged.
+    /// The normal move / resize / rotate controls are off meanwhile (see <see cref="MaskTool"/>).
+    /// </summary>
+    public bool MaskMode
+    {
+        get => _maskMode;
+        set
+        {
+            if (_maskMode == value)
+                return;
+            AbortDrag();
+            _maskMode = value;
+            if (value)
+            {
+                PathMode = false;
+                ParticleMode = false;
+                TrackMode = false;
+            }
+            else
+            {
+                _masks = [];
+            }
+            _maskHover = null;
+            _overlayFingerprint = 0;
+            _hudKey = string.Empty;
+            if (_surface != null)
+                _surface.CursorShape = ViewerCursor.Arrow;
+        }
+    }
+
+    /// <summary>Esc leaves the Mask tool. False when it is off.</summary>
+    public bool HandleMaskKey(Avalonia.Input.KeyEventArgs e)
+    {
+        if (!_maskMode || e.Key != Avalonia.Input.Key.Escape)
+            return false;
+        MaskMode = false;
+        return true;
+    }
+
+    private bool RotoActive => RotoSession.Instance.IsOpen && RotoSession.Instance.OverlayVisible && !_maskMode && !_trackMode && !_pathMode && !_particleMode;
+    private bool RotoBrushActive => RotoActive && RotoSession.Instance.ToolMode == RotoToolMode.SmartBrush;
+
+    private void OnRotoSessionChanged()
+    {
+        _overlayFingerprint = 0;
+        _hasSignature = false;
+        _hudKey = string.Empty;
+        if (_surface != null)
+            _surface.CursorShape = ViewerCursor.Arrow;
+        PumpDrag();
+    }
+
+    /// <summary>The masks of the selected clips at this frame (a drag in progress included): for each clip the effect <see cref="MaskTool.PickEffect"/> chooses.</summary>
+    private List<MaskTarget> BuildMasks(RenderScene scene, int width, int height, EffectScrubSession? scrub)
+    {
+        List<MaskTarget> result = [];
+        foreach (ViewerGizmo gizmo in ViewerGizmo.FindAll(scene, width, height, null, _pivot, _transformSpace, _boxMemory, scrub))
+        {
+            foreach (GizmoMember member in gizmo.Members)
+            {
+                Clip clip = member.Clip;
+                int local = member.LocalFrame;
+                if (clip.Type == ClipType.Audio || MaskTool.PickEffect(clip, (pickFx, pickKey) => ClipEffects.Get(clip.Effects, pickFx, pickKey, local)) is not { } pick)
+                    continue;
+                EffectRef maskFx = pick.Ref;
+                float aspect = 16f / 9f;
+                foreach (RenderLayer layer in scene.Layers)
+                {
+                    if (layer.Source.Clip.Id == clip.Id && layer.SourceHeight > 0)
+                    {
+                        aspect = (float)layer.SourceWidth / layer.SourceHeight;
+                        break;
+                    }
+                }
+                if (MaskTarget.Make(clip, local, maskFx, member.FrameCorners, aspect, key => SceneBuilder.Param(clip, maskFx, key, local, scrub)) is { } target)
+                    result.Add(target);
+            }
+        }
+        return result;
+    }
+
+    private MaskTarget? BuildRotoBrushTarget(RenderScene scene, int width, int height, EffectScrubSession? scrub)
+    {
+        foreach (ViewerGizmo gizmo in ViewerGizmo.FindAll(scene, width, height, null, _pivot, _transformSpace, _boxMemory, scrub))
+        {
+            foreach (GizmoMember member in gizmo.Members)
+            {
+                Clip clip = member.Clip;
+                if (!RotoSession.SupportsRoto(clip) || clip.Id != RotoSession.Instance.TargetClipId)
+                    continue; // the roto tools work on the ONE video clip the Rotoscoping panel has
+                int local = member.LocalFrame;
+                EffectRef fx = RotoSession.Instance.ResolveActiveMask(clip)?.Ref ?? (RotoSession.Instance.PendingNewMask ? new EffectRef(RotoMask.DefId, RotoSession.NextFreeInstance(clip)) : new EffectRef(RotoMask.DefId, 0));
+                float aspect = 16f / 9f;
+                foreach (RenderLayer layer in scene.Layers)
+                {
+                    if (layer.Source.Clip.Id == clip.Id && layer.SourceHeight > 0)
+                    {
+                        aspect = (float)layer.SourceWidth / layer.SourceHeight;
+                        break;
+                    }
+                }
+                return MaskTarget.Make(clip, local, fx, member.FrameCorners, aspect, key => SceneBuilder.Param(clip, fx, key, local, scrub));
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The brush RADIUS as a fraction of the picture WIDTH. The cursor circle is drawn with a radius of
+    /// BrushSizePx * PixelScale * 0.5 window pixels, so the stroke must use exactly that radius (it used the full BrushSizePx before,
+    /// i.e. seeds twice as big as the circle the user sees). The window circle is measured at the picture centre and converted
+    /// through the picture's aspect ratio, so non-square pictures and rotated/scaled clips give the radius that is actually drawn.
+    /// </summary>
+    private float BrushRadiusUv(MaskTarget target)
+    {
+        float scale = _surface?.PixelScale ?? 1f;
+        if (scale <= 0f)
+            scale = 1f;
+        float rWin = RotoSession.Instance.BrushSizePx * scale * 0.5f;
+        float aspect = target.Aspect > 0.0001f ? target.Aspect : 1f;
+        Vector2? centre = target.Window(new Vector2(0.5f, 0.5f));
+        if (centre is { } c
+            && target.Uv(c.X, c.Y) is { } u0
+            && target.Uv(c.X + rWin, c.Y) is { } ux
+            && target.Uv(c.X, c.Y + rWin) is { } uy)
+        {
+            // a picture-UV offset measured in picture widths: x as is, y divided by the aspect (width = aspect * height)
+            float rx = MathF.Sqrt(((ux.X - u0.X) * (ux.X - u0.X)) + (((ux.Y - u0.Y) / aspect) * ((ux.Y - u0.Y) / aspect)));
+            float ry = MathF.Sqrt(((uy.X - u0.X) * (uy.X - u0.X)) + (((uy.Y - u0.Y) / aspect) * ((uy.Y - u0.Y) / aspect)));
+            return Math.Clamp(0.5f * (rx + ry), 0.002f, 0.25f);
+        }
+        return 0.03f;
+    }
+
+    /// <summary>
+    /// The cached working-grid frame of this clip frame, or null. The viewer canvas is never read here: it contains the roto dim
+    /// (0.35x outside the mask), every layer and the viewer's own scaling. Callers capture the frame offscreen instead
+    /// (see <see cref="CaptureUnmaskedFrameAsync"/>), which bypasses the cutout.
+    /// </summary>
+    private static FrameRgb? TryGetOrCaptureBrushFrame(Clip clip, int localFrame)
+        => RotoSession.Instance.GetCachedFrame(clip.Id, localFrame);
+
+    private FrameRgb BuildFrameRgbFromCanvas(Clip clip, int localFrame, byte[] bgra, int cw, int ch)
+    {
+        Timeline? timeline = TimelineContext.Instance.ActiveTimeline;
+        int timelineFrame = clip.Start + localFrame;
+        int srcW = cw, srcH = ch;
+        Homography? uvToCanvas = null;
+
+        if (timeline != null)
+        {
+            RenderScene canvasScene;
+            RotoMask.BypassClipId = clip.Id;
+            try
+            {
+                canvasScene = SceneBuilder.Build(timeline, timelineFrame, cw, ch, null);
+            }
+            finally
+            {
+                RotoMask.BypassClipId = 0;
+            }
+
+            foreach (RenderLayer layer in canvasScene.Layers)
+            {
+                if (layer.Source.Clip.Id == clip.Id && layer.SourceHeight > 0)
+                {
+                    srcW = layer.SourceWidth;
+                    srcH = layer.SourceHeight;
+                    break;
+                }
+            }
+            using IDisposable noView = ViewerGizmo.Unzoomed(); // the canvas was read off screen: no viewer zoom / pan in the mapping
+            foreach (ViewerGizmo g in ViewerGizmo.FindAll(canvasScene, cw, ch, null, _pivot, _transformSpace, _boxMemory, null))
+            {
+                foreach (GizmoMember m in g.Members)
+                {
+                    if (m.Clip.Id == clip.Id && m.FrameCorners.Length >= 4)
+                    {
+                        uvToCanvas = Homography.SquareToQuad(m.FrameCorners[0], m.FrameCorners[1], m.FrameCorners[2], m.FrameCorners[3]);
+                        break;
+                    }
+                }
+                if (uvToCanvas != null)
+                    break;
+            }
+        }
+        return FrameRgb.FromCanvas(bgra, cw, ch, srcW, srcH, uvToCanvas);
+    }
+
+    private (RenderScene Scene, List<LayerSource> Sources, int SrcW, int SrcH, Homography? UvToCanvas) BuildUnmaskedClipScene(
+        Timeline timeline, Clip clip, int localFrame, double? sourceSeconds = null)
+    {
+        int timelineFrame = clip.Start + localFrame;
+        RenderScene scene;
+        RotoMask.BypassClipId = clip.Id;
+        try
+        {
+            ResolveResult resolved = ClipResolver.Resolve(timeline, timelineFrame);
+            if (sourceSeconds is { } overrideSeconds)
+            {
+                // a moment of the video the clip does not show at this frame (a Track over the whole video): the clip's layer shows that moment instead
+                for (int i = 0; i < resolved.Layers.Count; i++)
+                {
+                    if (resolved.Layers[i].Clip.Id == clip.Id)
+                        resolved.Layers[i] = resolved.Layers[i] with { SourceSeconds = overrideSeconds };
+                }
+            }
+            scene = SceneBuilder.Build(resolved, timelineFrame, timeline.Width, timeline.Height, null);
+        }
+        finally
+        {
+            RotoMask.BypassClipId = 0;
+        }
+
+        var sources = new List<LayerSource>(scene.Layers.Count);
+        int srcW = timeline.Width, srcH = timeline.Height;
+        foreach (RenderLayer layer in scene.Layers)
+        {
+            // The PROXY is read (the original only where a clip has no proxy yet): this scene feeds the Smart Brush and Track, which work on a picture of at most FrameRgb.MaxDim pixels anyway,
+            // and the proxy decodes far faster. The export never comes through here: it always reads the original.
+            LayerSource source = LayerSource.From(layer.Source, preferProxy: true);
+            // The tracked clip is read through a decoder of its OWN (owner id), so the moments Track asks for never fight with the picture the viewer decodes for the playhead
+            if (layer.Source.Clip.Id == clip.Id)
+                source = source with { Owner = -(clip.Id + 1) };
+            sources.Add(source);
+            if (layer.Source.Clip.Id == clip.Id && layer.SourceHeight > 0)
+            {
+                srcW = layer.SourceWidth;
+                srcH = layer.SourceHeight;
+            }
+        }
+
+        Homography? uvToCanvas = null;
+        // the picture is rendered off screen and is never zoomed or panned: the viewer's zoom must not be part of the mapping between it and the clip
+        using IDisposable noView = ViewerGizmo.Unzoomed();
+        foreach (ViewerGizmo g in ViewerGizmo.FindAll(scene, timeline.Width, timeline.Height, null, _pivot, _transformSpace, _boxMemory, null))
+        {
+            foreach (GizmoMember m in g.Members)
+            {
+                if (m.Clip.Id == clip.Id && m.FrameCorners.Length >= 4)
+                {
+                    uvToCanvas = Homography.SquareToQuad(m.FrameCorners[0], m.FrameCorners[1], m.FrameCorners[2], m.FrameCorners[3]);
+                    break;
+                }
+            }
+            if (uvToCanvas != null)
+                break;
+        }
+
+        return (scene, sources, srcW, srcH, uvToCanvas);
+    }
+
+    private async void SolveBrushStrokeAsync(Clip clip, int localFrame, BrushStroke stroke)
+    {
+        Interlocked.Increment(ref _rotoSolveBusy);
+        // the panel shows that something is going on: the first stroke of a session also has to load the AI, which takes a while
+        bool loadingAi = !SparkyEdit.RotoPanel.SamMtClient.IsWorkerRunning;
+        RotoSession.Instance.BeginBusy(loadingAi ? "Loading the AI model (the first brush stroke only)..." : "Processing brush stroke...");
+        try
+        {
+            if (loadingAi)
+            {
+                await System.Threading.Tasks.Task.Run(SparkyEdit.RotoPanel.SamMtClient.WarmUp);
+                RotoSession.Instance.UpdateBusy("Processing brush stroke...");
+            }
+            await SolveBrushStrokeCoreAsync(clip, localFrame, stroke);
+        }
+        finally
+        {
+            RotoSession.Instance.EndBusy();
+            Interlocked.Decrement(ref _rotoSolveBusy);
+        }
+    }
+
+    private async System.Threading.Tasks.Task SolveBrushStrokeCoreAsync(Clip clip, int localFrame, BrushStroke stroke)
+    {
+        RotoSession session = RotoSession.Instance;
+        session.RecordStrokeState(clip, localFrame); // the state before this stroke: Undo goes back to it, strokes included
+        if (session.GetStrokes(clip.Id, localFrame).Count == 0)
+        {
+            EffectRef? before = session.ResolveActiveMask(clip)?.Ref;
+            // what erasing all strokes goes back to: on a paused Track's frame that is the outline the follower had found there, otherwise the clip's own mask
+            Vector2[]? trackedHere = session.IsPaused && before is { } tb ? session.PreviewContour(clip, tb, localFrame) : null;
+            session.SetBaseContour(clip.Id, localFrame, trackedHere ?? (before is { } b ? ReadMaskContour(clip, b, localFrame) : null));
+        }
+        session.AddStroke(clip.Id, localFrame, stroke);
+        FrameRgb? frameRgb = await EnsureBrushFrameAsync(clip, localFrame);
+
+        if (frameRgb == null)
+            return;
+
+        if (RotoSession.Instance.IsPaused)
+        {
+            // a paused Track: every stroke is an edit of its own (see SolvePausedEditAsync)
+            await SolvePausedEditAsync(clip, localFrame, stroke, frameRgb);
+            return;
+        }
+        if (RotoSession.Instance.GetLastResult(clip.Id, localFrame) is { } have
+            && have.AlphaMask.Length == frameRgb.Width * frameRgb.Height
+            && IsFineEdit(stroke, frameRgb.Width, frameRgb.Height))
+        {
+            // a small stroke on a frame that already has an outline is a fine adjustment: only the part near it changes, solved on a finer picture
+            await SolvePausedEditAsync(clip, localFrame, stroke, frameRgb, have.AlphaMask);
+            return;
+        }
+
+        EffectRef? existing = RotoSession.Instance.ResolveActiveMask(clip)?.Ref;
+        float[]? priorMask = null;
+        if (existing is { } existingFx && clip.Effects != null)
+        {
+            int mode = (int)Math.Round(ClipEffects.Get(clip.Effects, existingFx, EffectMask.ModeKey, localFrame).X);
+            if (mode == EffectMask.ModeCustom)
+            {
+                SmartBrushResult? lastRes = RotoSession.Instance.GetLastResult(clip.Id, localFrame);
+                priorMask = (lastRes != null && lastRes.AlphaMask.Length == frameRgb.Width * frameRgb.Height)
+                    ? lastRes.AlphaMask
+                    : RasterizeCurrentRotoToGrid(clip, existingFx, localFrame, frameRgb.Width, frameRgb.Height);
+                if (RotoSession.IsEmptyContour(ReadMaskContour(clip, existingFx, localFrame)))
+                    priorMask = null; // the frame was cleared: its first stroke is a new selection, not a change of the placeholder
+            }
+        }
+
+        // solve on a worker thread; a stroke painted meanwhile makes this result stale
+        int serial = ++_rotoSolveSerial;
+        BrushStroke[] strokes = [.. RotoSession.Instance.GetStrokes(clip.Id, localFrame)];
+        FrameRgb solveFrame = frameRgb;
+        SmartBrushResult? result = await System.Threading.Tasks.Task.Run(() => SmartBrushSolver.Solve(solveFrame, strokes, priorMask));
+        if (result == null || serial != _rotoSolveSerial)
+            return;
+
+        RotoSession.Instance.SetLastResult(clip.Id, localFrame, result);
+        existing = RotoSession.Instance.ResolveActiveMask(clip)?.Ref;
+        bool animated = existing != null && ClipEffects.IsAnimated(clip.Effects, existing.Value, EffectMask.PointKey(0));
+        RotoSession.Instance.CommitContour(clip, existing, result.Contour, localFrame, animated, stroke.IsForeground ? "Smart Brush (+)" : "Smart Brush (-)");
+    }
+
+    private FrameRgb? _fineFrame;
+    private (int ClipId, int Local) _fineKey;
+
+    /// <summary>A stroke that only covers a small part of the picture (at most 12% of its width): it is a fine adjustment, not a new selection.</summary>
+    private static bool IsFineEdit(BrushStroke stroke, int gridW, int gridH)
+    {
+        if (stroke.Uvs.Length == 0)
+            return false;
+        float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+        foreach (Vector2 p in stroke.Uvs)
+        {
+            minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X);
+            minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y);
+        }
+        float aspect = gridH > 0 ? (float)gridW / gridH : 1.78f;
+        float extent = Math.Max(maxX - minX, (maxY - minY) / aspect) + (2f * stroke.RadiusUv);
+        return extent <= 0.12f;
+    }
+
+    /// <summary>The unmasked picture of this clip frame on the FINE grid (<see cref="FrameRgb.FineMaxDim"/>), for small brush edits. The last one is kept.</summary>
+    private async System.Threading.Tasks.Task<FrameRgb?> EnsureFineFrameAsync(Clip clip, int localFrame)
+    {
+        if (_fineFrame != null && _fineKey == (clip.Id, localFrame))
+            return _fineFrame;
+        if (_surface is not { } surface || TimelineContext.Instance.ActiveTimeline is not { } timeline)
+            return null;
+        var (scene, sources, srcW, srcH, uvToCanvas) = BuildUnmaskedClipScene(timeline, clip, localFrame);
+        FrameRgb? fine = await System.Threading.Tasks.Task.Run(() =>
+        {
+            byte[]? buf = null;
+            var items = new List<RenderItem>(sources.Count);
+            surface.RenderAndRead(scene, sources, items, drawWhileLoading: true, ref buf, out int w, out int h, out _, out _, restoreShownPicture: true);
+            return (buf != null && w > 0 && h > 0) ? FrameRgb.FromCanvas(buf, w, h, srcW, srcH, uvToCanvas, FrameRgb.FineMaxDim) : null;
+        });
+        if (fine != null)
+        {
+            _fineFrame = fine;
+            _fineKey = (clip.Id, localFrame);
+        }
+        return fine;
+    }
+
+    private readonly System.Threading.SemaphoreSlim _pausedEditGate = new(1, 1);
+
+    /// <summary>
+    /// A brush stroke painted while a Track is paused is an edit of its own: it changes the outline as it stands NOW (the tracker's outline plus the edits made before)
+    /// only where this one stroke touches it. The strokes of earlier edits are not used again, so they cannot change the new selection.
+    /// Edits are worked out one after the other, each from the result of the one before.
+    /// </summary>
+    private async System.Threading.Tasks.Task SolvePausedEditAsync(Clip clip, int localFrame, BrushStroke stroke, FrameRgb frameRgb, float[]? priorOverride = null)
+    {
+        await _pausedEditGate.WaitAsync();
+        try
+        {
+            RotoSession session = RotoSession.Instance;
+            BrushStroke[] only = [stroke];
+            SmartBrushResult? result;
+            if (priorOverride == null && session.IsFreshFrame(clip.Id, localFrame))
+            {
+                // the frame was cleared: the first stroke makes a new selection from scratch
+                result = await System.Threading.Tasks.Task.Run(() => SmartBrushSolver.Solve(frameRgb, only, null));
+            }
+            else
+            {
+                float[]? prior = priorOverride ?? HeldFramePrior(clip, localFrame, frameRgb.Width, frameRgb.Height);
+                if (prior == null)
+                    return;
+                // the edit is worked out on a finer picture than the tracking uses, so thin gaps and fingers can be followed
+                FrameRgb? fine = await EnsureFineFrameAsync(clip, localFrame);
+                int cw = frameRgb.Width, ch = frameRgb.Height;
+                result = await System.Threading.Tasks.Task.Run(() => fine != null
+                    ? SmartBrushSolver.RefineFine(fine, only, prior, cw, ch) ?? SmartBrushSolver.Refine(frameRgb, only, prior)
+                    : SmartBrushSolver.Refine(frameRgb, only, prior));
+            }
+            if (result == null)
+                return;
+
+            session.SetLastResult(clip.Id, localFrame, result);
+            EffectRef? existing = session.ResolveActiveMask(clip)?.Ref;
+            bool animated = existing != null && ClipEffects.IsAnimated(clip.Effects, existing.Value, EffectMask.PointKey(0));
+            session.CommitContour(clip, existing, result.Contour, localFrame, animated, stroke.IsForeground ? "Smart Brush (+)" : "Smart Brush (-)");
+        }
+        finally
+        {
+            _pausedEditGate.Release();
+        }
+    }
+
+    private System.Threading.Tasks.Task<FrameRgb?> CaptureUnmaskedFrameAsync(VideoSurface surface, Timeline timeline, Clip clip, int localFrame, System.Threading.CancellationToken ct, double? sourceSeconds = null)
+    {
+        var (scene, sources, srcW, srcH, uvToCanvas) = BuildUnmaskedClipScene(timeline, clip, localFrame, sourceSeconds);
+
+        return System.Threading.Tasks.Task.Run(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            byte[]? buf = null;
+            var items = new List<RenderItem>(sources.Count);
+            surface.RenderAndRead(scene, sources, items, drawWhileLoading: true, ref buf, out int w, out int h, out _, out _, restoreShownPicture: true);
+            return (buf != null && w > 0 && h > 0) ? FrameRgb.FromCanvas(buf, w, h, srcW, srcH, uvToCanvas) : null;
+        }, ct);
+    }
+
+    private static float[] RasterizeCurrentRotoToGrid(Clip clip, EffectRef fx, int localFrame, int gw, int gh)
+    {
+        int count = Math.Clamp((int)Math.Round(ClipEffects.Get(clip.Effects, fx, EffectMask.CountKey, localFrame).X), 3, RotoMask.MaxPoints);
+        var pts = new Vector2[count];
+        for (int i = 0; i < count; i++)
+        {
+            ParamValue p = ClipEffects.Get(clip.Effects, fx, EffectMask.PointKey(i), localFrame);
+            pts[i] = new Vector2((float)p.X, (float)p.Y);
+        }
+        return RasterizeContourToGrid(pts, gw, gh);
+    }
+
+    /// <summary>
+    /// While a Track is paused: the outline the tracker had found on this frame as a mask on the working grid (what a correction builds on), or null when no run is paused.
+    /// It is the result held for the frame (the follower's own mask), or the contour that was there before the first stroke.
+    /// </summary>
+    private static float[]? HeldFramePrior(Clip clip, int localFrame, int gw, int gh)
+    {
+        RotoSession session = RotoSession.Instance;
+        if (!session.IsPaused)
+            return null;
+        SmartBrushResult? held = session.GetLastResult(clip.Id, localFrame);
+        if (held != null && held.AlphaMask.Length == gw * gh)
+            return held.AlphaMask;
+        return session.GetBaseContour(clip.Id, localFrame) is { Length: >= 3 } contour ? RasterizeContourToGrid(contour, gw, gh) : null;
+    }
+
+    private static float[] RasterizeContourToGrid(Vector2[] pts, int gw, int gh)
+    {
+        int count = pts.Length;
+        var mask = new float[gw * gh];
+        for (int y = 0; y < gh; y++)
+        {
+            float py = (y + 0.5f) / gh;
+            for (int x = 0; x < gw; x++)
+            {
+                float px = (x + 0.5f) / gw;
+                bool inside = false;
+                for (int i = 0, j = count - 1; i < count; j = i++)
+                {
+                    if ((pts[i].Y > py) != (pts[j].Y > py) && px < ((pts[j].X - pts[i].X) * (py - pts[i].Y) / (pts[j].Y - pts[i].Y)) + pts[i].X)
+                        inside = !inside;
+                }
+                if (inside) mask[(y * gw) + x] = 1f;
+            }
+        }
+        return mask;
+    }
+
+    /// <summary>The active rotoscope mask of each selected clip at this frame, for editing in the viewer while the Rotoscoping tab is open.</summary>
+    private List<MaskTarget> BuildRotoMasks(RenderScene scene, int width, int height, EffectScrubSession? scrub)
+    {
+        List<MaskTarget> result = [];
+        foreach (ViewerGizmo gizmo in ViewerGizmo.FindAll(scene, width, height, null, _pivot, _transformSpace, _boxMemory, scrub))
+        {
+            foreach (GizmoMember member in gizmo.Members)
+            {
+                Clip clip = member.Clip;
+                int local = member.LocalFrame;
+                if (!RotoSession.SupportsRoto(clip) || clip.Id != RotoSession.Instance.TargetClipId || RotoSession.Instance.ResolveActiveMask(clip) is not { } active)
+                    continue;
+                float aspect = 16f / 9f;
+                foreach (RenderLayer layer in scene.Layers)
+                {
+                    if (layer.Source.Clip.Id == clip.Id && layer.SourceHeight > 0)
+                    {
+                        aspect = (float)layer.SourceWidth / layer.SourceHeight;
+                        break;
+                    }
+                }
+                if (MaskTarget.Make(clip, local, active.Ref, member.FrameCorners, aspect, RotoSession.Instance.WithPreview(clip, active.Ref, local, key => SceneBuilder.Param(clip, active.Ref, key, local, scrub))) is { } target)
+                    result.Add(target);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>The Mask shape buttons: the selected clips' masks get this shape (clicking the shape they already have switches the mask off). The shape is not animatable, so it is a plain parameter change (one undo step).</summary>
+    private void SetMaskShape(int mode)
+    {
+        foreach (MaskTarget t in _masks)
+        {
+            if (t.Clip.Track is not { IsLocked: false })
+                continue;
+            int next = t.Mode == mode ? EffectMask.ModeOff : mode;
+            Commands.SetParam([t.Clip], t.Fx, EffectMask.ModeKey, new ParamValue(next), Components.X);
+        }
+        _overlayFingerprint = 0;
+        _hasSignature = false;
+    }
+
+    /// <summary>Alt+click with a Custom mask: a new point where the mouse is (the Mask Points count goes up by one). False when there is no Custom mask to add to.</summary>
+    private bool AddMaskPoint(SurfacePointer pointer)
+    {
+        foreach (MaskTarget t in _masks)
+        {
+            if (t.Mode != EffectMask.ModeCustom || t.Points.Length >= EffectMask.MaxPoints || t.Clip.Track is not { IsLocked: false } || t.Uv(pointer.X, pointer.Y) is not { } uv)
+                continue;
+            Commands.SetParam([t.Clip], t.Fx, EffectMask.PointKey(t.Points.Length), new ParamValue(uv.X, uv.Y), Components.X | Components.Y);
+            Commands.SetParam([t.Clip], t.Fx, EffectMask.CountKey, new ParamValue(t.Points.Length + 1), Components.X);
+            _overlayFingerprint = 0;
+            _hasSignature = false;
+            return true;
+        }
+        return false;
+    }
+
+    private static Components MaskComponents(EffectRef fx, string key)
+        => EffectRegistry.FindParam(fx.DefId, key) is { Kind: ParamKind.Vector2 } ? Components.X | Components.Y : Components.X;
+
+    private void DragMask(MaskDrag drag, SurfacePointer pointer)
+    {
+        if (drag.Target.Uv(pointer.X, pointer.Y) is not { } at)
+            return;
+        if (!drag.Moved && Math.Abs(pointer.X - drag.StartX) < 2f && Math.Abs(pointer.Y - drag.StartY) < 2f)
+            return; // a click without a drag changes nothing
+        drag.Moved = true;
+        List<(string Key, ParamValue Value)> changes = MaskTool.Drag(drag, at, pointer.Shift, pointer.Ctrl, pointer.Alt);
+        if (changes.Count == 0)
+            return;
+        drag.Changes = changes;
+
+        // The same scrub session a field of the Effect Controls panel uses: nothing is written until the mouse is released (one undo step), the panel and the picture show the value live.
+        // One session is on one parameter; the others the drag changes ride along as companions.
+        EffectRef fx = drag.Target.Fx;
+        int id = drag.Target.Clip.Id;
+        if (drag.SessionKey == null)
+        {
+            Commands.BeginScrub([drag.Target.Clip], fx, changes[0].Key);
+            if (SessionManager.Instance.Current is not EffectScrubSession)
+            {
+                _maskDrag = null;
+                _surface?.EndCapture();
+                return;
+            }
+            drag.SessionKey = changes[0].Key;
+        }
+
+        ScrubCompanion Companion((string Key, ParamValue Value) c) => new(c.Key, MaskComponents(fx, c.Key), new Dictionary<int, ParamValue> { [id] = c.Value });
+        ScrubCompanion? companion = changes.Count > 1 ? Companion(changes[1]) : null;
+        List<ScrubCompanion>? extras = null;
+        if (changes.Count > 2)
+        {
+            extras = new List<ScrubCompanion>(changes.Count - 2);
+            for (int i = 2; i < changes.Count; i++)
+                extras.Add(Companion(changes[i]));
+        }
+        Commands.UpdateScrubPerClip(new Dictionary<int, ParamValue> { [id] = changes[0].Value }, changes[0].Value, MaskComponents(fx, changes[0].Key), companion, extras);
+        _overlayFingerprint = 0;
+        _hasSignature = false;
+        PumpDrag();
+    }
+
+    private void EndMaskDrag(MaskDrag drag)
+    {
+        _maskDrag = null;
+        if (drag.SessionKey != null)
+            Commands.EndScrub(drag.Moved); // true: write the values (one undo step)
+        _overlayFingerprint = 0;
+        _hasSignature = false;
+        PumpDrag();
+    }
+
+    /// <summary>Drops a mask drag in progress (Esc, a tool switch, a lost mouse): everything goes back to what it was.</summary>
+    private void AbortMaskDrag()
+    {
+        if (_rotoBrushDragging)
+        {
+            _rotoBrushDragging = false;
+            _rotoBrushUvs.Clear();
+            _surface?.EndCapture();
+            _overlayFingerprint = 0;
+            _hasSignature = false;
+        }
+        if (_maskDrag is not { } drag)
+            return;
+        _maskDrag = null;
+        if (drag.SessionKey != null && SessionManager.Instance.Current is EffectScrubSession)
+            Commands.EndScrub(false);
+        _surface?.EndCapture();
+        _overlayFingerprint = 0;
+        _hasSignature = false;
+    }
+
+    /// <summary>Esc leaves the Particle tool. False when it is off.</summary>
+    public bool HandleParticleKey(Avalonia.Input.KeyEventArgs e)
+    {
+        if (!_particleMode || e.Key != Avalonia.Input.Key.Escape)
+            return false;
+        ParticleMode = false;
+        return true;
+    }
+
+    /// <summary>The particle clips among the pictures at this frame, with the emitter as it is now (a drag in progress included).</summary>
+    private List<EmitterTarget> BuildEmitters(RenderScene scene, int width, int height, EffectScrubSession? scrub)
+    {
+        List<EmitterTarget> result = [];
+        foreach (ViewerGizmo gizmo in ViewerGizmo.FindAll(scene, width, height, null, _pivot, _transformSpace, _boxMemory, scrub))
+        {
+            foreach (GizmoMember member in gizmo.Members)
+            {
+                if (!ParticleStyling.IsParticleClip(member.Clip))
+                    continue;
+                ParticleSettings look = _emitterDrag is { } d && d.Target.Clip.Id == member.Clip.Id ? d.Current : ParticleStyling.LookOf(member.Clip, member.LocalFrame);
+                if (EmitterTarget.Make(member.Clip, member.LocalFrame, member.FrameCorners, look) is { } target)
+                    result.Add(target);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>The emitter shape buttons: the selected particle clips get this shape (one undo step).</summary>
+    private void SetEmitterShape(ParticleEmitterShape shape)
+    {
+        List<(Clip Clip, int LocalFrame, ParticleSettings Shape)> edits = [];
+        foreach (EmitterTarget t in _emitters)
+            edits.Add((t.Clip, t.LocalFrame, WithShape(t.Look, shape)));
+        if (edits.Count == 0)
+            return;
+        ParticleStyling.CommitEmitter(edits, "Emitter shape");
+        _overlayFingerprint = 0;
+        _hasSignature = false;
+    }
+
+    /// <summary>The emitter with a new shape. A Sphere and a Cone need a real size to be seen (the old stubs of a point or a line would leave them a speck), so they get a usable one when they have none.</summary>
+    private static ParticleSettings WithShape(ParticleSettings look, ParticleEmitterShape shape)
+    {
+        ParticleSettings next = look with { Shape = shape };
+        if ((shape is ParticleEmitterShape.Sphere or ParticleEmitterShape.Cone) && next.EmitWidth < 0.1)
+            next = next with { EmitWidth = 0.1 };
+        if (shape == ParticleEmitterShape.Cone && next.EmitHeight < 0.15)
+            next = next with { EmitHeight = 0.4 };
+        return next;
+    }
+
+    private void DragEmitter(EmitterDrag drag, SurfacePointer pointer)
+    {
+        if (drag.Target.Picture(pointer.X, pointer.Y) is not { } at)
+            return;
+        if (!drag.Moved && Math.Abs(pointer.X - drag.StartX) < 2f && Math.Abs(pointer.Y - drag.StartY) < 2f)
+            return; // a click without a drag changes nothing
+        drag.Moved = true;
+        drag.Current = ParticleEmitterTool.Drag(drag, at, pointer.Shift, pointer.Alt);
+        ParticleStyling.SetLive(new Dictionary<int, ParticleSettings> { [drag.Target.Clip.Id] = drag.Current });
+        _overlayFingerprint = 0;
+        _hasSignature = false; // the plume follows the mouse
+        PumpDrag();
+    }
+
+    private void EndEmitterDrag(EmitterDrag drag)
+    {
+        _emitterDrag = null;
+        if (drag.Moved)
+            ParticleStyling.CommitEmitter([(drag.Target.Clip, drag.Target.LocalFrame, drag.Current)], "Particle emitter");
+        ParticleStyling.SetLive(null); // (after the commit: the picture never jumps back)
+        _overlayFingerprint = 0;
+        _hasSignature = false;
+        PumpDrag();
+    }
+
+    /// <summary>Keys of the Motion Path tool (only while it is on): B rounds / straightens the path of the selected clips and of the keys made from now on, W (edit mode) makes the selected points sharp (no handles, no curve) or smooth again, V rounds their corners (move the mouse for how much, a click or Enter confirms), Esc leaves the tool. Every other key is a normal viewer key.</summary>
+    public bool HandlePathKey(Avalonia.Input.KeyEventArgs e)
+    {
+        if (!_pathMode)
+            return false;
+        switch (e.Key)
+        {
+            case Avalonia.Input.Key.B when e.KeyModifiers == Avalonia.Input.KeyModifiers.None:
+                TogglePathRound();
+                return true;
+            case Avalonia.Input.Key.W when e.KeyModifiers == Avalonia.Input.KeyModifiers.None && _pathSelected.Count > 0:
+                TogglePathCorners();
+                return true;
+            case Avalonia.Input.Key.V when e.KeyModifiers == Avalonia.Input.KeyModifiers.None && _pathSelected.Count > 0:
+                BeginPathRoundModal();
+                return true;
+            case Avalonia.Input.Key.E when e.KeyModifiers == Avalonia.Input.KeyModifiers.None:
+                PathEdit = !_pathEdit;
+                return true;
+            // Selection keys: with the tool on they act on the path's POINTS. They must never reach the clips (Ctrl+A used to select every clip of the timeline,
+            // Delete used to delete the selected clips). Delete / Backspace remove the selected POINTS (their keys); with none selected they are taken and do nothing.
+            case Avalonia.Input.Key.A when e.KeyModifiers == Avalonia.Input.KeyModifiers.Control:
+                PathSelectAll();
+                return true;
+            case Avalonia.Input.Key.A when e.KeyModifiers == (Avalonia.Input.KeyModifiers.Control | Avalonia.Input.KeyModifiers.Shift):
+                PathDeselectAll();
+                return true;
+            case Avalonia.Input.Key.Delete or Avalonia.Input.Key.Back:
+                if (_pathSelected.Count > 0)
+                    DeletePathPoints();
+                return true;
+            case Avalonia.Input.Key.Escape:
+                if (_pathEdit)
+                    PathEdit = false; // first back to placing, then out of the tool
+                else
+                    PathMode = false;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// The Motion Path tool's edit mode (E): the controls of the pictures are off and every point and every bezier handle of the selected paths can be dragged (a point moves its
+    /// key, a handle bends the curve; Alt+click a handle: automatic again). Nothing is ever added or removed here: a point is made by placing the picture at another time.
+    /// </summary>
+    public bool PathEdit
+    {
+        get => _pathEdit;
+        set
+        {
+            value &= _pathMode;
+            if (_pathEdit == value)
+                return;
+            AbortDrag();
+            _pathEdit = value;
+            _overlayFingerprint = 0;
+            _hudKey = string.Empty;
+            _hasSignature = false;
+        }
+    }
+
+    /// <summary>
+    /// The mouse moved with a point / handle grabbed: shows the path as it will be (nothing is written yet). Modifiers, read on every move:
+    /// POINT: Shift = keep to the horizontal or vertical line through where it was, Ctrl = no snapping (the magnet snaps it to the canvas edges and middle and to
+    /// the other points, with guide lines), Alt = fine control. HANDLE: Shift = move only this handle (the one on the other side of the point stays where it is; without Shift both move together, mirrored), Ctrl = keep its length (only the direction changes),
+    /// Alt = fine control (an Alt+click without a move resets it to automatic). A handle keeps a minimum distance from its point, so it never hides under it. W makes the selected points sharp (no handles, no curve) or smooth again.
+    /// </summary>
+    private void DragPathGrab(PathGrab grab, SurfacePointer pointer)
+    {
+        float scale = _surface?.PixelScale ?? 1f;
+        if (scale <= 0f)
+            scale = 1f;
+        float slack = 3f * scale;
+        if (!_pathGrabMoved && MathF.Abs(pointer.X - _pathGrabAt.X) < slack && MathF.Abs(pointer.Y - _pathGrabAt.Y) < slack)
+            return; // still a click
+        _pathGrabMoved = true;
+        _pathGrabReset = false; // an Alt+DRAG is fine control; only an Alt+click resets
+
+        Vector2 mouse = new(pointer.X, pointer.Y);
+        Vector2 grip = _path.Canvas.ToWindow(grab.Grip); // where the grabbed thing was when the button went down
+        Vector2 moved = mouse - new Vector2(_pathGrabAt.X, _pathGrabAt.Y);
+        if (_pathModal && _pathRounding)
+        {
+            UpdatePathRound(mouse, pointer.Alt);
+            return;
+        }
+        if (_pathModal && _modalKind is ScreenElementControlType.Resize or ScreenElementControlType.Rotate)
+        {
+            DragPathTransform(grab, mouse);
+            return;
+        }
+        // G on selected points: no button is held and the mouse is not on the point, so the point follows the mouse's OFFSET from where G was pressed (like Blender), not the mouse itself
+        Vector2 target = pointer.Alt ? grip + (moved * 0.1f) : _pathModal ? grip + moved : mouse;
+        _guides.Clear();
+
+        if (grab.Kind == PathGrabKind.Knot)
+        {
+            bool lockX = false, lockY = false;
+            if (_pathModal && _modalAxis == ModalAxis.X)
+            {
+                target.Y = grip.Y; // X key: horizontal only
+                lockY = true;
+            }
+            else if (_pathModal && _modalAxis == ModalAxis.Y)
+            {
+                target.X = grip.X; // Y key: vertical only
+                lockX = true;
+            }
+            if (pointer.Shift)
+            {
+                Vector2 d = target - grip;
+                if (MathF.Abs(d.X) >= MathF.Abs(d.Y))
+                {
+                    target.Y = grip.Y;
+                    lockY = true;
+                }
+                else
+                {
+                    target.X = grip.X;
+                    lockX = true;
+                }
+            }
+            if (_snapping && !pointer.Ctrl && !pointer.Alt)
+            {
+                List<float> xs = [], ys = [];
+                _path.SnapLines(grab, xs, ys, _pathSelected.Count > 1 && _pathSelected.Contains(new PathSelection(grab.Clip.Id, grab.KeyFrame)) ? _pathSelected : null);
+                float reach = 8f * scale;
+                PathCanvas canvas = _path.Canvas;
+                if (!lockX && ViewerMath.Snap([target.X], xs, reach, out float moveX, out float lineX))
+                {
+                    target.X += moveX;
+                    _guides.Add(new SnapGuide(true, lineX, (float)canvas.Top, (float)(canvas.Top + canvas.Height)));
+                }
+                if (!lockY && ViewerMath.Snap([target.Y], ys, reach, out float moveY, out float lineY))
+                {
+                    target.Y += moveY;
+                    _guides.Add(new SnapGuide(false, lineY, (float)canvas.Left, (float)(canvas.Left + canvas.Width)));
+                }
+            }
+        }
+        else
+        {
+            Vector2 centre = _path.Canvas.ToWindow(grab.Knot);
+            Vector2 v = target - centre;
+            float length = v.Length();
+            if (length > 0.001f)
+            {
+                if (pointer.Ctrl)
+                    length = (grip - centre).Length(); // only the direction changes
+                float angle = MathF.Atan2(v.Y, v.X);
+                target = centre + (new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * length);
+            }
+            // A grip never hides under the point: it stays at least MinGripPixels away (W makes a point sharp, with no handles at all)
+            float least = PathOverlay.MinGripPixels * scale;
+            Vector2 away = target - centre;
+            if (away.Length() < least)
+            {
+                Vector2 heading = away.Length() > 0.001f ? Vector2.Normalize(away) : ((grip - centre).Length() > 0.001f ? Vector2.Normalize(grip - centre) : new Vector2(1f, 0f));
+                target = centre + (heading * least);
+            }
+        }
+
+        Vector3 at = _path.Canvas.FromWindow(target);
+        // Shift on a handle: only that side moves; the other side is written as it stands now (so it stops being a mirror). Without Shift: mirrored, as before.
+        Vector3 other = grab.Other;
+        _pathPreview = grab.Kind switch
+        {
+            PathGrabKind.Knot => new PathEditPreview(grab.Clip, grab.KeyFrame, new ParamValue(at.X, at.Y), null, null, GroupMoves(grab, at)),
+            PathGrabKind.HandleOut => new PathEditPreview(grab.Clip, grab.KeyFrame, null, new ParamValue(at.X - grab.Knot.X, at.Y - grab.Knot.Y),
+                pointer.Shift ? new ParamValue(grab.Knot.X - other.X, grab.Knot.Y - other.Y) : null),
+            _ => pointer.Shift
+                ? new PathEditPreview(grab.Clip, grab.KeyFrame, null, new ParamValue(other.X - grab.Knot.X, other.Y - grab.Knot.Y), new ParamValue(grab.Knot.X - at.X, grab.Knot.Y - at.Y))
+                : new PathEditPreview(grab.Clip, grab.KeyFrame, null, new ParamValue(grab.Knot.X - at.X, grab.Knot.Y - at.Y)),
+        };
+        PathPose.SetLive(_pathPreview); // the picture follows the point (and the handle) while it is dragged
+        PumpDrag();
+    }
+
+    /// <summary>
+    /// S / R on selected path points: every selected point is scaled / turned around their middle (<see cref="_pathPivot"/>) by the mouse, measured from where the key was pressed
+    /// (scale = the ratio of the mouse's distances from the middle, turn = the angle the mouse went round it). X / Y keep a scale to one direction. Nothing is written until it is confirmed.
+    /// </summary>
+    private void DragPathTransform(PathGrab grab, Vector2 mouse)
+    {
+        Vector2 pivot = _pathPivot;
+        Vector2 start = new Vector2(_pathGrabAt.X, _pathGrabAt.Y) - pivot;
+        Vector2 now = mouse - pivot;
+        Func<Vector2, Vector2> map;
+        if (_modalKind == ScreenElementControlType.Rotate)
+        {
+            double degrees = (Math.Atan2(now.Y, now.X) - Math.Atan2(start.Y, start.X)) * 180.0 / Math.PI;
+            map = offset => TurnOffset(offset, degrees);
+        }
+        else
+        {
+            float startLength = start.Length();
+            float factor = startLength > 1f ? now.Length() / startLength : 1f;
+            float fx = _modalAxis == ModalAxis.Y ? 1f : factor;
+            float fy = _modalAxis == ModalAxis.X ? 1f : factor;
+            map = offset => new Vector2(offset.X * fx, offset.Y * fy);
+        }
+
+        Vector3 Place(Vector3 knot)
+        {
+            Vector2 window = _path.Canvas.ToWindow(knot);
+            return _path.Canvas.FromWindow(pivot + map(window - pivot));
+        }
+
+        Vector3 primary = Place(grab.Knot);
+        List<PathKnotMove> moves = [];
+        foreach ((Clip clip, int keyFrame, Vector3 knot) in _pathGroupStart)
+        {
+            if (clip.Id == grab.Clip.Id && keyFrame == grab.KeyFrame)
+                continue;
+            Vector3 to = Place(knot);
+            moves.Add(new PathKnotMove(clip, keyFrame, new ParamValue(to.X, to.Y)));
+        }
+        _pathPreview = new PathEditPreview(grab.Clip, grab.KeyFrame, new ParamValue(primary.X, primary.Y), null, null, moves.Count > 0 ? moves : null);
+        PathPose.SetLive(_pathPreview);
+        PumpDrag();
+    }
+
+    /// <summary>
+    /// A point that is part of a selection of several is dragged WITH the others: every other selected point gets the same offset as the grabbed one
+    /// (null when only this point moves). <paramref name="at"/> is where the grabbed point is going, in position units.
+    /// </summary>
+    private List<PathKnotMove>? GroupMoves(PathGrab grab, Vector3 at)
+    {
+        if (_pathSelected.Count < 2 || !_pathSelected.Contains(new PathSelection(grab.Clip.Id, grab.KeyFrame)))
+            return null;
+        Vector3 delta = at - grab.Knot;
+        List<PathKnotMove> moves = [];
+        foreach ((Clip clip, int keyFrame, Vector3 knot) in _pathGroupStart)
+        {
+            if (!_pathSelected.Contains(new PathSelection(clip.Id, keyFrame)))
+                continue;
+            if (clip.Id == grab.Clip.Id && keyFrame == grab.KeyFrame)
+                continue;
+            moves.Add(new PathKnotMove(clip, keyFrame, new ParamValue(knot.X + delta.X, knot.Y + delta.Y)));
+        }
+        return moves.Count > 0 ? moves : null;
+    }
+
+    /// <summary>The mouse moved with a marquee over the points started: the points inside the band are selected as it grows (Shift adds to the ones selected before, Ctrl toggles them).</summary>
+    private void DragPathBand(PathBand band, SurfacePointer pointer)
+    {
+        float scale = _surface?.PixelScale ?? 1f;
+        if (scale <= 0f)
+            scale = 1f;
+        band.Current = new Vector2(pointer.X, pointer.Y);
+        float slack = 4f * scale;
+        if (!band.Active && MathF.Abs(band.Current.X - band.Start.X) < slack && MathF.Abs(band.Current.Y - band.Start.Y) < slack)
+            return; // still a click
+        band.Active = true;
+        List<PathSelection> inside = _path.KnotsInRect(Vector2.Min(band.Start, band.Current), Vector2.Max(band.Start, band.Current));
+        _pathSelected.Clear();
+        if (band.Ctrl)
+        {
+            _pathSelected.UnionWith(band.Initial);
+            foreach (PathSelection point in inside)
+            {
+                if (!_pathSelected.Remove(point))
+                    _pathSelected.Add(point);
+            }
+        }
+        else
+        {
+            if (band.Shift)
+                _pathSelected.UnionWith(band.Initial);
+            _pathSelected.UnionWith(inside);
+        }
+        PumpDrag();
+    }
+
+    /// <summary>Ctrl+A with the Motion Path tool on: every point of the paths shown becomes selected (their handles show, W works on all of them).</summary>
+    private void PathSelectAll()
+    {
+        _pathSelected.Clear();
+        _pathSelected.UnionWith(_path.AllKnots());
+        _overlayFingerprint = 0;
+        PumpDrag(); // now, not with the next tick
+    }
+
+    /// <summary>Ctrl+Shift+A with the Motion Path tool on: no point is selected any more.</summary>
+    private void PathDeselectAll()
+    {
+        _pathSelected.Clear();
+        _overlayFingerprint = 0;
+        PumpDrag();
+    }
+
+    /// <summary>Delete: the selected points are removed (their pose keys at that frame), ONE undo step. The selection is dropped, those points are gone.</summary>
+    private void DeletePathPoints()
+    {
+        if (TimelineContext.Instance.ActiveTimeline is not { } timeline)
+            return;
+        List<(Clip Clip, int KeyFrame)> points = [];
+        foreach (Clip clip in timeline.Clips)
+        {
+            foreach (PathSelection point in _pathSelected)
+            {
+                if (point.ClipId == clip.Id)
+                    points.Add((clip, point.KeyFrame));
+            }
+        }
+        PathPose.DeletePoints(points);
+        _pathSelected.Clear();
+        _pathHover = null;
+        _overlayFingerprint = 0;
+        _hasSignature = false; // the picture and the curve are drawn again without them
+        PumpDrag();
+    }
+
+    /// <summary>W: the selected points become sharp points (no handles, no curve), or smooth again when they all were sharp. ONE undo step.</summary>
+    private void TogglePathCorners()
+    {
+        if (TimelineContext.Instance.ActiveTimeline is not { } timeline)
+            return;
+        List<(Clip Clip, int KeyFrame)> points = [];
+        foreach (Clip clip in timeline.Clips)
+        {
+            foreach (PathSelection point in _pathSelected)
+            {
+                if (point.ClipId == clip.Id)
+                    points.Add((clip, point.KeyFrame));
+            }
+        }
+        PathPose.SetCorners(points);
+        _overlayFingerprint = 0;
+        _hasSignature = false; // the points are drawn again, the curve too
+        PumpDrag(); // now, not with the next tick
+    }
+
+    /// <summary>
+    /// V with path points selected: like G / S / R, no button is held; the further the mouse goes from where V was pressed the rounder the corners of the selected points get
+    /// (shown live), a click or Enter confirms (ONE undo step), Esc or the right button cancels, Alt = fine control.
+    /// </summary>
+    private bool BeginPathRoundModal()
+    {
+        if (!_pathMode || _pathSelected.Count == 0)
+            return false;
+        if (_pathRounding)
+            return true; // already running (a held key repeats)
+        if (_pathModal)
+            AbortDrag(); // G, then V: the second key starts over with the first one put back
+        if (_surface is not { State: SurfaceState.Ready } surface || !BeginPathModal(surface, ScreenElementControlType.Move))
+            return false;
+        _pathRounding = true;
+        _pathRoundShare = PathPose.RoundShareMin;
+        ShowPathRound();
+        return true;
+    }
+
+    private List<(Clip Clip, int KeyFrame)> RoundPoints()
+    {
+        List<(Clip Clip, int KeyFrame)> points = [];
+        foreach ((Clip clip, int keyFrame, Vector3 _) in _pathGroupStart)
+            points.Add((clip, keyFrame));
+        return points;
+    }
+
+    private void ShowPathRound()
+    {
+        PathPose.SetLiveRound(RoundPoints(), _pathRoundShare);
+        _overlayFingerprint = 0;
+        _hasSignature = false; // the picture and the curve are drawn again
+        PumpDrag();
+    }
+
+    /// <summary>The mouse moved during V: 250 pixels away from where V was pressed is the roundest.</summary>
+    private void UpdatePathRound(Vector2 mouse, bool fine)
+    {
+        float scale = _surface?.PixelScale ?? 1f;
+        if (scale <= 0f)
+            scale = 1f;
+        double distance = (mouse - new Vector2(_pathGrabAt.X, _pathGrabAt.Y)).Length() / scale;
+        if (fine)
+            distance *= 0.1;
+        _pathRoundShare = Math.Clamp(distance / 250.0 * PathPose.RoundShareMax, PathPose.RoundShareMin, PathPose.RoundShareMax);
+        ShowPathRound();
+    }
+
+    /// <summary>The mouse moved with nothing grabbed: finds the point / handle of the path under it, which then lights up.</summary>
+    private void UpdatePathHover(VideoSurface surface, SurfacePointer pointer)
+    {
+        SyncPathCanvas(surface);
+        PathGrab? hit = _path.HitTest(new Vector2(pointer.X, pointer.Y), surface.PixelScale);
+        PathHover? next = hit is { } found ? new PathHover(found.Clip.Id, found.KeyFrame, found.Kind) : null;
+        if (next == _pathHover)
+            return;
+        _pathHover = next;
+        PumpDrag(); // the light follows the mouse at once, not with the next tick
+    }
+
+    /// <summary>The mouse button went up on a point / handle: ONE undo step (or nothing, for a click).</summary>
+    private void EndPathGrab(PathGrab grab)
+    {
+        PathEditPreview? preview = _pathPreview;
+        bool reset = _pathGrabReset;
+        bool rounding = _pathRounding;
+        double roundShare = _pathRoundShare;
+        List<(Clip Clip, int KeyFrame)> roundPoints = rounding ? RoundPoints() : [];
+        _pathRounding = false;
+        _pathGrab = null;
+        _pathModal = false;
+        _modalKind = ScreenElementControlType.None;
+        _modalAxis = ModalAxis.None;
+        _pathPreview = null;
+        PathPose.SetLive(null);
+        _pathGrabMoved = false;
+        _pathGrabReset = false;
+        _pathHover = null; // found again with the next mouse move
+        _guides.Clear();
+        if (rounding)
+            PathPose.CommitRound(roundPoints, roundShare);
+        else if (reset)
+            PathPose.CommitEdit(grab.Clip, grab.KeyFrame, null, true, null);
+        else if (preview is { Group: { Count: > 0 } group } moved && moved.Position is { } position && moved.Handle == null)
+        {
+            // several points dragged together: ONE undo step for all of them
+            List<(Clip Clip, int KeyFrame, ParamValue Position)> all = [(grab.Clip, grab.KeyFrame, position)];
+            foreach (PathKnotMove move in group)
+                all.Add((move.Clip, move.KeyFrame, move.Position));
+            PathPose.CommitMoves(all);
+        }
+        else if (preview is { } shown)
+            PathPose.CommitEdit(grab.Clip, grab.KeyFrame, shown.Position, shown.Handle != null, shown.Handle, shown.HandleIn);
+        _overlayFingerprint = 0;
+        _hasSignature = false; // the picture is drawn again with the new keys
+        PumpDrag();
+    }
+
+    /// <summary>Round <-> straight: the setting for the keys to come, and the Position keys of the selected clips right now (ONE undo step).</summary>
+    private void TogglePathRound()
+    {
+        _pathRound = !_pathRound;
+        _hudKey = string.Empty; // the tooltip says which one is on
+        try
+        {
+            List<Clip> clips = [.. TimelineEditor.Clips.GetSelected()];
+            PathPose.SetRound(clips, _pathRound);
+        }
+        catch (Exception ex)
+        {
+            SparkyEdit.TimelinePanel.Features.CommandFailure.Report("Could not change the path", ex);
+        }
+        _overlayFingerprint = 0;
+        _hasSignature = false; // draw the picture again with the new curve
+    }
+
+    /// <summary>The frame the picture is showing: while the needle is being dragged the engine playhead only moves on release, so this follows the preview frame (the path's dot and travelled line must follow the needle, not lag behind it).</summary>
+    private static int ScrubAwarePlayhead()
+    {
+        TimelineContext context = TimelineContext.Instance;
+        return context.ActiveState is { IsScrubbing: true } state ? state.PlayheadFramePreview : context.ActiveTimeline?.PlayheadPosition ?? 0;
+    }
+
+    /// <summary>Reads the selected clips' keys into the path overlay. True when there is a path to show.</summary>
+    private bool UpdatePathOverlay()
+    {
+        List<Clip> clips = [.. TimelineEditor.Clips.GetSelected()];
+        if (clips.Count > 0)
+            _pathClips = clips;
+        else if (_pathEdit && _pathClips.Count > 0)
+            clips = _pathClips; // nothing selected, but the path is being edited: it stays
+
+        // The selected clips are the intent: with any clip selected ONLY their paths are shown and can be edited. With nothing selected the path of every picture that moves is on the screen
+        if (clips.Count == 0 && TimelineContext.Instance.ActiveTimeline is { } timeline)
+        {
+            int playhead = ScrubAwarePlayhead();
+            HashSet<int> have = [];
+            foreach (Clip already in clips)
+                have.Add(already.Id);
+            foreach (Clip candidate in timeline.Clips)
+            {
+                if (candidate.Start <= playhead && playhead < candidate.End && !have.Contains(candidate.Id) && PathPose.HasMotion(candidate))
+                    clips.Add(candidate);
+            }
+        }
+        double fps = TimelineContext.Instance.ActiveTimeline?.FrameRate.ToFps() ?? 30.0;
+        // The scrub that is running (a picture being dragged) is passed in: the path bends with the picture before anything is written
+        PathView view = new(ScrubAwarePlayhead(), _pathStartFrame, fps, _pathRound, _pathEdit, SessionManager.Instance.Current as EffectScrubSession, _pathPreview, _pathSelected.Count > 0 ? _pathSelected : null, _pathHover);
+        _path.Update(clips, view);
+        return _path.HasPath;
+    }
+
+    /// <summary>Tells the path overlay where the canvas is inside the window now. True when that changed.</summary>
+    private bool SyncPathCanvas(VideoSurface surface)
+    {
+        if (_scene is not { } scene)
+            return false;
+        (int width, int height) = surface.PixelSize;
+        if (width <= 0 || height <= 0 || scene.CanvasWidth <= 0 || scene.CanvasHeight <= 0)
+            return false;
+        (double left, double top, double w, double h) = ViewerGizmo.Letterbox(width, height, scene.CanvasWidth, scene.CanvasHeight);
+        PathCanvas canvas = new(left, top, w, h);
+        if (canvas == _path.Canvas)
+            return false;
+        _path.Canvas = canvas;
+        return true;
+    }
+
     /// <summary>Snapping (the magnet): 2D elements snap to the viewport edges / centre and to each other while moved or resized. Holding Ctrl ignores it.</summary>
     public bool Snapping
     {
@@ -278,26 +1619,6 @@ public sealed class CameraViewerWindow : Border
         _snapToggle.IsChecked = _snapping;
     }
 
-    /// <summary>
-    /// The viewer's camera: <see cref="ViewportProjection.Orthographic"/> (flat, default) or <see cref="ViewportProjection.Perspective"/>.
-    /// Only the viewer changes: nothing is written to the project. A layer at Z = 0 looks the same in both.
-    /// </summary>
-    public ViewportProjection Projection
-    {
-        get => _projection;
-        set
-        {
-            if (_projection == value)
-                return;
-            _projection = value;
-            _projectionToggle.IsChecked = value == ViewportProjection.Perspective;
-            _fovSlider.IsEnabled = value == ViewportProjection.Perspective;
-            _fovText.Opacity = _fovSlider.IsEnabled ? 1.0 : 0.45;
-            AbortDrag();      // the screen positions the drag was measured in are gone
-            _hasSignature = false; // draw the picture again with the new camera
-        }
-    }
-
     private void SetControl(ScreenElementControlType type, bool on) => ScreenControls = on ? _controls | type : _controls & ~type;
 
     /// <summary>Use the proxy file of an asset when it has one. Turn off to look at the original files.</summary>
@@ -318,16 +1639,6 @@ public sealed class CameraViewerWindow : Border
             Margin = new Thickness(24),
             IsHitTestVisible = false,
         };
-        _info = new TextBlock
-        {
-            Foreground = ThemeColors.Neutral[8],
-            FontSize = 11,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(8, 0, 0, 6),
-            IsHitTestVisible = false,
-        };
-
         // A native window (the GPU surface) always covers Avalonia controls drawn over it, so the text lives in its own strip below
         _stage = new Grid();
         if (OperatingSystem.IsWindows())
@@ -340,6 +1651,8 @@ public sealed class CameraViewerWindow : Border
             _surface.OnRelease = OnGizmoRelease;
             _surface.OnCaptureLost = OnGizmoCaptureLost;
             _surface.OnLeave = OnGizmoLeave;
+            _surface.OnButton = OnSurfaceButtonModal; // right click: cancels a G / S / R, else Copy Frame / Export; middle button: pan
+            _surface.OnWheel = OnSurfaceWheel;     // the wheel zooms the picture under the mouse
             _stage.Children.Add(_surface);
         }
 
@@ -358,8 +1671,6 @@ public sealed class CameraViewerWindow : Border
         _message.VerticalAlignment = VerticalAlignment.Center;
         _message.HorizontalAlignment = HorizontalAlignment.Left;
         _message.TextAlignment = TextAlignment.Left;
-        _info.Margin = new Thickness(8, 0, 0, 0);
-        _info.VerticalAlignment = VerticalAlignment.Center;
 
         if (_surface == null)
             _message.Text = "The viewer needs Windows (GPU video decoding on Direct3D 11).";
@@ -368,8 +1679,7 @@ public sealed class CameraViewerWindow : Border
         _moveToggle = new ViewerToggle("Move", "On-screen control: drag the picture to change its Position") { IsChecked = (_controls & ScreenElementControlType.Move) != 0 };
         _resizeToggle = new ViewerToggle("Resize", "On-screen control: drag a handle to change its Scale (a 3D object gets a 3D box: corners scale all three axes, face centres one axis, or all three while Uniform Scale is on; Shift ignores Uniform Scale). Cannot be on together with Corner Pin") { IsChecked = (_controls & ScreenElementControlType.Resize) != 0 };
         _rotateToggle = new ViewerToggle("Rotate", "On-screen control: drag the round handle above the box to change its Rotation") { IsChecked = (_controls & ScreenElementControlType.Rotate) != 0 };
-        _projectionToggle = new ViewerToggle("Perspective", "Camera: off = orthographic (flat), on = perspective (depth makes layers bigger / smaller)") { IsChecked = _projection == ViewportProjection.Perspective };
-        _cornerPinToggle = new ViewerToggle("Corner Pin", "Corner pin: drag any corner handle to move just that corner (changes the Pin points of the Transform effect, relative to the element's box; a 3D object has 8 corners). Works on one element at a time. Cannot be on together with Resize") { IsChecked = (_controls & ScreenElementControlType.CornerPin) != 0 };
+        _cornerPinToggle = new ViewerToggle("Corner Pin", "Corner pin: drag any corner handle to move just that corner (changes the Pin points of the Transform effect, relative to the element's box; a 3D object has 8 corners). Hold Alt while dragging for fine, slow movement; hold Ctrl to snap the corner to the height (or column) of another corner. Works on one element at a time. Cannot be on together with Resize") { IsChecked = (_controls & ScreenElementControlType.CornerPin) != 0 };
         _cornerPinToggle.Toggled += on => SetControl(ScreenElementControlType.CornerPin, on);
         _pivotEditToggle = new ViewerToggle("Pivot", "Drag the pivot point (the Anchor Point) of one element: the picture stays where it is, Rotate / Resize now work around the new pivot. Hold Shift to snap to the bounding box's corners, edge middles, face centres and centre") { IsChecked = (_controls & ScreenElementControlType.Pivot) != 0 };
         _pivotEditToggle.Toggled += on => SetControl(ScreenElementControlType.Pivot, on);
@@ -388,43 +1698,22 @@ public sealed class CameraViewerWindow : Border
         _moveToggle.Toggled += on => SetControl(ScreenElementControlType.Move, on);
         _resizeToggle.Toggled += on => SetControl(ScreenElementControlType.Resize, on);
         _rotateToggle.Toggled += on => SetControl(ScreenElementControlType.Rotate, on);
-        _projectionToggle.Toggled += on => Projection = on ? ViewportProjection.Perspective : ViewportProjection.Orthographic;
         var toggles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        // (the Move / Resize / ... toggles and the camera switch are the toolbar in the top left corner of the picture, see ViewerHud)
-
-        // Field of view of the perspective camera: smaller = flatter, less size change when switching from orthographic
-        _fovText = new TextBlock { FontSize = 11, Foreground = ThemeColors.Neutral[8], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), MinWidth = 52 };
-        _fovSlider = new Slider
-        {
-            Minimum = SceneProjection.MinFieldOfViewDegrees,
-            Maximum = SceneProjection.MaxFieldOfViewDegrees,
-            Value = SceneProjection.FieldOfViewDegrees,
-            Width = 90,
-            Height = 20,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsEnabled = _projection == ViewportProjection.Perspective,
-        };
-        _fovText.Opacity = _fovSlider.IsEnabled ? 1.0 : 0.45;
-        ToolTip.SetTip(_fovSlider, "Perspective field of view (degrees). Lower = less perspective and less zoom when switching from orthographic");
-        void ShowFov() => _fovText.Text = $"FOV {SceneProjection.FieldOfViewDegrees:0}\u00B0";
-        ShowFov();
-        _fovSlider.ValueChanged += (_, e) =>
-        {
-            SceneProjection.FieldOfViewDegrees = e.NewValue;
-            ShowFov();
-            AbortDrag();
-            _hasSignature = false;   // draw the picture again with the new camera
-        };
-        // (the field of view lives in the camera settings panel of the toolbar; the slider stays only as the holder of the value)
+        // (the Move / Resize / ... toggles are the toolbar in the top left corner of the picture, see ViewerHud)
 
         var strip = new DockPanel { Margin = new Thickness(0, 4, 0, 4), LastChildFill = true };
         DockPanel.SetDock(toggles, Dock.Left);
         strip.Children.Add(toggles);
-        DockPanel.SetDock(_info, Dock.Left);
-        DockPanel.SetDock(_fpsText, Dock.Right);
-        strip.Children.Add(_fpsText);
-        strip.Children.Add(_info);
+        // The bar under the picture is gone: its facts are the performance overlay now (Settings > Viewer, drawn by the renderer).
+        // Only a message (the viewer could not start, a layer could not be decoded) still needs room, so the strip shows only while there is one.
+        // (_fpsText is not on screen any more: it only holds the fps for the overlay.)
         strip.Children.Add(_message);
+        strip.IsVisible = !string.IsNullOrEmpty(_message.Text);
+        _message.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty)
+                strip.IsVisible = !string.IsNullOrEmpty(_message.Text);
+        };
 
         var layout = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
         Grid.SetRow(_stage, 0);
@@ -440,12 +1729,20 @@ public sealed class CameraViewerWindow : Border
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        Current = this;
         SparkyContext.FocusedPanelChanged += OnFocusedPanelChanged;
+        SparkyEdit.DepthPanel.DepthView.Changed += OnDepthViewChanged;
+        TrackingSession.Instance.PickingChanged += OnTrackPickingChanged;
+        TrackingSession.Instance.Changed += OnTrackSessionChanged;
+        RotoSession.Instance.Changed += OnRotoSessionChanged;
         PanelShortcuts.Register(_shortcuts);
         if (OperatingSystem.IsWindows() && _surface != null)
         {
             _worker = new PreviewWorker(_surface, OnPictureShown);
             ImageTextureService.Instance.ImageReady += OnImageReady;   // a still image finished loading in the background: draw again
+            TextRasterizer.LayoutReady += OnTextLayoutReady;           // a text look finished building in the background: draw again
+            ContentMotionCache.Instance.Changed += OnMotionMeasured;   // Auto Motion Blur: the movement of a frame was measured in the background: draw again with the blur
+            DiligentRenderer.PipelinesReady += OnPipelinesReady;       // an effect pipeline finished compiling in the background: the frame was drawn without it, draw again
         }
         _hasSignature = false;
         _gizmo = null;
@@ -479,12 +1776,19 @@ public sealed class CameraViewerWindow : Border
     {
         if (panel == AppPanel.Viewport)
             TopLevel.GetTopLevel(this)?.Focus(); // same as AssetPanelControl: takes the keyboard from a text box
+        else
+            SparkyEdit.AssetPanel.TextEditSession.End(); // the keyboard went to another panel: the typing on the picture is over
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         PanelShortcuts.Unregister(_shortcuts);
+        _shortcuts.SetHovered(false);
         SparkyContext.FocusedPanelChanged -= OnFocusedPanelChanged;
+        TrackingSession.Instance.PickingChanged -= OnTrackPickingChanged;
+        TrackingSession.Instance.Changed -= OnTrackSessionChanged;
+        RotoSession.Instance.Changed -= OnRotoSessionChanged;
+        SparkyEdit.AssetPanel.TextEditSession.End();
         _frameLoop = false;
         StopViewerPump();
         _topLevel = null;
@@ -496,10 +1800,17 @@ public sealed class CameraViewerWindow : Border
         _pointer = null;
         _engine?.Dispose();
         _engine = null;
+        SparkyEdit.DepthPanel.DepthView.Changed -= OnDepthViewChanged;
         if (OperatingSystem.IsWindows())
             ImageTextureService.Instance.ImageReady -= OnImageReady;
+        TextRasterizer.LayoutReady -= OnTextLayoutReady;
+        ContentMotionCache.Instance.Changed -= OnMotionMeasured;
+        if (OperatingSystem.IsWindows())
+            DiligentRenderer.PipelinesReady -= OnPipelinesReady;
         _worker?.Dispose();
         _worker = null;
+        if (ReferenceEquals(Current, this))
+            Current = null;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -508,6 +1819,18 @@ public sealed class CameraViewerWindow : Border
     /// so the picture is asked for again. Unlike <see cref="Refresh"/> this does not retry failed VIDEO files.
     /// </summary>
     private void OnImageReady(string path) => _hasSignature = false;
+
+    /// <summary>The depth view was switched on / off, or the depth behind it changed (any thread): forget the signature so the frame is asked for again.</summary>
+    private void OnDepthViewChanged() => _hasSignature = false;
+
+    /// <summary>A text look finished building on the glyph thread: the picture signature has not changed, so forget it and the next tick draws the frame again with the finished look.</summary>
+    private void OnTextLayoutReady() => _hasSignature = false;
+
+    /// <summary>Auto Motion Blur: the footage's movement of a frame somebody asked for was measured (worker thread). The frame was drawn without its blur: forget the signature so the next tick draws it again.</summary>
+    private void OnMotionMeasured() => _hasSignature = false;
+
+    /// <summary>An effect pipeline finished compiling on a worker thread (raised from the render thread): the frame shown was drawn without that effect, so forget the signature and the next tick draws it again.</summary>
+    private void OnPipelinesReady() => _hasSignature = false;
 
     /// <summary>Forces a new decode on the next tick, retrying files that failed before (e.g. after the proxy files were rebuilt).</summary>
     public void Refresh()
@@ -518,8 +1841,30 @@ public sealed class CameraViewerWindow : Border
 
     private void Tick()
     {
+        if (DragDiag.Active)
+        {
+            long dragT0 = Stopwatch.GetTimestamp();
+            try
+            {
+                using (SelectLog.Time("Tick (whole)"))
+                    TickCore();
+            }
+            finally
+            {
+                DragDiag.TickDone(dragT0, Stopwatch.GetTimestamp());
+            }
+            return;
+        }
+        TickCore();
+    }
+
+    private void TickCore()
+    {
         UpdateFps(false);
-        PlaybackManager.Instance.PumpFrame(); // advance the playhead in step with the display, not with the uneven playback timer
+        if (OperatingSystem.IsWindows() && SparkyEdit.Features.ExportJob.IsRunning)
+            return; // an export is drawing through the surface: the viewer waits
+        using (SelectLog.Time("Tick: PumpFrame"))
+            PlaybackManager.Instance.PumpFrame(); // advance the playhead in step with the display, not with the uneven playback timer
         PreviewWorker? worker = _worker;
         if (worker == null)
             return;
@@ -528,7 +1873,8 @@ public sealed class CameraViewerWindow : Border
         if (_surface?.State != SurfaceState.Ready)
             return;
 
-        UpdateHud(_surface!);
+        using (SelectLog.Time("Tick: UpdateHud"))
+            UpdateHud(_surface!);
 
         TimelineContext context = TimelineContext.Instance;
         Timeline? timeline = context.ActiveTimeline;
@@ -543,7 +1889,8 @@ public sealed class CameraViewerWindow : Border
         int frame = context.ActiveState is { IsScrubbing: true } state ? state.PlayheadFramePreview : timeline.PlayheadPosition;
 
         // Hear the audio at the playhead while scrubbing / stepping (a short burst per move; playback has its own clock)
-        ScrubAudio.Instance.Update(timeline, frame);
+        using (SelectLog.Time("Tick: ScrubAudio"))
+            ScrubAudio.Instance.Update(timeline, frame);
 
         // Playing: the playback engine owns the picture (its own presenter thread, paced by the master clock).
         // This tick only looks ahead and plans; nothing here waits for a picture. Scrubbing the needle or an effect value falls back to the
@@ -556,26 +1903,35 @@ public sealed class CameraViewerWindow : Border
 
         // What would be shown? Cheap (no decoding), and it also notices edits to clips while the playhead stands still.
         // The scene holds EVERY visible layer with its keyframes already evaluated at this frame.
-        ResolveResult resolved = ClipResolver.Resolve(timeline, frame);
+        ResolveResult resolved;
+        using (SelectLog.Time("Tick: ClipResolver.Resolve"))
+            resolved = ClipResolver.Resolve(timeline, frame);
         int canvasWidth = timeline.Width, canvasHeight = timeline.Height; // the project's resolution
         // A field of the Effect Controls panel is being dragged: show its value live (nothing is written to the clips until release)
         EffectScrubSession? scrub = SessionManager.Instance.Current as EffectScrubSession;
-        RenderScene scene = SceneBuilder.Build(resolved, frame, canvasWidth, canvasHeight, scrub, _projection);
+        RenderScene scene;
+        using (SelectLog.Time("Tick: SceneBuilder.Build"))
+            scene = SceneBuilder.Build(resolved, frame, canvasWidth, canvasHeight, scrub);
 
         // On-screen controls follow the scene (so they also follow a move that is being dragged and has not been written to the clip yet)
-        bool gizmoChanged = UpdateGizmo(scene, scrub);
+        bool gizmoChanged;
+        using (SelectLog.Time("Tick: UpdateGizmo"))
+            gizmoChanged = UpdateGizmo(scene, scrub);
 
+        using SelectLog.Scope hashScope = SelectLog.Time("Tick: signature + request (rest of the tick)");
         HashCode hash = new();
         hash.Add(timeline);
         hash.Add(canvasWidth); // a new resolution redraws the picture even while paused
         hash.Add(canvasHeight);
         hash.Add(frame);
         hash.Add(resolved.Unsupported.Count);
+        hash.Add(PathPose.LiveVersion); // a path point being dragged moves the picture before anything is written
         hash.Add(PreferProxy);
-        hash.Add(_projection);
         resolved.HashLightsInto(ref hash); // a light clip appearing / moving changes the lighting
         foreach (SceneLight light in scene.Environment.Lights)
             hash.Add(light); // ... and so does one that is being dragged in the Effect Controls (the scrubbed value is already in the scene)
+        hash.Add(scene.Environment.Camera); // the camera clip too (a keyframed or dragged Position / Rotation / Field of View is already in it)
+        hash.Add(scene.Environment.Sky); // the Sky clip too (time of day, clouds, weather: dragged values are already in it)
         if (scrub != null && scrub.Mask != Components.None)
         {
             hash.Add(scrub.Preview);
@@ -601,37 +1957,49 @@ public sealed class CameraViewerWindow : Border
             hash.Add(scrub.ParamKey);
             hash.Add(scrub.Effect);
         }
-        System.Text.StringBuilder proxies = new();
+        HashCode proxies = new();
         foreach (ResolvedLayer rl in resolved.Layers)
         {
             hash.Add(rl.Clip);
             hash.Add(rl.SourceSeconds);
+            hash.Add(rl.Phase); // a transition added, resized or switched to another look re-plans / redraws the frame
             hash.Add(rl.Clip.Effects?.ContentHash ?? 0);
+            hash.Add(SparkyEdit.TimelinePanel.Core.TextTransitions.SignatureOf(rl.Clip)); // a text transition added, resized or switched to another preset redraws the frame
             if (rl.Parents != null)
             {
                 foreach (ParentClip parent in rl.Parents)
                 {
                     hash.Add(parent.Clip);
+                    hash.Add(parent.Phase);
                     hash.Add(parent.Clip.Effects?.ContentHash ?? 0);
                 }
             }
-            proxies.Append(LayerSource.ProxyPathOf(rl.Asset)).Append('|');
+            proxies.Add(LayerSource.ProxyPathOf(rl.Asset), StringComparer.OrdinalIgnoreCase);
             if (rl.Asset is SparkyEdit.AssetPanel.ModelAsset filtered)
+            {
                 hash.Add(filtered.TextureFilter); // a model's texture filtering changed: the picture has to be drawn again
+            }
             if (rl.Asset is SparkyEdit.AssetPanel.ModelAsset sized)
                 hash.Add(sized.SizeMultiplier);   // so did its size
+            if (rl.Asset is SparkyEdit.AssetPanel.TextAsset text)
+                hash.Add(text.RenderKey);         // an edited text is another picture
+            if (rl.Asset is SparkyEdit.AssetPanel.ImageAsset { ParticleJson: not null } particles)
+                hash.Add(particles.ParticleJson); // an edited particle emitter is another picture
         }
-        string proxyKey = proxies.ToString();
+        int proxyKey = proxies.ToHashCode();
         int signature = hash.ToHashCode();
 
         if (_hasSignature && signature == _lastSignature && proxyKey == _lastProxies)
         {
-            if (FlushOverlay() || gizmoChanged)
-                _surface?.RedrawOverlay(); // the picture is the same, only the controls changed (hover, a different selection)
+            using (SelectLog.Time("Tick: FlushOverlay + RedrawOverlay"))
+            {
+                if (FlushOverlay() || gizmoChanged)
+                    _surface?.RedrawOverlay(); // the picture is the same, only the controls changed (hover, a different selection)
+            }
             return;
         }
 
-        if (_hasSignature && !string.Equals(_lastProxies, proxyKey, StringComparison.OrdinalIgnoreCase))
+        if (_hasSignature && _lastProxies != proxyKey)
             _retryFailed = true; // a proxy was built since the last try
 
         _lastSignature = signature;
@@ -639,7 +2007,8 @@ public sealed class CameraViewerWindow : Border
         _hasSignature = true;
         string time = Timecode.Format(frame, timeline.FrameRate);
 
-        if (scene.Layers.Count == 0)
+        // No layers is only "nothing to show" without a Sky clip: a Sky paints the backdrop and the weather by itself (a camera + sky timeline is a picture)
+        if (scene.Layers.Count == 0 && scene.Environment.Sky == null)
         {
             FlushOverlay();
             string? message = resolved.Unsupported.Count > 0
@@ -694,7 +2063,6 @@ public sealed class CameraViewerWindow : Border
             _engineShownSeen = _engine.PresentedCount;
         }
 
-        _engine.Projection = _projection;
         _engine.Update(timeline, PreferProxy);
         _hasSignature = false;
 
@@ -709,10 +2077,9 @@ public sealed class CameraViewerWindow : Border
         if (info != null && now - _engineInfoMs > 100.0)
         {
             _engineInfoMs = now;
-            string time = Timecode.Format(info.Frame, timeline.FrameRate);
-            string layers = info.Layers > 1 ? $"{info.Layers} layers   " : string.Empty;
-            string backend = surface.BackendName.Length > 0 ? $" [{surface.BackendName}]" : string.Empty;
-            _info.Text = $"{time}   {layers}{info.AssetName}   {(info.UsedProxy ? "proxy" : "original")}   decode {info.DecodeMs} ms   present {info.RenderMs:0.0} ms   GPU {info.Decoder}   zero copy{backend}   [playback engine]";
+            string layers = info.Layers > 1 ? $"{info.Layers} layers\n" : string.Empty;
+            string backend = surface.BackendName.Length > 0 ? $"\n{surface.BackendName}, zero copy" : "\nzero copy";
+            _perfInfo = $"{layers}{info.AssetName} ({(info.UsedProxy ? "proxy" : "original")})\ndecode {info.DecodeMs} ms\npresent {info.RenderMs:0.0} ms\nGPU {info.Decoder}{backend}";
         }
         return true;
     }
@@ -728,6 +2095,20 @@ public sealed class CameraViewerWindow : Border
             case ViewerHudButton.Rotate: ScreenControls ^= ScreenElementControlType.Rotate; break;
             case ViewerHudButton.CornerPin: ScreenControls ^= ScreenElementControlType.CornerPin; break;
             case ViewerHudButton.Pivot: ScreenControls ^= ScreenElementControlType.Pivot; break;
+            case ViewerHudButton.Text: ScreenControls ^= ScreenElementControlType.Text; break;
+            case ViewerHudButton.Path: PathMode = !PathMode; break;
+            case ViewerHudButton.Particle: ParticleMode = !ParticleMode; break;
+            case ViewerHudButton.Mask: MaskMode = !MaskMode; break;
+            case ViewerHudButton.Track: TrackMode = !TrackMode; break;
+            case ViewerHudButton.MaskRectangle: SetMaskShape(EffectMask.ModeRectangle); break;
+            case ViewerHudButton.MaskEllipse: SetMaskShape(EffectMask.ModeEllipse); break;
+            case ViewerHudButton.MaskCustom: SetMaskShape(EffectMask.ModeCustom); break;
+            case ViewerHudButton.ShapePoint: SetEmitterShape(ParticleEmitterShape.Point); break;
+            case ViewerHudButton.ShapeLine: SetEmitterShape(ParticleEmitterShape.Line); break;
+            case ViewerHudButton.ShapeDisc: SetEmitterShape(ParticleEmitterShape.Disc); break;
+            case ViewerHudButton.ShapeBox: SetEmitterShape(ParticleEmitterShape.Box); break;
+            case ViewerHudButton.ShapeSphere: SetEmitterShape(ParticleEmitterShape.Sphere); break;
+            case ViewerHudButton.ShapeCone: SetEmitterShape(ParticleEmitterShape.Cone); break;
             case ViewerHudButton.PivotMode:
                 PivotPoint = PivotPoint == TransformPivotPoint.IndividualOrigins ? TransformPivotPoint.BoundingBoxCenter : TransformPivotPoint.IndividualOrigins;
                 break;
@@ -735,75 +2116,22 @@ public sealed class CameraViewerWindow : Border
                 TransformSpace = TransformSpace == TransformSpace.Global ? TransformSpace.Local : TransformSpace.Global;
                 break;
             case ViewerHudButton.Snap: Snapping = !Snapping; break;
-            case ViewerHudButton.Settings: _hudPanel = !_hudPanel; break;
-            case ViewerHudButton.FovDown: StepFov(-5f); break;
-            case ViewerHudButton.FovUp: StepFov(5f); break;
-            case ViewerHudButton.Projection:
-                Projection = Projection == ViewportProjection.Orthographic ? ViewportProjection.Perspective : ViewportProjection.Orthographic;
-                break;
+            case ViewerHudButton.Fit: ResetView(); break;
         }
         _hudKey = string.Empty; // draw the buttons again right away
-    }
-
-    private void StepFov(float delta) => SetFov(SceneProjection.FieldOfViewDegrees + delta);
-
-    /// <summary>Sets the field of view of the perspective camera (degrees, whole numbers, kept inside the allowed range) and draws the picture again.</summary>
-    private void SetFov(double degrees)
-    {
-        SceneProjection.FieldOfViewDegrees = Math.Round(degrees);
-        _fovSlider.Value = SceneProjection.FieldOfViewDegrees;
-        _hasSignature = false; // draw the picture again with the new camera
-    }
-
-    /// <summary>
-    /// Keys while a number is being typed into the FOV value: digits, Backspace, Enter (apply) and Esc (cancel). Every other key is swallowed so the
-    /// letters do not toggle the controls meanwhile. False when nothing is being typed. Called by the viewport's shortcuts.
-    /// </summary>
-    public bool HandleFovKey(Avalonia.Input.KeyEventArgs e)
-    {
-        if (_fovEdit == null)
-            return false;
-        Avalonia.Input.Key k = e.Key;
-        if (k is >= Avalonia.Input.Key.D0 and <= Avalonia.Input.Key.D9 && e.KeyModifiers == Avalonia.Input.KeyModifiers.None)
-        {
-            if (_fovEdit.Length < 3)
-                _fovEdit += (char)('0' + (k - Avalonia.Input.Key.D0));
-        }
-        else if (k is >= Avalonia.Input.Key.NumPad0 and <= Avalonia.Input.Key.NumPad9)
-        {
-            if (_fovEdit.Length < 3)
-                _fovEdit += (char)('0' + (k - Avalonia.Input.Key.NumPad0));
-        }
-        else if (k == Avalonia.Input.Key.Back)
-        {
-            if (_fovEdit.Length > 0)
-                _fovEdit = _fovEdit[..^1];
-        }
-        else if (k is Avalonia.Input.Key.Enter or Avalonia.Input.Key.Return)
-        {
-            if (double.TryParse(_fovEdit, out double typed))
-                SetFov(typed);
-            _fovEdit = null;
-        }
-        else if (k == Avalonia.Input.Key.Escape)
-        {
-            _fovEdit = null;
-        }
-        return true;
     }
 
     /// <summary>Redraws the toolbar when what it shows changed and hands the pictures to the renderer. UI thread, every tick (a string compare when nothing changed).</summary>
     private void UpdateHud(VideoSurface surface)
     {
         float scale = surface.PixelScale > 0f ? surface.PixelScale : 1f;
-        ViewerHudState state = new(_controls, _pivot == TransformPivotPoint.BoundingBoxCenter, _transformSpace == TransformSpace.Local, _snapping, _projection == ViewportProjection.Perspective, _hudHover, _hudPanel, (float)SceneProjection.FieldOfViewDegrees, _fovEdit);
+        ViewerHudState state = new(_controls, _pivot == TransformPivotPoint.BoundingBoxCenter, _transformSpace == TransformSpace.Local, _snapping, _hudHover, _pathMode, _pathRound, _pathEdit, ViewerGizmo.ViewZoom != 1.0 || ViewerGizmo.ViewPanX != 0.0 || ViewerGizmo.ViewPanY != 0.0, _particleMode, _emitters.Count > 0 ? (int)_emitters[0].Look.Shape : -1, _maskMode, _masks.Count > 0 ? _masks[0].Mode : -1, _trackMode);
         string key = state.Key + "|" + scale;
         bool changed = false;
         if (key != _hudKey)
         {
             _hudKey = key;
             _hud.BuildToolbar(state, scale);
-            _hud.BuildPanel(state, scale);
             _hud.BuildTip(state, scale);
             changed = true;
         }
@@ -812,27 +2140,50 @@ public sealed class CameraViewerWindow : Border
         int gap = (int)(8 * scale);
         int origin = (int)(12 * scale);
         changed |= PlaceHud(_hud.Toolbar, origin, origin);
-        int panelX = origin + _hud.Toolbar.Width + gap;
-        changed |= PlaceHud(_hud.Panel, panelX, origin);
         if (_hud.Tip.Present && state.Hover is { } hovered && _hud.TryGetRect(hovered, out float bx, out float by, out float bw, out float bh))
         {
-            // a toolbar button: right of the toolbar, and of the panel when it is out (so the tooltip never covers it); a panel button: right of the button
-            float left = hovered >= ViewerHudButton.FovDown ? bx + bw + gap
-                : _hud.Panel.Present ? panelX + _hud.Panel.Width + gap
-                : origin + _hud.Toolbar.Width + gap;
+            // a toolbar button: the tooltip goes right of the toolbar
+            float left = origin + _hud.Toolbar.Width + gap;
             int ph = surface.PixelSize.Height;
             int ty = Math.Clamp((int)(by + bh / 2f - _hud.Tip.Height / 2f), gap, Math.Max(gap, ph - _hud.Tip.Height - gap));
             changed |= PlaceHud(_hud.Tip, (int)left, ty);
         }
 
-        if (!changed && !_hud.Toolbar.Upload && !_hud.Panel.Upload && !_hud.Tip.Upload && !_hud.Toolbar.Remove && !_hud.Panel.Remove && !_hud.Tip.Remove)
+        // performance overlay (Settings > Viewer), top right corner
+        if (SparkyEdit.Features.SettingsStore.Instance.Current.ShowViewportPerformance)
+        {
+            string fps = _fpsText.Text ?? string.Empty;
+            string perfKey = fps + "\n" + _perfInfo + "|" + scale;
+            double nowMs = _fpsClock.Elapsed.TotalMilliseconds;
+            if (perfKey != _perfKey && (!_hud.Perf.Present || nowMs - _perfBuiltMs >= 250.0))
+            {
+                _perfKey = perfKey;
+                _perfBuiltMs = nowMs;
+                _hud.BuildPerf(fps, _perfInfo, scale);
+                changed = true;
+            }
+            if (_hud.Perf.Present)
+                changed |= PlaceHud(_hud.Perf, Math.Max(0, surface.PixelSize.Width - _hud.Perf.Width - origin), origin);
+        }
+        else if (_hud.Perf.Present)
+        {
+            _hud.HidePerf();
+            _perfKey = string.Empty;
+            changed = true;
+        }
+
+        if (!changed && !_hud.Toolbar.Upload && !_hud.Tip.Upload && !_hud.Perf.Upload && !_hud.Toolbar.Remove && !_hud.Tip.Remove && !_hud.Perf.Remove)
             return;
 
-        surface.WithRenderer(r =>
+        // What changed is copied now and handed to the render thread: the UI thread never waits for a frame that is being decoded there
+        SparkyEdit.SceneViewerPanel.HudOp toolbarOp = SparkyEdit.SceneViewerPanel.HudOp.Take(_hud.Toolbar);
+        SparkyEdit.SceneViewerPanel.HudOp tipOp = SparkyEdit.SceneViewerPanel.HudOp.Take(_hud.Tip);
+        SparkyEdit.SceneViewerPanel.HudOp perfOp = SparkyEdit.SceneViewerPanel.HudOp.Take(_hud.Perf);
+        surface.PostToRenderer(r =>
         {
-            PushHud(r, HudToolbarId, _hud.Toolbar);
-            PushHud(r, HudPanelId, _hud.Panel);
-            PushHud(r, HudTipId, _hud.Tip);
+            toolbarOp.Apply(r, HudToolbarId);
+            tipOp.Apply(r, HudTipId);
+            perfOp.Apply(r, HudPerfId);
         });
         surface.RedrawOverlay(); // the picture on screen is the same: draw it again so the toolbar shows
     }
@@ -891,7 +2242,11 @@ public sealed class CameraViewerWindow : Border
                 AbortDrag();
 
             (int width, int height) = surface.PixelSize;
-            if (_controls != ScreenElementControlType.None)
+            _emitters = _particleMode ? BuildEmitters(scene, width, height, scrub) : [];
+            _masks = _maskMode ? BuildMasks(scene, width, height, scrub) : RotoActive ? BuildRotoMasks(scene, width, height, scrub) : [];
+            _rotoBrushTarget = RotoBrushActive ? BuildRotoBrushTarget(scene, width, height, scrub) : null;
+            _tracks = TracksWanted ? BuildTracks(scene, width, height, scrub) : [];
+            if (!_particleMode && !_maskMode && !_trackMode && !RotoActive && _eyeSample == null && !KeyBrushActive && (_controls != ScreenElementControlType.None || (_modalKind != ScreenElementControlType.None && !_pathModal)) && !_pathEdit)
                 next = ViewerGizmo.FindAll(scene, width, height, _drag?.ClipIds, _pivot, _transformSpace, _boxMemory, scrub);
         }
 
@@ -914,6 +2269,9 @@ public sealed class CameraViewerWindow : Border
     private void ClearGizmo()
     {
         AbortDrag();
+        _emitters = [];
+        _masks = [];
+        _tracks = [];
         if (_surface != null)
             ApplyGizmo(_surface, []);
     }
@@ -957,9 +2315,37 @@ public sealed class CameraViewerWindow : Border
         if (hit == ScreenElementControlType.Rotate && handle == -1)
             handle = ViewerGizmo.RotateHandle;
         surface.CursorShape = CursorFor(active, hit, handle);
+        if (_pathMode && _pathHover != null && _drag == null)
+            surface.CursorShape = ViewerCursor.Move; // over a point / handle of the path
+        if (_particleMode)
+            surface.CursorShape = _emitterDrag is { } shaping ? ParticleEmitterTool.CursorFor(shaping.Handle) : _emitterHover is { } over ? ParticleEmitterTool.CursorFor(over.Handle) : ViewerCursor.Arrow;
+        if (_maskMode || RotoActive)
+            surface.CursorShape = RotoBrushActive ? ViewerCursor.Cross
+                : _maskDrag is { } maskShaping ? MaskTool.CursorFor(maskShaping.Handle)
+                : _maskHover is { } maskOver ? MaskTool.CursorFor(maskOver.Handle)
+                : (RotoActive && RotoSession.Instance.PenMode ? ViewerCursor.Cross : ViewerCursor.Arrow);
 
-        bool marquee = _pick is { Active: true };
-        bool has = next.Count > 0 || marquee || _guides.Count > 0;
+        if (TrackHotHandle != TrackTool.HandleNone)
+            surface.CursorShape = TrackTool.CursorFor(TrackHotHandle);
+        else if (_trackMode)
+            surface.CursorShape = ViewerCursor.Cross;
+
+        if (_eyeSample != null || KeyBrushActive)
+            surface.CursorShape = ViewerCursor.Cross; // the eyedropper (and the Chroma Key brushes) win over every tool's hover cursor (else the two fight and it flickers)
+
+        bool marquee = _pick is { Active: true } || _pathBand is { Active: true };
+        bool pathShown = false;
+        if (_pathMode)
+        {
+            SyncPathCanvas(surface);
+            pathShown = UpdatePathOverlay();
+        }
+        IReadOnlyList<BrushStroke> brushStrokes = RotoBrushActive && _rotoBrushTarget is { } rbt
+            ? RotoSession.Instance.GetStrokes(rbt.Clip.Id, rbt.LocalFrame)
+            : [];
+        bool brushShown = RotoBrushActive && (_pointer != null || brushStrokes.Count > 0 || (_rotoBrushDragging && _rotoBrushUvs.Count > 0));
+        bool keyBrushShown = KeyBrushActive;
+        bool has = next.Count > 0 || marquee || _guides.Count > 0 || pathShown || _emitters.Count > 0 || _masks.Count > 0 || _tracks.Count > 0 || brushShown || keyBrushShown;
         HashCode fp = new();
         foreach (ViewerGizmo g in next)
         {
@@ -967,12 +2353,33 @@ public sealed class CameraViewerWindow : Border
             bool hot = isActive && hit == ScreenElementControlType.Move && handle == -1; // only the picture itself gets the soft fill, not an axis arrow
             fp.Add(g.Fingerprint(hot, _controls, isActive ? (hit == ScreenElementControlType.CornerPin ? handle + 1000 : handle) : -1, isActive ? PivotSnapDots() : ViewerGizmo.NoSnapDots));
         }
+        fp.Add(ParticleEmitterTool.Fingerprint(_emitters, _emitterHover, surface.PixelScale));
+        fp.Add(MaskTool.Fingerprint(_masks, _maskHover, surface.PixelScale));
+        fp.Add(TrackTool.Fingerprint(_tracks, TrackingSession.Instance, surface.PixelScale, TrackHotHandle, TrackBand));
+        fp.Add(RotoBrushActive);
+        if (RotoBrushActive)
+        {
+            fp.Add(_pointer is { } p ? HashCode.Combine((int)MathF.Round(p.X), (int)MathF.Round(p.Y)) : 0);
+            fp.Add((int)MathF.Round(RotoSession.Instance.BrushSizePx));
+            fp.Add(RotoSession.Instance.BrushAdd);
+            fp.Add(RotoSession.Instance.BrushEraser);
+            fp.Add(HoverBrushForeground());
+            fp.Add(brushStrokes.Count);
+            fp.Add(_rotoBrushDragging ? _rotoBrushUvs.Count : 0);
+            fp.Add(_rotoBrushFg);
+        }
+        fp.Add(keyBrushShown);
+        if (keyBrushShown)
+        {
+            fp.Add(KeyBrushFingerprint(CurrentEyedropperFrame()));
+            fp.Add(_pointer is { } kp ? HashCode.Combine((int)MathF.Round(kp.X), (int)MathF.Round(kp.Y)) : 0);
+        }
         foreach (SnapGuide guide in _guides)
         {
             fp.Add(guide.Vertical);
             fp.Add((int)MathF.Round(guide.Position * 4f));
         }
-        int fingerprint = HashCode.Combine(fp.ToHashCode(), marquee ? PickFingerprint(_pick!) : 0);
+        int fingerprint = HashCode.Combine(fp.ToHashCode(), marquee ? (_pick is { Active: true } ? PickFingerprint(_pick) : HashCode.Combine((int)MathF.Round(_pathBand!.Start.X), (int)MathF.Round(_pathBand.Start.Y), (int)MathF.Round(_pathBand.Current.X), (int)MathF.Round(_pathBand.Current.Y))) : 0, pathShown ? HashCode.Combine(_path.Version, _path.Canvas) : 0);
         if (has == _overlayShown && fingerprint == _overlayFingerprint)
         {
             if (direct && !surface.HoldsOverlay(_overlayCurrent))
@@ -994,12 +2401,38 @@ public sealed class CameraViewerWindow : Border
             g.AppendQuads(_overlayQuads, hot, surface.PixelScale, _controls, isActive ? handle : -1, isActive ? hit : ScreenElementControlType.None, isActive ? PivotSnapDots() : ViewerGizmo.NoSnapDots);
         }
         ViewerGizmo.AppendGuides(_overlayQuads, _guides, surface.PixelScale);
+        ParticleEmitterTool.AppendQuads(_overlayQuads, _emitters, _emitterHover, surface.PixelScale);
+        MaskTool.AppendQuads(_overlayQuads, _masks, _maskHover, surface.PixelScale, drawHandles: !RotoBrushActive);
+        if (RotoBrushActive)
+        {
+            MaskTool.AppendBrushOverlay(
+                _overlayQuads,
+                _rotoBrushTarget,
+                brushStrokes,
+                _rotoBrushDragging ? _rotoBrushUvs : null,
+                _rotoBrushFg,
+                _pointer is { } ptr ? new Vector2(ptr.X, ptr.Y) : null,
+                RotoSession.Instance.BrushSizePx * surface.PixelScale * 0.5f,
+                _rotoBrushDragging ? _rotoBrushFg : HoverBrushForeground(),
+                surface.PixelScale,
+                _rotoBrushDragging ? _rotoBrushEraser : RotoSession.Instance.BrushEraser);
+        }
+        if (keyBrushShown)
+            AppendKeyBrushOverlay(_overlayQuads, surface.PixelScale);
+        TrackTool.AppendQuads(_overlayQuads, _tracks, TrackingSession.Instance, surface.PixelScale, TrackHotHandle, TrackBand);
+        if (pathShown)
+        {
+            // The renderer keeps only the first 256 quads: the path gets what the controls left (and keeps room for a selection band)
+            _path.AppendQuads(_overlayQuads, surface.PixelScale, PathOverlay.NativeQuadLimit - _overlayQuads.Count - (marquee ? 40 : 0));
+        }
         if (_pick is { Active: true } band)
         {
             foreach (GizmoMember inBand in band.Hits)
                 ViewerGizmo.AppendBoxOutline(_overlayQuads, inBand, surface.PixelScale, true); // what the band would select
             ViewerGizmo.AppendMarquee(_overlayQuads, new Vector2(band.Start.X, band.Start.Y), band.Current, surface.PixelScale);
         }
+        if (_pathBand is { Active: true } drawnBand)
+            ViewerGizmo.AppendMarquee(_overlayQuads, drawnBand.Start, drawnBand.Current, surface.PixelScale);
         _overlayCurrent = _overlayQuads.ToArray();
         if (direct)
             surface.SetOverlay(_overlayCurrent);
@@ -1075,9 +2508,75 @@ public sealed class CameraViewerWindow : Border
         return h.ToHashCode();
     }
 
+    private int _typingClipId = -1;   // the clip whose text is being typed (several clips can share one text asset)
+    private long _lastTextPressTicks;
+    private GizmoMember? _textSelectBox;   // while the mouse is down on the text being typed: its box (the drag selects letters instead of moving the picture)
+    private int _lastTextPressClipId = -1;
+    private long _lastWordSelectTicks;     // when a double click last selected a word: a third press right after it selects the line
+    private (float X, float Y) _lastWordSelectAt;
+    private (float X, float Y) _lastTextPressAt;
+
+    /// <summary>A second press on the same text within 450 ms (and a few pixels): opens the text editor on it.</summary>
+    private bool IsTextDoublePress(GizmoMember? top, SurfacePointer pointer)
+    {
+        if (top?.Clip.Asset is not SparkyEdit.AssetPanel.TextAsset)
+        {
+            _lastTextPressClipId = -1;
+            return false;
+        }
+
+        long now = Environment.TickCount64;
+        bool again = _lastTextPressClipId == top.Clip.Id
+            && now - _lastTextPressTicks <= 450
+            && Math.Abs(pointer.X - _lastTextPressAt.X) <= 6 && Math.Abs(pointer.Y - _lastTextPressAt.Y) <= 6;
+
+        _lastTextPressClipId = again ? -1 : top.Clip.Id;
+        _lastTextPressTicks = now;
+        _lastTextPressAt = (pointer.X, pointer.Y);
+        return again;
+    }
+
+    /// <summary>The character of the text under the mouse (its picture is mapped onto the box of the layer): -1 when it cannot be told.</summary>
+    private static int TextIndexAt(GizmoMember box, SurfacePointer pointer)
+    {
+        if (box.Clip.Asset is not SparkyEdit.AssetPanel.TextAsset asset)
+            return -1;
+
+        // The picture is the text AS STYLED at the playhead (its Text effect is keyframable), so the letters are found in that one
+        TimelineContext context = TimelineContext.Instance;
+        int playhead = context.ActiveState is { IsScrubbing: true } scrubbing ? scrubbing.PlayheadFramePreview : context.ActiveTimeline?.PlayheadPosition ?? box.Clip.Start;
+        SparkyEdit.AssetPanel.TextAsset text = SparkyEdit.AssetPanel.TextStyling.Resolve(asset, box.Clip, playhead - box.Clip.Start);
+
+        // The mouse in the box's own axes: u along the top edge, v down the left edge (0..1 over the picture)
+        double ax = box.TopRight.X - box.TopLeft.X, ay = box.TopRight.Y - box.TopLeft.Y;
+        double bx = box.BottomLeft.X - box.TopLeft.X, by = box.BottomLeft.Y - box.TopLeft.Y;
+        double det = (ax * by) - (ay * bx);
+        if (Math.Abs(det) < 1e-6)
+            return -1;
+
+        double dx = pointer.X - box.TopLeft.X, dy = pointer.Y - box.TopLeft.Y;
+        double u = ((dx * by) - (dy * bx)) / det;
+        double v = ((ax * dy) - (ay * dx)) / det;
+
+        (int w, int h) = TextRasterizer.SizeOf(text);
+        if (w <= 0 || h <= 0)
+            return -1;
+        return TextRasterizer.IndexAt(text, u * w * TextRasterizer.Supersample, v * h * TextRasterizer.Supersample);
+    }
+
     private bool OnGizmoPress(SurfacePointer pointer)
     {
         _pointer = (pointer.X, pointer.Y);
+        _shortcuts.SetHovered(true);
+        if (_eyeSample != null)
+            return EyedropperPress(pointer); // the colour eyedropper owns the click: nothing is selected or dragged
+        if (KeyBrushActive)
+            return KeyBrushPress(pointer);   // so do the Chroma Key brushes
+        if (_modalKind != ScreenElementControlType.None)
+        {
+            EndModal(true, pointer); // G / S / R: the left click confirms (the surface gets the mouse back; this click selects nothing)
+            return false;
+        }
 
         if (_surface is not { State: SurfaceState.Ready } surface)
             return false; // (with every control switched off a click still selects: there are just no handles to hit)
@@ -1085,19 +2584,134 @@ public sealed class CameraViewerWindow : Border
         // The toolbar swallows the click
         if (_hud.HitToolbar(pointer.X, pointer.Y, out ViewerHudButton? clicked))
         {
-            if (clicked == ViewerHudButton.FovValue)
-            {
-                _fovScrub = (pointer.X, SceneProjection.FieldOfViewDegrees, false);
-                return true; // keep the mouse: moving it changes the value
-            }
-            _fovEdit = null;
             if (clicked is { } button)
                 ClickHud(button);
             return false;
         }
-        _fovEdit = null; // a click anywhere else ends typing
-        if (_drag != null || _pick != null || PlaybackManager.Instance.IsPlaying || SessionManager.Instance.IsActive)
+        if (_drag != null || _pick != null || SessionManager.Instance.IsActive)
             return false; // never cancel somebody else's drag by starting ours
+        if (PlaybackManager.Instance.IsPlaying)
+        {
+            if (!_pathMode)
+                return false;
+            // Motion Path tool: a click on the picture while the project plays stops playback ON THIS FRAME and the controls appear at once,
+            // so the press goes on like any other press: place the picture (that keys the pose here), then play on
+            PlaybackManager.Instance.StopPlayback();
+            Tick();
+        }
+
+        // Smart Brush rotoscoping: paint directly over the subject (green = foreground, Alt or '-' = background)
+        if (RotoBrushActive
+            && _rotoBrushTarget is { } brushTarget
+            && brushTarget.Clip.Track is { IsLocked: false }
+            && brushTarget.Uv(pointer.X, pointer.Y) is { } brushUv)
+        {
+            _rotoBrushDragging = true;
+            _rotoBrushEraser = RotoSession.Instance.BrushEraser;
+            _rotoBrushFg = BrushIsForeground(pointer.Ctrl, pointer.Alt); // Ctrl flips the brush, Alt = background
+            _rotoBrushUvs.Clear();
+            _rotoBrushUvs.Add(brushUv);
+            _overlayFingerprint = 0;
+            PumpDrag();
+            return true;
+        }
+
+        // Mask / Rotoscoping tool: a handle (or the inside) of a mask under the mouse is grabbed; Alt+click (or Pen mode) adds a point to a Custom mask.
+        // Ctrl may be down when a handle is grabbed (it is a modifier of the drag: size around the middle), but Ctrl+click on the inside of a mask still selects like usual.
+        if (_maskMode || RotoActive)
+        {
+            if (!(pointer.Alt || (RotoActive && RotoSession.Instance.PenMode))
+                && MaskTool.HitTest(_masks, pointer.X, pointer.Y, surface.PixelScale) is { } maskHit
+                && (!pointer.Ctrl || maskHit.Handle != MaskTool.BodyHandle)
+                && maskHit.Target.Clip.Track is { IsLocked: false }
+                && maskHit.Target.Uv(pointer.X, pointer.Y) is { } maskStart)
+            {
+                if (RotoActive && maskHit.Handle >= MaskTool.PointHandleBase)
+                    RotoSession.Instance.SelectedPointIndex = maskHit.Handle - MaskTool.PointHandleBase;
+                _maskDrag = new MaskDrag(maskHit.Target, maskHit.Handle, maskStart, pointer.X, pointer.Y);
+                _maskHover = (maskHit.Target.Clip.Id, maskHit.Handle);
+                _overlayFingerprint = 0;
+                PumpDrag();
+                return true; // keep the mouse: moving it shapes the mask
+            }
+            if (!pointer.Ctrl && (pointer.Alt || (RotoActive && RotoSession.Instance.PenMode)) && AddMaskPoint(pointer))
+                return true;
+        }
+
+        // Track tool: a click on the picture of a selected video clip picks the point to follow (the mouse stays held: slide it into place); a click elsewhere selects like usual
+        if (_trackMode && !pointer.Ctrl && TryPickTrackPoint(pointer))
+            return true;
+
+        // A picked point is on screen: its patch box can be dragged (move) and its grips resize it, without any tool being on
+        if (!_trackMode && !_maskMode && !_particleMode && !_pathMode && !pointer.Ctrl && TryGrabTrackHandle(pointer))
+            return true;
+
+        // Particle tool: a handle (or the body) of an emitter under the mouse is grabbed; a click elsewhere picks pictures like usual
+        if (_particleMode && !pointer.Ctrl
+            && ParticleEmitterTool.HitTest(_emitters, pointer.X, pointer.Y, surface.PixelScale) is { } emitterHit
+            && emitterHit.Target.Clip.Track is { IsLocked: false }
+            && emitterHit.Target.Picture(pointer.X, pointer.Y) is { } emitterStart)
+        {
+            _emitterDrag = new EmitterDrag(emitterHit.Target, emitterHit.Handle, emitterStart, pointer.X, pointer.Y);
+            _emitterHover = (emitterHit.Target.Clip.Id, emitterHit.Handle);
+            _overlayFingerprint = 0;
+            PumpDrag();
+            return true; // keep the mouse: moving it shapes the emitter
+        }
+
+        // Motion Path tool: a point of a path under the mouse is grabbed and SELECTED (its two bezier handles show up; drag a grip to bend the curve next to it),
+        // and so is a handle of the selected point. In the edit mode (E) every point can be grabbed; otherwise the point at the playhead is left to the picture on it.
+        if (_pathMode)
+        {
+            SyncPathCanvas(surface);
+            if (_path.HitTest(new Vector2(pointer.X, pointer.Y), surface.PixelScale) is { } grab)
+            {
+                if (grab.Kind == PathGrabKind.Knot)
+                {
+                    PathSelection point = new(grab.Clip.Id, grab.KeyFrame);
+                    if (pointer.Ctrl)
+                    {
+                        if (!_pathSelected.Remove(point))
+                            _pathSelected.Add(point);
+                    }
+                    else if (pointer.Shift)
+                    {
+                        _pathSelected.Add(point);
+                    }
+                    else if (!_pathSelected.Contains(point))
+                    {
+                        _pathSelected.Clear();
+                        _pathSelected.Add(point);
+                    }
+                }
+                _pathGrab = grab;
+                _pathGroupStart = grab.Kind == PathGrabKind.Knot ? _path.KnotsOf(_pathSelected) : [];
+                _pathPreview = null;
+                PathPose.SetLive(null);
+                _pathGrabMoved = false;
+                _pathGrabReset = pointer.Alt && grab.Kind != PathGrabKind.Knot;
+                _pathHover = new PathHover(grab.Clip.Id, grab.KeyFrame, grab.Kind);
+                _pathGrabAt = (pointer.X, pointer.Y);
+                _overlayFingerprint = 0;
+                _hasSignature = false;
+                PumpDrag(); // the handles show at once, before the mouse moves
+                return true; // keep the mouse: moving it drags the point
+            }
+            if (_pathEdit)
+            {
+                // A miss in the edit mode: a click drops the selected points, a drag draws a marquee over the points. It must not pick another picture or drop the
+                // selection of the clips (E: back to placing)
+                _pathBand = new PathBand
+                {
+                    Start = new Vector2(pointer.X, pointer.Y),
+                    Current = new Vector2(pointer.X, pointer.Y),
+                    Initial = [.. _pathSelected],
+                    Shift = pointer.Shift,
+                    Ctrl = pointer.Ctrl,
+                };
+                return true; // keep the mouse until the button is released
+            }
+        }
 
         (int width, int height) = surface.PixelSize;
         List<GizmoMember> boxes = _scene is { } scene ? ViewerGizmo.FindBoxes(scene, width, height) : [];
@@ -1110,6 +2724,71 @@ public sealed class CameraViewerWindow : Border
                 break;
             }
         }
+
+        // A click on anything but the text being typed ends the typing
+        if (SparkyEdit.AssetPanel.TextEditSession.IsActive && (!ReferenceEquals(top?.Clip.Asset, SparkyEdit.AssetPanel.TextEditSession.Asset) || top?.Clip.Id != _typingClipId))
+            SparkyEdit.AssetPanel.TextEditSession.End();
+
+        // While a text is being typed, the mouse works INSIDE it: a press puts the caret, a drag selects letters, a double click selects a word (the picture is not moved meanwhile)
+        if (top != null && top.Clip.Asset is SparkyEdit.AssetPanel.TextAsset typing && ReferenceEquals(typing, SparkyEdit.AssetPanel.TextEditSession.Asset) && top.Clip.Id == _typingClipId)
+        {
+            int at = TextIndexAt(top, pointer);
+            if (at >= 0)
+            {
+                long pressTicks = Environment.TickCount64;
+                if (_lastWordSelectTicks != 0 && pressTicks - _lastWordSelectTicks <= 450
+                    && Math.Abs(pointer.X - _lastWordSelectAt.X) <= 6 && Math.Abs(pointer.Y - _lastWordSelectAt.Y) <= 6)
+                {
+                    _lastWordSelectTicks = 0;
+                    _lastTextPressClipId = -1;
+                    SparkyEdit.AssetPanel.TextEditSession.SelectLine(at); // triple click
+                    return false;
+                }
+                if (IsTextDoublePress(top, pointer))
+                {
+                    SparkyEdit.AssetPanel.TextEditSession.SelectWord(at);
+                    _lastWordSelectTicks = pressTicks;
+                    _lastWordSelectAt = (pointer.X, pointer.Y);
+                    return false;
+                }
+                SparkyEdit.AssetPanel.TextEditSession.Place(at, pointer.Shift);
+                _textSelectBox = top;
+                return true; // keep the mouse: moving it selects
+            }
+        }
+
+        // Text mode: a click on a text starts typing on the picture (the text belongs to the asset, so every clip that plays it changes; the font, size and colours are in the Effect Controls panel).
+        // Outside Text mode texts are never edited here.
+        if ((_controls & ScreenElementControlType.Text) != 0 && !pointer.Ctrl && top?.Clip.Asset is SparkyEdit.AssetPanel.TextAsset shared)
+        {
+            // A duplicated text shares its asset with the original: this clip gets its own copy first, so typing changes only it
+            SparkyEdit.AssetPanel.TextAsset editable = shared;
+            try
+            {
+                if (TimelineEditor.Clips.MakeTextUnique(top.Clip) && top.Clip.Asset is SparkyEdit.AssetPanel.TextAsset copy)
+                {
+                    editable = copy;
+                    _hasSignature = false; // draw the picture again with the copy
+                }
+            }
+            catch (Exception ex)
+            {
+                SparkyEdit.TimelinePanel.Features.CommandFailure.Report("Could not make the text unique", ex);
+            }
+            SparkyEdit.AssetPanel.TextEditSession.Begin(editable, TopLevel.GetTopLevel(this));
+            _typingClipId = top.Clip.Id;
+            int at = TextIndexAt(top, pointer);
+            if (at >= 0)
+            {
+                IsTextDoublePress(top, pointer); // remembers this press: a second one on the same text selects a word
+                SparkyEdit.AssetPanel.TextEditSession.Place(at, false);
+                _textSelectBox = top;
+                return true; // keep the mouse: moving it selects
+            }
+            return false;
+        }
+        if (top == null)
+            _lastTextPressClipId = -1;
 
         // 1. A control of the selection (Ctrl always means "change the selection" instead). Handles of any box win over the body of another.
         if (!pointer.Ctrl)
@@ -1150,7 +2829,7 @@ public sealed class CameraViewerWindow : Border
         HashSet<int> initial = [];
         foreach (Clip selected in TimelineEditor.Clips.GetSelected())
             initial.Add(selected.Id);
-        _pick = new PickState
+        PickState click = new()
         {
             Start = pointer,
             Boxes = boxes,
@@ -1158,10 +2837,34 @@ public sealed class CameraViewerWindow : Border
             HitClip = top?.Clip,
             Current = new Vector2(pointer.X, pointer.Y),
         };
+        if (_pathMode && top == null)
+        {
+            // Motion Path tool: a drag that starts on empty space is a marquee over the POINTS of the paths (a click is still the normal click)
+            _pathBand = new PathBand
+            {
+                Start = new Vector2(pointer.X, pointer.Y),
+                Current = new Vector2(pointer.X, pointer.Y),
+                Initial = [.. _pathSelected],
+                Shift = pointer.Shift,
+                Ctrl = pointer.Ctrl,
+                Click = click,
+            };
+            return true;
+        }
+        _pick = click;
         return true; // take the mouse until the button is released
     }
 
-    private bool BeginDrag(ViewerGizmo gizmo, ScreenElementControlType type, int handle, SurfacePointer pointer)
+    /// <param name="aboutPivot">Resize only (the S key): the element scales around its pivot / the middle of its box and the size follows the mouse's distance from it, instead of the opposite handle staying put.</param>
+    private bool BeginDrag(ViewerGizmo gizmo, ScreenElementControlType type, int handle, SurfacePointer pointer, bool aboutPivot = false)
+    {
+        bool started = BeginDragCore(gizmo, type, handle, pointer, aboutPivot);
+        if (started)
+            DragDiag.Begin($"{type} on {gizmo.Members.Count} clip(s), handle {handle}"); // hitch diagnostics: pulse + Select scopes until the release
+        return started;
+    }
+
+    private bool BeginDragCore(ViewerGizmo gizmo, ScreenElementControlType type, int handle, SurfacePointer pointer, bool aboutPivot = false)
     {
         EffectRef transform = EffectRegistry.Transform.Ref;
         string key = type switch
@@ -1270,6 +2973,7 @@ public sealed class CameraViewerWindow : Border
                 Member = member,
                 HandleStart = gizmo.PinPoint(handle),
                 PinWorldStart = corner,
+                PinLastMouse = new Vector2(pointer.X, pointer.Y),
             };
             return true;
         }
@@ -1284,6 +2988,22 @@ public sealed class CameraViewerWindow : Border
                 Commands.EndScrub(false); // the rectangle is edge-on: no way to tell where a pixel is in it
                 return false;
             }
+            // The other pin points, for Ctrl: the dragged corner snaps to their height (row) and their column
+            Vector2[]? others = null;
+            IReadOnlyList<string> pinKeys = CornerPin.KeysFor(gizmo.Clip.Type);
+            if (pinKeys.Count == 4)
+            {
+                int pinned = Math.Clamp(handle, 0, 3);
+                others = new Vector2[3];
+                int o = 0;
+                for (int i = 0; i < 4; i++)
+                {
+                    if (i == pinned)
+                        continue;
+                    ParamValue pv = ClipEffects.Get(member.Clip.Effects, transform, pinKeys[i], member.LocalFrame);
+                    others[o++] = new Vector2((float)pv.X, (float)pv.Y);
+                }
+            }
             _drag = new GizmoDrag
             {
                 PrimaryId = gizmo.Clip.Id,
@@ -1295,6 +3015,8 @@ public sealed class CameraViewerWindow : Border
                 Handle = handle,
                 PinMember = member,
                 PinStartUnits = startUnits,
+                PinLastUnits = startUnits,
+                PinOthers = others,
             };
             return true;
         }
@@ -1330,7 +3052,7 @@ public sealed class CameraViewerWindow : Border
             // a face centre only its own axis. The factor is how far the mouse got along the line from the fixed point to the handle on screen.
             GizmoMember member = gizmo.Members[0];
             Vector3 local = ViewerGizmo.BoxHandleLocal(handle);
-            Vector3 opposite = -local;
+            Vector3 opposite = aboutPivot ? Vector3.Zero : -local; // S key: the centre of the box stays where it is
             Vector2? fixedScreen = member.Info!.ProjectBox(opposite);
             if (fixedScreen == null)
             {
@@ -1362,7 +3084,7 @@ public sealed class CameraViewerWindow : Border
         }
 
         if (type == ScreenElementControlType.Resize && !gizmo.IsVolume && !gizmo.IsGroup && gizmo.Members.Count == 1 && RenderMode.IsThreeD(gizmo.Clip)
-            && gizmo.Members[0].Info != null && BeginPlaneResize(gizmo, gizmo.Members[0], handle, pointer, ids, starts, start, transform) is { } planeDrag)
+            && gizmo.Members[0].Info != null && BeginPlaneResize(gizmo, gizmo.Members[0], handle, pointer, ids, starts, start, transform, aboutPivot) is { } planeDrag)
         {
             // A flat picture in the 3D scene (3D image / video): it has 4 corners but lives in 3D (rotation X / Y, Z, perspective), so the resize is worked out ON ITS PLANE
             _drag = planeDrag;
@@ -1372,8 +3094,9 @@ public sealed class CameraViewerWindow : Border
         if (type == ScreenElementControlType.Resize)
         {
             // The handle opposite to the dragged one stays put. Sizes are measured along the box's own sides (they turn with a rotated clip / box).
-            Vector2 anchor = gizmo.HandlePoint(ViewerGizmo.OppositeHandle(handle));
-            Vector2 handleStart = gizmo.HandlePoint(handle);
+            // S key: the pivot (one element: its Anchor Point, a group: the middle of the box) stays and the mouse itself is the "handle" (the factor is 1 where the mouse is now)
+            Vector2 anchor = aboutPivot ? (gizmo.IsGroup ? gizmo.Center : gizmo.RotationCenter) : gizmo.HandlePoint(ViewerGizmo.OppositeHandle(handle));
+            Vector2 handleStart = aboutPivot ? new Vector2(pointer.X, pointer.Y) : gizmo.HandlePoint(handle);
             Vector2 axisU = gizmo.AxisU, axisV = gizmo.AxisV;
             Vector2 fromAnchor = handleStart - anchor;
             double boxAngle = Math.Atan2(axisU.Y, axisU.X);
@@ -1688,7 +3411,7 @@ public sealed class CameraViewerWindow : Border
     /// Null when the picture cannot be mapped (edge on, behind the camera): the plain resize is used then.
     /// </summary>
     private static GizmoDrag? BeginPlaneResize(ViewerGizmo gizmo, GizmoMember member, int handle, SurfacePointer pointer, IReadOnlySet<int> ids,
-        IReadOnlyDictionary<int, ParamValue> starts, ParamValue start, EffectRef transform)
+        IReadOnlyDictionary<int, ParamValue> starts, ParamValue start, EffectRef transform, bool aboutPivot = false)
     {
         MemberSpace info = member.Info!;
         Clip clip = member.Clip;
@@ -1724,7 +3447,7 @@ public sealed class CameraViewerWindow : Border
         }
 
         Vector3 handlePoint = HandleLayerPoint(handle);
-        Vector3 fixedPoint = HandleLayerPoint(ViewerGizmo.OppositeHandle(handle));
+        Vector3 fixedPoint = aboutPivot ? Vector3.Zero : HandleLayerPoint(ViewerGizmo.OppositeHandle(handle)); // S key: the middle of the picture stays
 
         return new GizmoDrag
         {
@@ -1738,7 +3461,7 @@ public sealed class CameraViewerWindow : Border
             Handle = handle,
             Member = member,
             HandleStart = gizmo.HandlePoint(handle),
-            Anchor = gizmo.HandlePoint(ViewerGizmo.OppositeHandle(handle)),
+            Anchor = aboutPivot ? gizmo.Center : gizmo.HandlePoint(ViewerGizmo.OppositeHandle(handle)),
             PlaneFromScreen = screenToSquare,
             FixedLayer = fixedPoint,
             PlaneHandle = handlePoint,
@@ -2009,19 +3732,73 @@ public sealed class CameraViewerWindow : Border
     private void OnGizmoMove(SurfacePointer pointer)
     {
         _pointer = (pointer.X, pointer.Y);
-
-        if (_fovScrub is { } scrub)
+        _shortcuts.SetHovered(true);
+        if (_eyeSample != null)
         {
-            float pxScale = _surface?.PixelScale ?? 1f;
-            float step = 3f * (pxScale > 0f ? pxScale : 1f); // one degree per 3 pixels
-            float scrubDx = pointer.X - scrub.StartX;
-            bool moved = scrub.Moved || MathF.Abs(scrubDx) > step;
-            _fovScrub = (scrub.StartX, scrub.StartFov, moved);
-            if (moved)
-                SetFov(scrub.StartFov + scrubDx / step);
+            EyedropperMove(pointer);
             return;
         }
+        if (KeyBrushActive)
+        {
+            KeyBrushMove(pointer);
+            return;
+        }
+        if (_panning)
+        {
+            PanBy(pointer.X - _panLast.X, pointer.Y - _panLast.Y);
+            _panLast = (pointer.X, pointer.Y);
+            return;
+        }
+
+        if (_textSelectBox is { } selectBox)
+        {
+            int at = TextIndexAt(selectBox, pointer);
+            if (at >= 0)
+                SparkyEdit.AssetPanel.TextEditSession.Extend(at);
+            return;
+        }
+
         TouchViewerPump();
+        if (_emitterDrag is { } emitterDrag)
+        {
+            DragEmitter(emitterDrag, pointer);
+            return;
+        }
+        if (_rotoBrushDragging)
+        {
+            if (_rotoBrushTarget is { } bt && bt.Uv(pointer.X, pointer.Y) is { } buv)
+            {
+                if (_rotoBrushUvs.Count == 0 || Vector2.Distance(_rotoBrushUvs[^1], buv) >= 0.004f)
+                    _rotoBrushUvs.Add(buv);
+            }
+            PumpDrag();
+            return;
+        }
+        if (_maskDrag is { } maskDrag)
+        {
+            DragMask(maskDrag, pointer);
+            return;
+        }
+        if (_trackDrag is { } trackDrag)
+        {
+            DragTrack(trackDrag, pointer);
+            return;
+        }
+        if (_trackMarquee is { } trackMarquee)
+        {
+            DragTrackMarquee(trackMarquee, pointer);
+            return;
+        }
+        if (_pathGrab is { } pathGrab)
+        {
+            DragPathGrab(pathGrab, pointer);
+            return;
+        }
+        if (_pathBand is { } pathBand)
+        {
+            DragPathBand(pathBand, pointer);
+            return;
+        }
 
         VideoSurface? surface = _surface;
         if (_pick is { } pick)
@@ -2040,12 +3817,52 @@ public sealed class CameraViewerWindow : Border
 
         if (_drag is not { } drag)
         {
+            if (_pathMode && surface != null)
+                UpdatePathHover(surface, pointer);
             // over the toolbar: its button lights up and the picture's controls stay out of it
             _hud.HitToolbar(pointer.X, pointer.Y, out ViewerHudButton? overButton);
             _hudHover = overButton;
             if (surface != null && _hud.HitToolbar(pointer.X, pointer.Y, out _))
             {
                 surface.CursorShape = ViewerCursor.Arrow;
+                return;
+            }
+            if (surface != null && UpdateTrackHover(pointer))
+                return; // over the point or a grip of the patch box: the picture's own controls stay out of it
+            if (surface != null && _trackMode)
+            {
+                surface.CursorShape = ViewerCursor.Cross;
+                return;
+            }
+            if (surface != null && (_maskMode || RotoActive))
+            {
+                if (RotoBrushActive)
+                {
+                    surface.CursorShape = ViewerCursor.Cross;
+                    _maskHover = null;
+                    PumpDrag();
+                    return;
+                }
+                (MaskTarget Target, int Handle)? over = MaskTool.HitTest(_masks, pointer.X, pointer.Y, surface.PixelScale);
+                (int, int)? now = over is { } o ? (o.Target.Clip.Id, o.Handle) : null;
+                surface.CursorShape = over is { } c ? MaskTool.CursorFor(c.Handle) : (RotoActive && RotoSession.Instance.PenMode ? ViewerCursor.Cross : ViewerCursor.Arrow);
+                if (now != _maskHover)
+                {
+                    _maskHover = now;
+                    PumpDrag();
+                }
+                return;
+            }
+            if (surface != null && _particleMode)
+            {
+                (EmitterTarget Target, int Handle)? over = ParticleEmitterTool.HitTest(_emitters, pointer.X, pointer.Y, surface.PixelScale);
+                (int, int)? now = over is { } o ? (o.Target.Clip.Id, o.Handle) : null;
+                surface.CursorShape = over is { } c ? ParticleEmitterTool.CursorFor(c.Handle) : ViewerCursor.Arrow;
+                if (now != _emitterHover)
+                {
+                    _emitterHover = now;
+                    PumpDrag();
+                }
                 return;
             }
             if (surface != null)
@@ -2064,6 +3881,8 @@ public sealed class CameraViewerWindow : Border
                     }
                 }
                 surface.CursorShape = CursorFor(hover, hit, handle);
+                if (_pathMode && _pathHover != null)
+                    surface.CursorShape = ViewerCursor.Move; // over a point / handle of the path
 
                 // The highlight (which handle / the picture is hot) is drawn from the tick, and the display's frame callback only ticks ~40 times a
                 // second when idle: redraw at once when what is under the mouse changed, like the drags do
@@ -2154,7 +3973,10 @@ public sealed class CameraViewerWindow : Border
             // units (the box turned / scaled / sized back to the unit box), is how far its three pin values move. Shift keeps to one box axis.
             MemberSpace info = drag.Member.Info!;
             Vector2 mouseNow = new(pointer.X, pointer.Y);
-            Vector3 target = info.Map.FromWindow(drag.HandleStart + (mouseNow - new Vector2(drag.Start.X, drag.Start.Y)), drag.PinWorldStart.Z);
+            // Alt: fine movement, the corner follows the mouse at a tenth of its speed (added up move by move, so pressing or releasing Alt never makes it jump)
+            drag.PinMouseOffset += (mouseNow - drag.PinLastMouse) * (pointer.Alt ? PinFineFactor : 1f);
+            drag.PinLastMouse = mouseNow;
+            Vector3 target = info.Map.FromWindow(drag.HandleStart + drag.PinMouseOffset, drag.PinWorldStart.Z);
             if (Matrix4x4.Invert(info.BoxToWorld, out Matrix4x4 inverse))
             {
                 Vector3 moved = Vector3.TransformNormal(target - drag.PinWorldStart, inverse);
@@ -2178,13 +4000,41 @@ public sealed class CameraViewerWindow : Border
             // rotation, scale and camera, because the units come from the unpinned rectangle on screen). Shift keeps the corner on its row or column.
             if (drag.PinMember?.ToBoxUnits(pointer.X, pointer.Y) is { } nowUnits)
             {
-                double du = nowUnits.X - drag.PinStartUnits.X, dv = nowUnits.Y - drag.PinStartUnits.Y;
+                // Alt: fine movement, a tenth of the mouse's speed. The way gone is added up move by move, so pressing or releasing Alt in the middle of a drag never makes the corner jump.
+                float fine = pointer.Alt ? PinFineFactor : 1f;
+                drag.PinOffset += (nowUnits - drag.PinLastUnits) * fine;
+                drag.PinLastUnits = nowUnits;
+                double du = drag.PinOffset.X, dv = drag.PinOffset.Y;
                 if (pointer.Shift)
                 {
                     if (Math.Abs(du) >= Math.Abs(dv))
                         dv = 0;
                     else
                         du = 0;
+                }
+                if (pointer.Ctrl && drag.PinOthers is { Length: > 0 } others)
+                {
+                    // Ctrl: the corner jumps to the height (and column) of another corner when it is near, so a proper rectangle takes no measuring.
+                    // "Near" is a distance on screen (PinSnapPixels), turned into box units with how big a pixel is in the picture's box right now.
+                    double perPixel = 0.0;
+                    if (drag.PinMember!.ToBoxUnits(pointer.X + 10f, pointer.Y) is { } across && drag.PinMember!.ToBoxUnits(pointer.X, pointer.Y + 10f) is { } down)
+                        perPixel = (Vector2.Distance(across, nowUnits) + Vector2.Distance(down, nowUnits)) / 20.0;
+                    double reach = perPixel > 0.0 ? perPixel * PinSnapPixels : 0.02;
+                    double wantX = drag.StartValue.X + du, wantY = drag.StartValue.Y + dv;
+                    double bestX = reach, bestY = reach;
+                    foreach (Vector2 other in others)
+                    {
+                        if (Math.Abs(wantY - other.Y) <= bestY)
+                        {
+                            bestY = Math.Abs(wantY - other.Y);
+                            dv = other.Y - drag.StartValue.Y;
+                        }
+                        if (Math.Abs(wantX - other.X) <= bestX)
+                        {
+                            bestX = Math.Abs(wantX - other.X);
+                            du = other.X - drag.StartValue.X;
+                        }
+                    }
                 }
                 PushDrag(drag, Components.X | Components.Y, s => new ParamValue(s.X + du, s.Y + dv, s.Z, s.W)); // Z (the depth of a 3D element's front face) is not touched
                 PumpDrag();
@@ -2195,6 +4045,23 @@ public sealed class CameraViewerWindow : Border
         float pixelScaleNow = surface?.PixelScale ?? 1f;
         float snapReach = 8f * (pixelScaleNow > 0f ? pixelScaleNow : 1f);
         bool snapOn = _snapping && !pointer.Ctrl; // holding Ctrl ignores snapping
+
+        if (drag.ControlType == ScreenElementControlType.Resize && _modalKind == ScreenElementControlType.Resize && drag.PlaneFromScreen == null && drag.Member == null)
+        {
+            // Blender's S on a flat element: the size is how far the mouse is from the pivot now, compared with how far it was when S was pressed.
+            // X / Y stretch along the box's own horizontal / vertical side only.
+            double startDistance = Math.Max(1.0, Vector2.Distance(drag.HandleStart, drag.Anchor));
+            double factor = Vector2.Distance(new Vector2(pointer.X, pointer.Y), drag.Anchor) / startDistance;
+            (double sx, double sy) = _modalAxis switch
+            {
+                ModalAxis.X => (factor, 1.0),
+                ModalAxis.Y => (1.0, factor),
+                _ => (factor, factor),
+            };
+            PushResize(drag, sx, sy);
+            PumpDrag();
+            return;
+        }
 
         if (drag.ControlType == ScreenElementControlType.Resize && drag.PlaneFromScreen != null)
         {
@@ -2252,7 +4119,17 @@ public sealed class CameraViewerWindow : Border
         }
 
         bool lockX = false, lockY = false;
-        if (pointer.Shift)
+        if (_modalAxis == ModalAxis.X)
+        {
+            dy = 0; // G, then X: only sideways
+            lockY = true;
+        }
+        else if (_modalAxis == ModalAxis.Y)
+        {
+            dx = 0; // G, then Y: only up / down
+            lockX = true;
+        }
+        else if (pointer.Shift)
         {
             if (local)
             {
@@ -2299,6 +4176,46 @@ public sealed class CameraViewerWindow : Border
             if (box.IntersectsRect(min.X, min.Y, max.X, max.Y))
                 pick.Hits.Add(box);
         }
+    }
+
+    /// <summary>Ctrl+A in the viewport: selects every picture that is shown in the viewport now (the clips at the playhead), not the rest of the timeline.</summary>
+    public void SelectAllInViewport()
+    {
+        if (_surface is not { State: SurfaceState.Ready } surface || _scene is not { } scene)
+            return;
+        (int width, int height) = surface.PixelSize;
+        HashSet<int> ids = [];
+        foreach (GizmoMember box in ViewerGizmo.FindBoxes(scene, width, height))
+            ids.Add(box.Clip.Id);
+        SelectClipIds(ids);
+    }
+
+    /// <summary>Ctrl+Shift+A in the viewport: no picture is selected (the same as a click on empty space).</summary>
+    public void DeselectInViewport() => SelectClipIds([]);
+
+    /// <summary>Makes exactly these clips the selection (one engine change); clips and gaps / cuts are never selected together.</summary>
+    private static void SelectClipIds(HashSet<int> ids)
+    {
+        if (TimelineContext.Instance.ActiveTimeline is not { } timeline)
+            return;
+        List<SelectClip> changes = [];
+        foreach (Track track in timeline.Tracks)
+        {
+            foreach (Clip clip in track.Clips)
+            {
+                bool want = ids.Contains(clip.Id);
+                if (want != (clip.SelectType != ClipSelectType.None))
+                    changes.Add(new SelectClip(clip, want ? ClipSelectType.Full : ClipSelectType.None));
+            }
+        }
+        if (changes.Count == 0)
+            return;
+        if (ids.Count > 0)
+        {
+            TimelineEditor.Gaps.Deselect();
+            TimelineEditor.Cuts.Deselect();
+        }
+        TimelineEditor.Clips.Select(changes);
     }
 
     /// <summary>
@@ -2445,13 +4362,93 @@ public sealed class CameraViewerWindow : Border
         Tick();
     }
 
+    /// <summary>Motion Path tool with clips selected: the selected clips say which clips are being edited, so a click or marquee on the picture must not change that selection (only the timeline does).</summary>
+    private bool PathKeepsClipSelection => _pathMode && TimelineEditor.Clips.GetSelected().Count > 0;
+
     private void OnGizmoRelease(SurfacePointer pointer)
     {
-        if (_fovScrub is { } scrubbed)
+        if (_eyeSample != null)
         {
-            _fovScrub = null;
-            if (!scrubbed.Moved)
-                _fovEdit = ""; // a click on the value: type a number
+            EyedropperRelease(pointer);
+            return;
+        }
+        if (KeyBrushActive)
+        {
+            KeyBrushRelease(pointer);
+            return;
+        }
+
+        if (_textSelectBox != null)
+        {
+            _textSelectBox = null;
+            return;
+        }
+
+        if (_emitterDrag is { } emitterEnded)
+        {
+            EndEmitterDrag(emitterEnded);
+            return;
+        }
+
+        if (_rotoBrushDragging)
+        {
+            _rotoBrushDragging = false;
+            List<Vector2> pts = [.. _rotoBrushUvs];
+            _rotoBrushUvs.Clear();
+            _overlayFingerprint = 0;
+            PumpDrag();
+            if (_rotoBrushTarget is { } bt && pts.Count > 0)
+            {
+                if (_rotoBrushEraser)
+                {
+                    EraseStrokesAsync(bt, pts);
+                }
+                else
+                {
+                    BrushStroke stroke = new([.. pts], BrushRadiusUv(bt), _rotoBrushFg);
+                    SolveBrushStrokeAsync(bt.Clip, bt.LocalFrame, stroke);
+                }
+            }
+            return;
+        }
+
+        if (_maskDrag is { } maskEnded)
+        {
+            EndMaskDrag(maskEnded);
+            return;
+        }
+
+        if (_trackDrag is { } trackEnded)
+        {
+            EndTrackDrag(trackEnded);
+            return;
+        }
+
+        if (_trackMarquee is { } trackBandEnded)
+        {
+            EndTrackMarquee(trackBandEnded);
+            return;
+        }
+
+        if (_pathGrab is { } pathGrabbed)
+        {
+            EndPathGrab(pathGrabbed);
+            return;
+        }
+
+        if (_pathBand is { } endedBand)
+        {
+            _pathBand = null;
+            if (!endedBand.Active)
+            {
+                if (!endedBand.Shift && !endedBand.Ctrl)
+                    _pathSelected.Clear(); // a click on empty space takes the handles away
+                if (endedBand.Click is { } click && !PathKeepsClipSelection)
+                    ApplyPick(click);
+            }
+            _overlayFingerprint = 0;
+            _hasSignature = false;
+            PumpDrag();
             return;
         }
 
@@ -2460,7 +4457,10 @@ public sealed class CameraViewerWindow : Border
             _pick = null;
             if (pick.Active)
                 UpdatePickBand(pick, pointer); // what is under the mouse NOW, not at the last move event
-            ApplyPick(pick);
+            if (!PathKeepsClipSelection)
+                ApplyPick(pick);
+            else
+                PumpDrag(); // (the marquee goes away)
             return;
         }
 
@@ -2468,33 +4468,405 @@ public sealed class CameraViewerWindow : Border
             return;
         _drag = null;
         _guides.Clear();
-        Commands.EndScrub(drag.Moved); // true: write Position (one undo step); false: it was only a click
+        if (_pathMode && drag.Moved && (drag.ControlType is ScreenElementControlType.Move or ScreenElementControlType.Resize or ScreenElementControlType.Rotate))
+        {
+            // Motion Path tool: the placement keys the whole pose at the playhead (and the pose it had before, if this is its first move), in the same undo step
+            List<Clip> placed = [];
+            foreach (GizmoMember member in drag.Gizmo.Members)
+                placed.Add(member.Clip);
+            PathPose.Commit(placed, _pathStartFrame, Commands.PlayheadFrame, _pathRound, () => Commands.EndScrub(true));
+            _hasSignature = false; // draw the picture again with the new keys
+        }
+        else
+        {
+            Commands.EndScrub(drag.Moved); // true: write Position (one undo step); false: it was only a click
+        }
+        DragDiag.End();
     }
 
     private void OnGizmoCaptureLost()
     {
-        _fovScrub = null;
+        _pathRounding = false;
+        _pathModal = false;
+        _modalKind = ScreenElementControlType.None;
+        _modalAxis = ModalAxis.None;
+        _panning = false;
+        _textSelectBox = null;
+        _pathGrab = null;
+        _pathPreview = null;
+        PathPose.SetLive(null);
+        AbortMaskDrag();
+        AbortTrackDrag();
+        _emitterDrag = null;
+        ParticleStyling.SetLive(null);
+        _guides.Clear();
         _pick = null; // the band is dropped, nothing is selected
+        _pathBand = null;
         if (_drag == null)
             return;
         _drag = null;
         _guides.Clear();
         Commands.EndScrub(false);
+        DragDiag.End();
     }
 
     private void OnGizmoLeave()
     {
         _pointer = null;
+        _shortcuts.SetHovered(false);
         _hudHover = null;
         _hoverHit = (ScreenElementControlType.None, -1);
+        _pathHover = null;
         PumpDrag(); // take the highlight off now
         if (_surface != null)
             _surface.CursorShape = ViewerCursor.Arrow;
     }
 
+    #region Blender-style G / S / R
+
+    /// <summary>True while a G / S / R transform follows the mouse (no button held).</summary>
+    public bool PathModalActive => _pathModal;
+
+    public bool ModalActive =>_modalKind != ScreenElementControlType.None && (_drag != null || _pathModal);
+
+    /// <summary>
+    /// Blender's G (<see cref="ScreenElementControlType.Move"/>), S (<see cref="ScreenElementControlType.Resize"/>) and R (<see cref="ScreenElementControlType.Rotate"/>):
+    /// the selection is transformed by the mouse with NO button held, from where the mouse is now. A click or Enter confirms (one undo step), Esc or the right button cancels,
+    /// X / Y keep it to one direction. It is the same drag the on-screen handles start, so snapping, groups, Median Point / Individual Origins, 3D and the Motion Path tool all work as there.
+    /// Returns false when there is nothing to do (nothing selected, playing, another drag running).
+    /// </summary>
+    public bool BeginModal(ScreenElementControlType kind)
+    {
+        ModalLog($"{kind}: BeginModal called");
+        if (kind is not (ScreenElementControlType.Move or ScreenElementControlType.Resize or ScreenElementControlType.Rotate))
+            return false;
+        if (_modalKind == kind && (_drag != null || _pathModal))
+            return true; // already running (a held key repeats)
+        if (_modalKind != ScreenElementControlType.None)
+            AbortDrag(); // G, then R: the second key starts over with the first one put back (like Blender)
+
+        if (_surface is not { State: SurfaceState.Ready } surface)
+        {
+            ModalLog($"{kind}: refused, the picture surface is not ready");
+            return false;
+        }
+
+        // Motion Path tool with path points selected: G / S / R move / scale / turn THOSE POINTS (the selection the user can see), never the picture behind them
+        if (_pathMode && _pathSelected.Count > 0 && BeginPathModal(surface, kind))
+            return true;
+
+        if (_pathEdit && _drag == null && _pathGrab == null && _pathBand == null)
+            PathEdit = false; // Motion Path edit mode has the picture's controls off: G / S / R go back to placing (the pose is keyed as with any placement)
+        if (_drag != null || _pick != null || _pathGrab != null || _pathBand != null || _panning || _pathEdit
+            || SessionManager.Instance.IsActive || PlaybackManager.Instance.IsPlaying || SparkyEdit.AssetPanel.TextEditSession.IsActive)
+        {
+            ModalLog($"{kind}: refused, busy (drag={_drag != null}, pick={_pick != null}, pathGrab={_pathGrab != null}, pathBand={_pathBand != null}, panning={_panning}, pathEdit={_pathEdit}, session={SessionManager.Instance.IsActive}, playing={PlaybackManager.Instance.IsPlaying}, typing={SparkyEdit.AssetPanel.TextEditSession.IsActive})");
+            return false;
+        }
+
+        // The controls may be switched off (no gizmo is built then): the transform still works on the selection
+        if (_gizmos.Count == 0 && _scene != null)
+        {
+            (int width, int height) = surface.PixelSize;
+            _gizmos = ViewerGizmo.FindAll(_scene, width, height, null, _pivot, _transformSpace, _boxMemory);
+        }
+        ViewerGizmo? gizmo = _gizmo ?? (_gizmos.Count > 0 ? _gizmos[0] : null);
+        if (gizmo == null)
+            gizmo = PickForModal(surface, _pointer is { } hover ? new Vector2(hover.X, hover.Y) : null); // nothing selected: the picture under the mouse (or the Motion Path's clips)
+        if (gizmo == null)
+        {
+            List<Clip> selectedNow = [.. TimelineEditor.Clips.GetSelected()];
+            int selectedCount = selectedNow.Count;
+            ModalLog($"{kind}: refused, nothing to transform (scene={(_scene != null)}, selectedClips={selectedCount}, gizmos={_gizmos.Count}). Select a clip that is visible at the playhead and has its Transform on.");
+            return false;
+        }
+
+        Vector2 at = _pointer is { } p ? new Vector2(p.X, p.Y) : gizmo.Center;
+        SurfacePointer pointer = new(at.X, at.Y, false);
+        int handle = kind switch
+        {
+            ScreenElementControlType.Rotate => ViewerGizmo.RotateHandle,
+            ScreenElementControlType.Resize => NearestCornerHandle(gizmo, at),
+            _ => -1, // the body of the picture
+        };
+        if (!BeginDrag(gizmo, kind, handle, pointer, aboutPivot: kind == ScreenElementControlType.Resize))
+        {
+            ModalLog($"{kind}: refused, BeginDrag failed (no scrub session could be started)");
+            return false;
+        }
+        ModalLog($"{kind}: started on {gizmo.Members.Count} clip(s)");
+
+        _modalKind = kind;
+        _modalAxis = ModalAxis.None;
+        _gizmo = gizmo;
+        _shortcuts.SetHovered(true); // Enter / X / Y go to this viewer from now on, even before the mouse moves
+        surface.BeginCapture(); // the mouse keeps steering even outside the window
+        _overlayFingerprint = 0;
+        _hasSignature = false;
+        PumpDrag();
+        return true;
+    }
+
+    /// <summary>
+    /// G / S / R with nothing selected: the clips of the Motion Path tool, else the topmost picture under the mouse, are selected in the timeline and get their controls,
+    /// so the key does something instead of nothing. Null when there is no such picture.
+    /// </summary>
+    private ViewerGizmo? PickForModal(VideoSurface surface, Vector2? at)
+    {
+        if (_scene is not { } scene || TimelineContext.Instance.ActiveTimeline is not { } timeline)
+            return null;
+        (int width, int height) = surface.PixelSize;
+
+        HashSet<int> ids = [];
+        if (_pathMode)
+        {
+            foreach (Clip c in _pathClips)
+                ids.Add(c.Id);
+        }
+        if (ids.Count == 0 && at is { } point)
+        {
+            foreach (GizmoMember box in ViewerGizmo.FindBoxes(scene, width, height))
+            {
+                if (box.Contains(point.X, point.Y))
+                {
+                    ids.Add(box.Clip.Id);
+                    break; // the topmost
+                }
+            }
+        }
+        if (ids.Count == 0)
+            return null;
+
+        List<ViewerGizmo> found = ViewerGizmo.FindAll(scene, width, height, ids, _pivot, _transformSpace, _boxMemory);
+        if (found.Count == 0)
+            return null;
+
+        // Select them in the timeline too, so what is being transformed is visible there
+        List<SelectClip> changes = [];
+        foreach (Track track in timeline.Tracks)
+        {
+            foreach (Clip clip in track.Clips)
+            {
+                bool want = ids.Contains(clip.Id);
+                if (want != (clip.SelectType != ClipSelectType.None))
+                    changes.Add(new SelectClip(clip, want ? ClipSelectType.Full : ClipSelectType.None));
+            }
+        }
+        if (changes.Count > 0)
+        {
+            TimelineEditor.Gaps.Deselect();
+            TimelineEditor.Cuts.Deselect();
+            TimelineEditor.Clips.Select(changes);
+        }
+        _gizmos = found;
+        return found[0];
+    }
+
+    /// <summary>
+    /// G with path points selected (Motion Path tool): the selected points follow the mouse's offset with NO button held, exactly like dragging one of them
+    /// (snapping, Shift / Ctrl / Alt, ONE undo step for all of them); a click or Enter confirms, Esc or the right button cancels, X / Y keep it to one direction.
+    /// False when there is nothing it can move now (the selected points are not on screen, busy, playing) so G can fall back to the picture.
+    /// </summary>
+    private bool BeginPathModal(VideoSurface surface, ScreenElementControlType kind)
+    {
+        if (_drag != null || _pick != null || _pathGrab != null || _pathBand != null || _panning
+            || SessionManager.Instance.IsActive || PlaybackManager.Instance.IsPlaying || SparkyEdit.AssetPanel.TextEditSession.IsActive)
+            return false;
+
+        SyncPathCanvas(surface);
+        List<(Clip Clip, int KeyFrame, Vector3 Knot)> knots = _path.KnotsOf(_pathSelected);
+        if (knots.Count == 0)
+            return false; // the selection is stale (those points are not shown): the key moves the picture as before
+
+        Vector2 at = _pointer is { } p ? new Vector2(p.X, p.Y) : _path.Canvas.ToWindow(knots[0].Knot);
+        int primary = 0;
+        float best = float.MaxValue;
+        for (int i = 0; i < knots.Count; i++)
+        {
+            float d = Vector2.DistanceSquared(_path.Canvas.ToWindow(knots[i].Knot), at);
+            if (d < best)
+            {
+                best = d;
+                primary = i;
+            }
+        }
+
+        (Clip clip, int keyFrame, Vector3 knot) = knots[primary];
+        _pathGrab = new PathGrab(clip, keyFrame, PathGrabKind.Knot, knot, knot);
+        _pathGroupStart = knots;
+        _pathPreview = null;
+        PathPose.SetLive(null);
+        _pathGrabMoved = true; // no click slack: the point follows the mouse from the first pixel
+        _pathGrabReset = false;
+        _pathGrabAt = (at.X, at.Y);
+        _pathHover = null;
+        Vector2 sum = Vector2.Zero;
+        foreach (var entry in knots)
+            sum += _path.Canvas.ToWindow(entry.Knot);
+        _pathPivot = sum / knots.Count; // the middle of the selected points: S and R work around it
+        _pathModal = true;
+        _modalKind = kind;
+        _modalAxis = ModalAxis.None;
+        _shortcuts.SetHovered(true); // Enter / X / Y go to this viewer from now on
+        surface.BeginCapture(); // the mouse keeps steering even outside the window
+        _overlayFingerprint = 0;
+        _hasSignature = false;
+        ModalLog($"{kind}: started on {knots.Count} path point(s)");
+        PumpDrag();
+        return true;
+    }
+
+    private static void ModalLog(string message) => SparkyLogger.Log(message, "G/S/R", "Viewer");
+
+    /// <summary>The corner handle (0..3, or 0..7 on a 3D object's box) nearest to a window point: what a scale from the middle uses as its "dragged" handle.</summary>
+    private static int NearestCornerHandle(ViewerGizmo gizmo, Vector2 at)
+    {
+        int count = gizmo.IsVolume ? 8 : 4;
+        int best = 0;
+        float bestDistance = float.MaxValue;
+        for (int i = 0; i < count; i++)
+        {
+            float d = Vector2.DistanceSquared(gizmo.IsVolume ? gizmo.BoxHandlePoint(i) : gizmo.HandlePoint(i), at);
+            if (d < bestDistance)
+            {
+                bestDistance = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>Ends the G / S / R: <paramref name="commit"/> writes it (one undo step), otherwise everything is put back.</summary>
+    private void EndModal(bool commit, SurfacePointer pointer)
+    {
+        if (_modalKind == ScreenElementControlType.None)
+            return;
+        _modalKind = ScreenElementControlType.None;
+        _modalAxis = ModalAxis.None;
+        _pathModal = false; // (the commit below ends the point grab the same way as letting go of a dragged point)
+        _surface?.EndCapture();
+        if (commit)
+            OnGizmoRelease(pointer); // the same end as letting go of a dragged handle
+        else
+            AbortDrag();
+        _overlayFingerprint = 0;
+        _hasSignature = false;
+        PumpDrag();
+    }
+
+    /// <summary>Keys while a G / S / R runs: Enter / Space confirm, X / Y keep to one direction (again: free), G / S / R switch. Esc is the session's (it cancels the drag).</summary>
+    public bool HandleModalKey(Avalonia.Input.KeyEventArgs e)
+    {
+        if (!ModalActive || e.KeyModifiers != Avalonia.Input.KeyModifiers.None)
+            return false;
+
+        (float X, float Y) at = _pointer ?? (_pathModal ? _pathGrabAt : (_drag!.Start.X, _drag.Start.Y));
+        switch (e.Key)
+        {
+            case Avalonia.Input.Key.Escape when _pathModal:
+                EndModal(false, new SurfacePointer(at.X, at.Y, false)); // (a picture's G / S / R is cancelled by its scrub session; the points have none)
+                return true;
+            case Avalonia.Input.Key.Enter:
+            case Avalonia.Input.Key.Space:
+                EndModal(true, new SurfacePointer(at.X, at.Y, false));
+                return true;
+            case Avalonia.Input.Key.X:
+            case Avalonia.Input.Key.Y:
+                {
+                    ModalAxis axis = e.Key == Avalonia.Input.Key.X ? ModalAxis.X : ModalAxis.Y;
+                    if (_modalKind != ScreenElementControlType.Rotate)
+                    {
+                        _modalAxis = _modalAxis == axis ? ModalAxis.None : axis;
+                        OnGizmoMove(new SurfacePointer(at.X, at.Y, false)); // show it now, not with the next mouse move
+                    }
+                    return true; // (a turn has no direction to pick: the key is taken so it does not toggle something else)
+                }
+            case Avalonia.Input.Key.V when _pathModal:
+                BeginPathRoundModal(); // (V again while it runs does nothing; after G / S / R it starts over)
+                return true;
+        }
+
+        // The keys that start a G / S / R (the user may have changed them in the Keyboard Shortcuts window) switch a running one to the other kind, or restart it
+        foreach ((Avalonia.Input.KeyGesture gesture, ViewerShortcutAction action) in global::SparkyEdit.Features.ShortcutRegistry.Viewer.Active)
+        {
+            if (!gesture.Matches(e))
+                continue;
+
+            switch (action)
+            {
+                case ViewerShortcutAction.GrabModal:
+                    BeginModal(ScreenElementControlType.Move);
+                    return true;
+                case ViewerShortcutAction.ScaleModal:
+                    BeginModal(ScreenElementControlType.Resize);
+                    return true;
+                case ViewerShortcutAction.RotateModal:
+                    BeginModal(ScreenElementControlType.Rotate);
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>The surface's right / middle button. A right click cancels a running G / S / R (and does not open the frame menu); otherwise the normal handling.</summary>
+    private void OnSurfaceButtonModal(int button, bool down, SurfacePointer pointer)
+    {
+        if (button == 1)
+        {
+            if (down)
+            {
+                if (_modalKind != ScreenElementControlType.None)
+                {
+                    EndModal(false, pointer);
+                    _swallowRightUp = true;
+                    return;
+                }
+                _swallowRightUp = false;
+            }
+            else if (_swallowRightUp)
+            {
+                _swallowRightUp = false;
+                return;
+            }
+        }
+        OnSurfaceButton(button, down, pointer);
+    }
+
+    #endregion
+
     /// <summary>Ends a drag without writing anything (Esc, the window closing, playback starting) and gives the mouse back.</summary>
     private void AbortDrag()
     {
+        _pathRounding = false;
+        _pathModal = false;
+        _modalKind = ScreenElementControlType.None; // (a G / S / R is a drag too: whatever ends the drag ends it)
+        _modalAxis = ModalAxis.None;
+        AbortMaskDrag();
+        AbortTrackDrag();
+        if (_emitterDrag != null)
+        {
+            _emitterDrag = null;
+            ParticleStyling.SetLive(null); // Esc: the emitter goes back to what it was
+            _surface?.EndCapture();
+            _overlayFingerprint = 0;
+            _hasSignature = false;
+        }
+        if (_pathGrab != null)
+        {
+            _pathGrab = null;
+            _pathPreview = null;
+            PathPose.SetLive(null);
+            _pathHover = null;
+            _guides.Clear();
+            _surface?.EndCapture();
+            _overlayFingerprint = 0;
+        }
+        if (_pathBand != null)
+        {
+            _pathBand = null;
+            _surface?.EndCapture();
+            _overlayFingerprint = 0;
+        }
         if (_pick != null)
         {
             _pick = null;
@@ -2521,13 +4893,13 @@ public sealed class CameraViewerWindow : Border
         worker.Cancel();
         _surface?.Clear();
         _message.Text = message ?? string.Empty;
-        _info.Text = time ?? string.Empty;
+        _perfInfo = string.Empty;
     }
 
     /// <summary>Called on the worker thread: one message to the UI thread at a time, however many frames finish.</summary>
     private void OnPictureShown(PreviewOutcome outcome)
     {
-        if (outcome.Summary.Decoded > 0)
+        if (outcome.Summary.Decoded > 0 || outcome.HasSky)
             Interlocked.Increment(ref _workerShown); // every picture counts, even when several answers are folded into one UI message
         Volatile.Write(ref _outcome, outcome);
         if (Interlocked.Exchange(ref _outcomePosted, 1) == 0)
@@ -2552,11 +4924,10 @@ public sealed class CameraViewerWindow : Border
             return;
         _shownSerial = outcome.Serial;
 
-        FrameRate rate = TimelineContext.Instance.ActiveTimeline?.FrameRate ?? FrameRate.Fps30;
-        string time = Timecode.Format(outcome.Frame, rate);
         DecodeSummary summary = outcome.Summary;
 
-        if (summary.Decoded > 0)
+        // A Sky clip paints the picture by itself (no layer to decode), so a frame with only a Sky is a drawn picture, not a decode failure
+        if (summary.Decoded > 0 || outcome.HasSky)
         {
             long shownTotal = Interlocked.Read(ref _workerShown);
             UpdateFps(true, (int)Math.Max(1, shownTotal - _workerShownSeen)); // all pictures drawn since the last message, not just this one
@@ -2568,17 +4939,18 @@ public sealed class CameraViewerWindow : Border
                 return;
             _outcomeInfoMs = nowMs;
 
-            _message.Text = string.Empty;
-            string backend = _surface is { BackendName.Length: > 0 } ? $" [{_surface.BackendName}]" : string.Empty;
-            string layers = outcome.Layers > 1 ? $"{outcome.Layers} layers   " : string.Empty;
+            // Only a Sky drew (every layer failed or there is none): say why a layer failed, but the sky is still on screen
+            _message.Text = summary.Decoded == 0 ? summary.FirstError ?? string.Empty : string.Empty;
+            string backend = _surface is { BackendName.Length: > 0 } ? $"\n{_surface.BackendName}, zero copy" : "\nzero copy";
+            string layers = outcome.Layers > 1 ? $"{outcome.Layers} layers\n" : string.Empty;
             string gpu = _surface?.DecoderName ?? string.Empty;
-            _info.Text = $"{time}   {layers}{summary.TopAsset}   {(summary.TopUsedProxy ? "proxy" : "original")}   decode {summary.DecodeMs} ms   show {outcome.ShowMs:0.0} ms   GPU {gpu}   zero copy{backend}";
+            _perfInfo = $"{layers}{summary.TopAsset ?? "Sky"} ({(summary.TopUsedProxy ? "proxy" : "original")})\ndecode {summary.DecodeMs} ms\nshow {outcome.ShowMs:0.0} ms\nGPU {gpu}{backend}";
         }
         else
         {
             // Nothing could be decoded (file missing, not a video the GPU can decode, ...): the surface was cleared to black
             _message.Text = summary.FirstError ?? "The picture could not be decoded.";
-            _info.Text = time;
+            _perfInfo = string.Empty;
         }
     }
 
@@ -2602,6 +4974,7 @@ public sealed class CameraViewerWindow : Border
     private void OnSurfaceStateChanged()
     {
         _hudKey = string.Empty; // a new renderer holds no HUD pictures: send them again
+        _perfKey = string.Empty;
         _hudScale = 0f;
         if (_surface is { State: SurfaceState.Failed })
         {

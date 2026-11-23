@@ -1,5 +1,8 @@
+using SparkyEdit.EffectsPanel;
+using SparkyEdit.TextEffectsPanel;
 using SparkyEdit.TimelinePanel.Core;
 using System;
+using System.Linq;
 using System.Collections.Generic;
 
 namespace SparkyEdit.TimelinePanel.Features;
@@ -35,10 +38,123 @@ public sealed class EffectCommands : IEffectCommands, ISingleton<EffectCommands>
         Run($"Could not change {label}", "Set " + label, () => TimelineEditor.Effects.SetParam(targets, fx, key, value, mask, LocalPlayhead(targets)));
     }
 
+    public void SetParams(IReadOnlyList<Clip> targets, EffectRef fx, IReadOnlyList<(string Key, ParamValue Value, Components Mask)> values, string label)
+    {
+        Run($"Could not change {label}", label, () =>
+        {
+            int local = LocalPlayhead(targets);
+            foreach ((string key, ParamValue value, Components mask) in values)
+                TimelineEditor.Effects.SetParam(targets, fx, key, value, mask, local);
+        });
+    }
+
     public void SetEnabled(IReadOnlyList<Clip> targets, EffectRef fx, bool enabled)
     {
         string name = EffectRegistry.Find(fx.DefId)?.Name ?? fx.DefId;
         Run($"Could not switch {name}", (enabled ? "Enable " : "Disable ") + name, () => TimelineEditor.Effects.SetEnabled(targets, fx, enabled));
+    }
+
+    public void RemoveEffect(IReadOnlyList<Clip> targets, EffectRef fx)
+    {
+        string name = EffectRegistry.Find(fx.DefId)?.Name ?? fx.DefId;
+        Run($"Could not remove {name}", "Remove " + name, () => TimelineEditor.Effects.RemoveEffect(targets, fx));
+    }
+
+    public void MoveEffect(IReadOnlyList<Clip> targets, EffectRef fx, int delta)
+    {
+        string name = EffectRegistry.Find(fx.DefId)?.Name ?? fx.DefId;
+        Run($"Could not move {name}", "Move " + name, () => TimelineEditor.Effects.MoveEffect(targets, fx, delta));
+    }
+
+    // ------------------------------------------------------------------ the Effects panel: putting an effect on clips
+
+    /// <summary>
+    /// Puts an effect of the Effects panel on the selected clips, as one undo step. Effects run on video, image and text clips (2D or 3D) (see <see cref="EffectOperations.CanApply"/>): others in the selection
+    /// are left out, and when no clip of the selection can take it nothing happens and the reason goes to the log (the playhead buzzes).
+    /// </summary>
+    public void Apply(ShaderEffectDefinition effect)
+    {
+        Run("Could not apply effect", "Add " + effect.Name, () => ApplyToClips(effect, TimelineEditor.Clips.GetSelected()));
+    }
+
+    /// <summary>
+    /// An effect card was dropped on <paramref name="clip"/>. When the clip is part of a multiple selection the whole selection gets the effect, so "select the clips, drag onto one of them" works too.
+    /// </summary>
+    public void ApplyToClip(ShaderEffectDefinition effect, Clip clip)
+    {
+        Run("Could not apply effect", "Add " + effect.Name, () =>
+        {
+            IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
+            ApplyToClips(effect, clip.SelectType != ClipSelectType.None && selected.Count > 1 ? selected : new List<Clip> { clip });
+        });
+    }
+
+    /// <summary>What the Effects panel says about the current selection (empty when it can take the effect), so Apply can stay off with a reason.</summary>
+    public static string WhyNotApplicable(IReadOnlyList<Clip> clips, ShaderEffectDefinition? effect)
+    {
+        if (clips.Count == 0)
+            return "Select a clip to apply an effect to.";
+        if (!clips.Any(c => EffectOperations.CanApply(c, effect)))
+            return effect is { IsAudio: true } ? "Audio effects work on audio clips and adjustment layers." : effect is { IsPhysics: true } ? "Physics works on video, image, text and sequence clips, 3D cubes and spheres and imported 3D models." : effect is { WorksOnObjects: true } ? "This effect works on video, image, text and sequence clips, 3D cubes and spheres, imported 3D models and adjustment layers." : "Effects work on video, image, text and sequence clips, 3D objects and adjustment layers.";
+        if (effect != null && clips.Where(c => EffectOperations.CanApply(c, effect)).All(c => ClipEffects.HasEffect(c.Effects, effect.DefId)))
+            return "The selected clips have this effect already.";
+        if (clips.Where(c => EffectOperations.CanApply(c, effect)).All(c => EffectLibrary.IsFull(c, effect) && (effect == null || !ClipEffects.HasEffect(c.Effects, effect.DefId))))
+            return effect is { IsAudio: true }
+                ? $"A clip can carry at most {ShaderEffectDefinition.MaxAudioChain} audio effects."
+                : $"A clip can carry at most {ShaderEffectDefinition.MaxChain} picture effects.";
+        return string.Empty;
+    }
+
+    private static void ApplyToClips(ShaderEffectDefinition effect, IReadOnlyList<Clip> clips)
+    {
+        string why = WhyNotApplicable(clips, effect);
+        if (why.Length > 0)
+            throw new InvalidOperationException(why);
+
+        TimelineEditor.Effects.AddEffect(clips, new EffectRef(effect.DefId));
+    }
+
+    // ------------------------------------------------------------------ the Text Effects panel: putting a preset on text clips
+
+    /// <summary>Puts a preset of the Text Effects panel (a look and / or a motion) on the selected text clips, as one undo step. Other clips of the selection are left alone.</summary>
+    public void ApplyTextPreset(TextEffectPreset preset)
+    {
+        Run("Could not apply text effect", preset.Name, () =>
+        {
+            IReadOnlyList<Clip> clips = TimelineEditor.Clips.GetSelected();
+            string why = WhyNotApplicableText(clips);
+            if (why.Length > 0)
+                throw new InvalidOperationException(why);
+
+            TimelineEditor.Effects.ApplyTextPreset(clips, preset);
+        });
+    }
+
+    /// <summary>
+    /// A text effect card was dropped on <paramref name="clip"/>. When the clip is part of a multiple selection the whole selection gets the preset (like Apply), otherwise only that clip.
+    /// </summary>
+    public void ApplyTextPresetToClip(TextEffectPreset preset, Clip clip)
+    {
+        Run("Could not apply text effect", preset.Name, () =>
+        {
+            IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
+            IReadOnlyList<Clip> targets = clip.SelectType != ClipSelectType.None && selected.Count > 1 ? selected : new List<Clip> { clip };
+            string why = WhyNotApplicableText(targets);
+            if (why.Length > 0)
+                throw new InvalidOperationException(why);
+
+            TimelineEditor.Effects.ApplyTextPreset(targets, preset);
+        });
+    }
+
+    /// <summary>What the Text Effects panel says about the current selection (empty when a preset can be applied), so Apply can stay off with a reason.</summary>
+    public static string WhyNotApplicableText(IReadOnlyList<Clip> clips)
+    {
+        if (clips.Count == 0)
+            return "Select a text clip to apply a text effect to.";
+        if (!clips.Any(c => EffectOperations.CanApplyTextPreset(c) && c.Track is { IsLocked: false }))
+            return clips.Any(EffectOperations.CanApplyTextPreset) ? "The track of the selected text is locked." : "Text effects work on text clips.";
+        return string.Empty;
     }
 
     public void ResetParam(IReadOnlyList<Clip> targets, EffectRef fx, string key)

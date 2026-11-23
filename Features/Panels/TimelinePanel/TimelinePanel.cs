@@ -5,9 +5,15 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using SparkyEdit.AssetPanel;
+using SparkyEdit.EffectsPanel;
+using SparkyEdit.ParticlePanel;
 using SparkyEdit.Features;
+using SparkyEdit.TextEffectsPanel;
 using SparkyEdit.Themes;
+using SparkyEdit.TransitionsPanel;
 using SparkyEdit.TimelinePanel.Core;
 using SparkyEdit.TimelinePanel.Features;
 using SparkyEdit.TimelinePanel.Helpers;
@@ -51,6 +57,7 @@ public partial class TimelinePanelControl : UserControl
         {
             ClipSync.Instance.RefreshMedia();
             _canvas.RefreshCachedMedia();
+            PlaybackManager.Instance.NotifyMediaChanged(); // proxy / conformed audio may exist now
         };
         InputDispatcher.Instance.Initialize();
         ShortcutManager.Instance.Initialize();
@@ -138,6 +145,7 @@ public partial class TimelinePanelControl : UserControl
         _toolBtn = new TimelineChip { MenuFactory = TimelineToolbarItems.BuildToolMenu };
         _selectTypeBtn = new TimelineChip { MenuFactory = TimelineToolbarItems.BuildSelectTypeMenu };
         TimelineContext.Instance.Changed += OnContextChanged;
+        global::SparkyEdit.Features.ShortcutRegistry.Timeline.Changed += RefreshSelectTypeButton; // the tooltip shows the key as it is bound now
         RefreshToolButton();
         RefreshSelectTypeButton();
 
@@ -274,6 +282,25 @@ public partial class TimelinePanelControl : UserControl
         RebuildHeaderVisuals();
         UpdatePlayheadTime();
         TimelineHoverState.Instance.Refresh();
+        ApplyViewLimits();
+        // The viewport of the canvas may not be measured yet (a tab opened right after a double click): once it is, limits and headers are applied again
+        Dispatcher.UIThread.Post(ApplyViewLimits, DispatcherPriority.Background);
+    }
+
+    /// <summary>
+    /// What a scroll or a zoom does first: keeps zoom and both scroll offsets inside what the shown timeline allows, tells the track headers where the lanes are, and redraws.
+    /// A timeline that has just been shown (another tab) otherwise keeps the offsets of the previous one and draws nothing until the first scroll.
+    /// </summary>
+    private void ApplyViewLimits()
+    {
+        if (!ReferenceEquals(TimelineContext.Instance.ActiveState, _viewState))
+            return;
+
+        (float minZoom, float maxZoom) = TimelineCommands.GetZoomLimits(_viewState);
+        _viewState.Zoom = Math.Clamp(_viewState.Zoom, minZoom, maxZoom);
+        _viewState.ScrollOffsetX = Math.Clamp(_viewState.ScrollOffsetX, 0f, TimelineCommands.GetMaxHorizontalScroll(_viewState));
+        _viewState.ScrollOffsetY = Math.Clamp(_viewState.ScrollOffsetY, 0f, TimelineCommands.GetMaxVerticalScroll(_viewState));
+        TimelineCommands.OnVerticalScrollChanged?.Invoke(_viewState.ScrollOffsetY);
         _canvas.Invalidate();
     }
 
@@ -309,6 +336,18 @@ public partial class TimelinePanelControl : UserControl
         AddHandler(DragDrop.DropEvent, OnAssetDrop);
         AddHandler(DragDrop.DragLeaveEvent, OnAssetDragLeave);
         AssetDrag.Ended += ClearDropGhosts;
+        ParticleDrag.Ended += ClearDropGhosts;
+
+        // An asset placed before its cache was made plays its original; when the cache is complete the clips pick up proxy, thumbnails and waveform
+        SparkyEdit.AssetPanel.Core.Instance.CacheFinishedAfterUse += _ =>
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => TimelineContext.Instance.RefreshCachedMedia?.Invoke());
+        SparkyEdit.AssetPanel.Core.Instance.Removed += _ =>
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => TimelineContext.Instance.RefreshCachedMedia?.Invoke());
+        TransitionDrag.Ended += ClearTransitionGhosts;
+        EffectDrag.Ended += ClearEffectDropFeedback;
+        TextEffectDrag.Ended += ClearTransitionGhosts;
+        SparkyEdit.TrackPanel.TrackDrag.Ended += ClearTransitionGhosts;
+        SparkyEdit.RotoPanel.RotoDrag.Ended += ClearTransitionGhosts;
     }
 
     /// <summary>The frame and track under the pointer, if the pointer is over the canvas.</summary>
@@ -341,18 +380,107 @@ public partial class TimelinePanelControl : UserControl
 
     private void OnAssetDragOver(object? sender, DragEventArgs e)
     {
-        var assets = AssetDrag.Current;
-        if (assets == null)
+        if (EffectDrag.Current != null)
+        {
+            OnEffectDragOver(e);
             return;
+        }
+
+        if (SparkyEdit.TrackPanel.TrackDrag.Current != null)
+        {
+            OnTrackDragOver(e);
+            return;
+        }
+
+        if (SparkyEdit.RotoPanel.RotoDrag.Current != null)
+        {
+            OnRotoDragOver(e);
+            return;
+        }
+
+        if (TextEffectDrag.Current != null)
+        {
+            OnTextEffectDragOver(e);
+            return;
+        }
+
+        if (TransitionDrag.Current != null)
+        {
+            OnTransitionDragOver(e);
+            return;
+        }
+
+        // A particle card has no asset until it is dropped: its stand-in previews exactly like an asset drag does
+        var assets = AssetDrag.Current ?? ParticleDrag.Ghost;
+        if (assets == null)
+        {
+            if (HasExternalFiles(e))
+                OnExternalFilesDragOver(e);
+            return;
+        }
 
         bool over = TryGetDropTarget(e, out int frame, out int track);
         e.DragEffects = over ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
 
         if (over)
+        {
+            frame = SnapDropFrame(assets, frame, e.KeyModifiers);
             UpdateDropGhosts(assets, frame, track);
+        }
         else
+        {
             ClearDropGhosts();
+        }
+    }
+
+    // Snapping for an asset drop: same targets and threshold as a clip drag (SnapSession), with the edges of the clips the
+    // drop would create as the moving edges. Built once per drag, Ctrl bypasses it, the magnet toggle turns it off.
+    private SnapSession? _dropSnap;
+    private object? _dropSnapKey; // what the session was built for: the dragged assets, or ExternalDropKey for files from Explorer
+    private static readonly object ExternalDropKey = new();
+    private readonly List<int> _dropSnapGuides = [];
+
+    /// <summary>The drop frame pulled onto a nearby snap target (the pointer frame when snapping is off / bypassed / nothing is in range). Also publishes the guide lines.</summary>
+    private int SnapDropFrame(IReadOnlyList<Asset>? assets, int frame, KeyModifiers modifiers)
+    {
+        _dropSnapGuides.Clear();
+        _viewState.SnapGuideFrames = _dropSnapGuides; // empty = no guide
+
+        if (!TimelineContext.Instance.IsSnapping || modifiers.HasFlag(KeyModifiers.Control))
+            return frame;
+
+        object key = (object?)assets ?? ExternalDropKey;
+        if (_dropSnap == null || !ReferenceEquals(_dropSnapKey, key))
+        {
+            // The plan at frame 0 gives every edge of the drop relative to its start frame. Files from Explorer are not read yet
+            // while they are dragged (their length is unknown): only the start of the first clip can snap.
+            var edges = new List<int>();
+            if (assets != null)
+            {
+                foreach (var p in AssetPlacement.Plan(assets, 0, null, out _))
+                {
+                    edges.Add(p.Start);
+                    edges.Add(p.Start + p.Frames);
+                }
+            }
+            else
+            {
+                edges.Add(0);
+            }
+
+            _dropSnap = SnapSession.CreateForEdges(_viewState.Timeline, new HashSet<TlClip>(), edges);
+            _dropSnapKey = key;
+        }
+
+        int snapped = _dropSnap.Snap(frame, SnapSession.ThresholdFrames(_viewState.Zoom), _dropSnapGuides);
+        if (snapped < 0)
+        {
+            snapped = 0;
+            _dropSnapGuides.Clear(); // clamped at frame 0: the guides would not match where the clips land
+        }
+
+        return snapped;
     }
 
     private void UpdateDropGhosts(IReadOnlyList<Asset> assets, int frame, int track)
@@ -378,6 +506,11 @@ public partial class TimelinePanelControl : UserControl
                     LinkId = p.Group >= 0 ? GhostLinkBase + p.Group : null, // only so the link marker is drawn
                 };
                 var view = ClipViewFactory.Create(clip);
+
+                // A video that is not read yet by the cache has a poster frame but no filmstrip (a dropped file's stand-in): show that frame, whatever the filmstrip look is
+                if (p.Type == ClipType.Video && view.Filmstrip == null && !string.IsNullOrEmpty(view.PosterPath))
+                    view.FilmstripMode = FilmstripDisplayMode.HeadFrameOnly;
+
                 view.IsPreview = true;
                 view.IsDragging = true; // drawn as the translucent drag ghost on TrackIndexPreview
                 _ghostViews.Add(view);
@@ -423,10 +556,25 @@ public partial class TimelinePanelControl : UserControl
         ShowPreviewHeaders(extraTracks);
     }
 
-    private void OnAssetDragLeave(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => ClearDropGhosts();
+    private void OnAssetDragLeave(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        ScheduleExternalEnd();
+        ClearDropGhosts();
+        ClearTransitionGhosts();
+        ClearEffectDropFeedback();
+    }
 
     private void ClearDropGhosts()
     {
+        _dropSnap = null;
+        _dropSnapKey = null;
+        if (_dropSnapGuides.Count > 0)
+        {
+            _dropSnapGuides.Clear();
+            _viewState.SnapGuideFrames = [];
+            _canvas.Invalidate();
+        }
+
         _ghostFrame = -1;
         _ghostTrack = -1;
         _ghostAssets = null;
@@ -442,16 +590,479 @@ public partial class TimelinePanelControl : UserControl
 
     private void OnAssetDrop(object? sender, DragEventArgs e)
     {
+        if (EffectDrag.Current is { } effect)
+        {
+            OnEffectDrop(e, effect);
+            return;
+        }
+
+        if (SparkyEdit.TrackPanel.TrackDrag.Current is { } droppedTrack)
+        {
+            OnTrackDrop(e, droppedTrack);
+            return;
+        }
+
+        if (SparkyEdit.RotoPanel.RotoDrag.Current is { } droppedRoto)
+        {
+            OnRotoDrop(e, droppedRoto);
+            return;
+        }
+
+        if (TextEffectDrag.Current is { } textEffect)
+        {
+            OnTextEffectDrop(e, textEffect);
+            return;
+        }
+
+        if (TransitionDrag.Current is { } dropped)
+        {
+            ClearTransitionGhosts();
+            OnTransitionDrop(e, dropped);
+            return;
+        }
+
+        if (ParticleDrag.Current != null)
+        {
+            // The emitter is made now (an import, so it finishes a moment after the drop) and its clip lands where the ghost was
+            e.Handled = true;
+            bool particleOver = TryGetDropTarget(e, out int particleFrame, out int particleTrack);
+            if (particleOver && ParticleDrag.Ghost is { } particleAssets)
+                particleFrame = SnapDropFrame(particleAssets, particleFrame, e.KeyModifiers);
+            ClearDropGhosts();
+            if (particleOver)
+                _ = ParticleDrag.DropAsync(particleFrame, particleTrack);
+            return;
+        }
+
         var assets = AssetDrag.Current;
         if (assets == null)
+        {
+            OnExternalFilesDrop(e);
             return;
+        }
 
         e.Handled = true;
+        bool onTimeline = TryGetDropTarget(e, out int frame, out int track);
+        if (onTimeline)
+            frame = SnapDropFrame(assets, frame, e.KeyModifiers); // the same frame the ghost showed
         ClearDropGhosts();
-        if (TryGetDropTarget(e, out int frame, out int track))
+        if (onTimeline)
             AssetPlacement.PlaceAt(assets, frame, track);
     }
 
+
+    // =========================================================================
+    // FILES FROM EXPLORER (dropped straight onto the timeline)
+    // =========================================================================
+    // Nothing is imported while the files are dragged, so their lengths are unknown. ExternalDropPreview reads them in the background (a quick
+    // ffprobe each) and the timeline then draws the same ghost clips as for an asset drag, from throw-away stand-in assets. Until they are read
+    // (a fraction of a second) only the snap guide of the first clip's start is shown.
+
+    private int _externalFiles = -1; // -1 = not looked at yet in this drag, 0 = no files, 1 = files
+    private ExternalDropPreview? _externalPreview;
+    private Avalonia.Threading.DispatcherTimer? _externalEndTimer;
+    private bool _externalOver;
+    private int _externalFrame;
+    private int _externalTrack;
+    private KeyModifiers _externalModifiers;
+
+    /// <summary>The drag carries files (or folders) from outside the app. Looked at once per drag, not on every pointer move; the first look also starts reading them.</summary>
+    private bool HasExternalFiles(DragEventArgs e)
+    {
+        _externalEndTimer?.Stop(); // the pointer is back (a leave only means it crossed into another control)
+
+        if (_externalFiles < 0)
+        {
+            _externalFiles = 0;
+            var paths = new List<string>();
+            var items = e.DataTransfer.TryGetFiles();
+            if (items != null)
+            {
+                foreach (var item in items)
+                {
+                    string? local = item.TryGetLocalPath();
+                    if (!string.IsNullOrEmpty(local))
+                        paths.Add(local);
+                }
+            }
+
+            if (paths.Count > 0)
+            {
+                _externalFiles = 1;
+                var preview = ExternalDropPreview.Start(paths);
+                preview.Ready += () => OnExternalPreviewReady(preview);
+                _externalPreview = preview;
+            }
+        }
+
+        return _externalFiles == 1;
+    }
+
+    private void OnExternalFilesDragOver(DragEventArgs e)
+    {
+        _externalOver = TryGetDropTarget(e, out _externalFrame, out _externalTrack);
+        _externalModifiers = e.KeyModifiers;
+        e.DragEffects = _externalOver ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+
+        if (_externalOver)
+            ShowExternalGhost();
+        else
+            ClearDropGhosts();
+    }
+
+    /// <summary>The preview's assets, or null while they are still being read (or when none of the files can be previewed).</summary>
+    private IReadOnlyList<Asset>? ExternalPreviewAssets() =>
+        _externalPreview?.Assets is { Count: > 0 } assets ? assets : null;
+
+    private void ShowExternalGhost()
+    {
+        var assets = ExternalPreviewAssets();
+        int frame = SnapDropFrame(assets, _externalFrame, _externalModifiers);
+        if (assets != null)
+            UpdateDropGhosts(assets, frame, _externalTrack);
+        else
+            _canvas.Invalidate(); // only the snap guide
+    }
+
+    /// <summary>The files were read while the pointer is (still) over the timeline: the ghost clips appear without the pointer having to move.</summary>
+    private void OnExternalPreviewReady(ExternalDropPreview preview)
+    {
+        if (ReferenceEquals(_externalPreview, preview) && _externalOver)
+            ShowExternalGhost();
+    }
+
+    /// <summary>The pointer left. It may only have crossed into another control of the panel, so the preview lives on a moment before it is thrown away.</summary>
+    private void ScheduleExternalEnd()
+    {
+        if (_externalFiles < 0)
+            return;
+
+        _externalOver = false;
+        _externalEndTimer?.Stop();
+        _externalEndTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _externalEndTimer.Tick += (_, _) =>
+        {
+            _externalEndTimer?.Stop();
+            EndExternalDrag();
+        };
+        _externalEndTimer.Start();
+    }
+
+    private void EndExternalDrag()
+    {
+        _externalEndTimer?.Stop();
+        _externalFiles = -1;
+        _externalOver = false;
+
+        var preview = _externalPreview;
+        _externalPreview = null;
+        if (preview == null)
+            return;
+
+        ClearDropGhosts(); // the ghost clips use the preview's poster frames: they go first
+        _canvas.ReleaseMedia(preview.PosterPaths); // the renderer has few thumbnail layers and never frees one by itself
+        preview.Dispose();
+    }
+
+    private void OnExternalFilesDrop(DragEventArgs e)
+    {
+        var paths = new List<string>();
+        var items = e.DataTransfer.TryGetFiles();
+        if (items != null)
+        {
+            foreach (var item in items)
+            {
+                string? local = item.TryGetLocalPath();
+                if (!string.IsNullOrEmpty(local))
+                    paths.Add(local);
+            }
+        }
+
+        if (paths.Count == 0)
+        {
+            EndExternalDrag();
+            return; // not files (some other drag): nothing of ours
+        }
+
+        e.Handled = true;
+        var assets = ExternalPreviewAssets(); // the frame is the one the ghost showed
+        bool onTimeline = TryGetDropTarget(e, out int frame, out int track);
+        if (onTimeline)
+            frame = SnapDropFrame(assets, frame, e.KeyModifiers);
+        ClearDropGhosts();
+        EndExternalDrag();
+
+        // Imports the files and puts them on the timeline as soon as they are read (not when their proxies are made)
+        if (onTimeline)
+            _ = AssetPlacement.ImportAndPlaceAsync(paths, frame, track);
+    }
+
+    // =========================================================================
+    // TRANSITION DROP (drag a card of the transitions panel onto a clip)
+    // =========================================================================
+
+    /// <summary>The clip under the pointer (null outside every clip) and whether the pointer is on its first half (the transition then goes on the clip's start).</summary>
+    private bool TryGetClipUnderPointer(DragEventArgs e, out TlClip clip, out bool atHead)
+    {
+        clip = null!;
+        atHead = false;
+
+        var p = e.GetPosition(_canvas);
+        if (!new Avalonia.Rect(_canvas.Bounds.Size).Contains(p) || p.Y < TimelineLayout.RulerHeightLogical + 0.5f)
+            return false;
+
+        double frame = _canvas.LocalXToFrame((float)p.X);
+        int track = _canvas.LocalYToTrackIndex((float)p.Y + _viewState.ScrollOffsetY);
+        var tracks = _viewState.Timeline.Tracks;
+        if (track < 0 || track >= tracks.Count)
+            return false;
+
+        foreach (TlClip candidate in tracks[track].Clips)
+        {
+            if (frame >= candidate.Start && frame < candidate.End)
+            {
+                clip = candidate;
+                atHead = frame < candidate.Start + candidate.Duration / 2.0;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Ghost transitions: what a drop would create, drawn translucent on the clips (not engine-owned, never saved)
+    private readonly List<TransitionViewState> _ghostTransitionViews = [];
+    private IReadOnlyList<TransitionViewState>? _realTransitions;
+    private TlClip? _ghostTransitionClip;
+    private bool _ghostTransitionHead;
+    private TransitionDefinition? _ghostTransitionKind;
+    private TextEffectPreset? _ghostTextPreset;
+
+    private void UpdateTransitionGhosts(TransitionDefinition kind, TlClip clip, bool atHead) =>
+        ShowTransitionGhosts(kind, null, clip, atHead, () => TransitionCommands.Instance.PreviewForClip(kind, clip, atHead));
+
+    /// <summary>A text transition card over a text clip: the same ghost a picture transition gets, because a text transition is the same kind of timeline object.</summary>
+    private void UpdateTextTransitionGhosts(TextEffectPreset preset, TlClip clip, bool atHead) =>
+        ShowTransitionGhosts(null, preset, clip, atHead, () => TransitionCommands.Instance.PreviewTextForClip(preset, clip, atHead));
+
+    private void ShowTransitionGhosts(TransitionDefinition? kind, TextEffectPreset? textPreset, TlClip clip, bool atHead, Func<IReadOnlyList<SparkyEdit.TimelinePanel.Core.Transition>> preview)
+    {
+        if (ReferenceEquals(_ghostTransitionClip, clip) && _ghostTransitionHead == atHead && _ghostTransitionKind == kind && _ghostTextPreset == textPreset)
+            return; // same spot as the last update
+
+        _ghostTransitionClip = clip;
+        _ghostTransitionHead = atHead;
+        _ghostTransitionKind = kind;
+        _ghostTextPreset = textPreset;
+
+        _ghostTransitionViews.Clear();
+        foreach (var model in preview())
+        {
+            _ghostTransitionViews.Add(
+                new TransitionViewState
+                {
+                    Model = model,
+                    Title = model.Asset?.Name ?? string.Empty,
+                    IsGhost = true,
+                }
+            );
+        }
+
+        ApplyTransitionGhosts();
+    }
+
+    private void ApplyTransitionGhosts()
+    {
+        if (_ghostTransitionViews.Count == 0)
+        {
+            RestoreRealTransitions();
+            return;
+        }
+
+        _realTransitions ??= _viewState.Transitions;
+        _viewState.Transitions = [.. _realTransitions, .. _ghostTransitionViews];
+        _canvas.Invalidate();
+    }
+
+    private void RestoreRealTransitions()
+    {
+        if (_realTransitions == null)
+            return;
+
+        _viewState.Transitions = _realTransitions;
+        _realTransitions = null;
+        _canvas.Invalidate();
+    }
+
+    private void ClearTransitionGhosts()
+    {
+        _ghostTransitionClip = null;
+        _ghostTransitionKind = null;
+        _ghostTextPreset = null;
+        _ghostTransitionViews.Clear();
+        RestoreRealTransitions();
+    }
+
+    /// <summary>The ghost shows where the transition will land; the "not allowed" cursor is the feedback for clips that cannot take one (only 2D clips, see <see cref="TransitionOperations.CanTransition"/>).</summary>
+    private void OnTransitionDragOver(DragEventArgs e)
+    {
+        bool ok = TryGetClipUnderPointer(e, out TlClip clip, out bool atHead)
+            && (TransitionDrag.Current is { } dragged ? TransitionOperations.CanTransition(clip, dragged) : TransitionOperations.CanTransition(clip));
+        e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+
+        if (ok && TransitionDrag.Current is { } kind)
+            UpdateTransitionGhosts(kind, clip, atHead);
+        else
+            ClearTransitionGhosts();
+    }
+
+    private void OnTransitionDrop(DragEventArgs e, TransitionDefinition kind)
+    {
+        e.Handled = true;
+        if (TryGetClipUnderPointer(e, out TlClip clip, out bool atHead))
+            TransitionCommands.Instance.ApplyToClip(kind, clip, atHead);
+    }
+
+    /// <summary>An effect card over the timeline: the "not allowed" cursor is the feedback for anything that cannot take an effect (a picture effect: video, image and text clips; an audio effect: audio clips, see <see cref="EffectOperations.CanApply(Clip, ShaderEffectDefinition?)"/>).</summary>
+    private void OnEffectDragOver(DragEventArgs e)
+    {
+        ShaderEffectDefinition? effect = EffectDrag.Current;
+        bool over = TryGetClipUnderPointer(e, out TlClip clip, out _);
+        e.Handled = true;
+        if (!over || effect == null)
+        {
+            e.DragEffects = DragDropEffects.None;
+            ClearEffectDropFeedback();
+            return;
+        }
+
+        // The same clips a drop would give the effect to (see EffectCommands.ApplyToClip): the whole selection when the clip is part of a multiple selection, else the clip
+        if (ReferenceEquals(_effectDropClip, clip) && ReferenceEquals(_effectDropEffect, effect))
+        {
+            e.DragEffects = _effectDropOk ? DragDropEffects.Copy : DragDropEffects.None;
+            return; // same clip as the last update
+        }
+
+        IReadOnlyList<TlClip> selected = TimelineEditor.Clips.GetSelected();
+        IReadOnlyList<TlClip> targets = clip.SelectType != ClipSelectType.None && selected.Count > 1 ? selected : new List<TlClip> { clip };
+        bool ok = EffectCommands.WhyNotApplicable(targets, effect).Length == 0;
+
+        _effectDropClip = clip;
+        _effectDropEffect = effect;
+        _effectDropOk = ok;
+        e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+
+        if (ok)
+        {
+            var will = new HashSet<TlClip>();
+            foreach (TlClip target in targets)
+            {
+                if (EffectOperations.CanApply(target, effect) && !ClipEffects.HasEffect(target.Effects, effect.DefId))
+                    will.Add(target);
+            }
+            _viewState.EffectDropTargets = will;
+            _viewState.EffectDropBlocked = null;
+        }
+        else
+        {
+            _viewState.EffectDropTargets = null;
+            _viewState.EffectDropBlocked = clip;
+        }
+        _canvas.Invalidate();
+    }
+
+    // The clips under an effect drag are tinted (green = will get it, red = cannot take it): remembered so the canvas is only redrawn when the pointer moves to another clip
+    private TlClip? _effectDropClip;
+    private ShaderEffectDefinition? _effectDropEffect;
+    private bool _effectDropOk;
+
+    private void ClearEffectDropFeedback()
+    {
+        _effectDropClip = null;
+        _effectDropEffect = null;
+        if (_viewState.EffectDropTargets == null && _viewState.EffectDropBlocked == null)
+            return;
+
+        _viewState.EffectDropTargets = null;
+        _viewState.EffectDropBlocked = null;
+        _canvas.Invalidate();
+    }
+
+    private void OnEffectDrop(DragEventArgs e, ShaderEffectDefinition effect)
+    {
+        e.Handled = true;
+        ClearEffectDropFeedback();
+        if (TryGetClipUnderPointer(e, out TlClip clip, out _))
+            EffectCommands.Instance.ApplyToClip(effect, clip);
+    }
+
+    /// <summary>A track card over the timeline: only a picture clip (video, image, text, particles ...) can follow it, anything else gets the "not allowed" cursor.</summary>
+    private void OnTrackDragOver(DragEventArgs e)
+    {
+        bool ok = TryGetClipUnderPointer(e, out TlClip clip, out _) && SparkyEdit.Tracking.TrackLinks.CanApply(clip);
+        e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnTrackDrop(DragEventArgs e, SparkyEdit.Tracking.TrackAsset track)
+    {
+        e.Handled = true;
+        if (TryGetClipUnderPointer(e, out TlClip clip, out _))
+            SparkyEdit.Tracking.TrackLinkCommands.ApplyToClip(track, clip);
+    }
+
+    /// <summary>A roto effect over the timeline: only a clip of the SAME video it was made on can take it, anything else gets the "not allowed" cursor.</summary>
+    private void OnRotoDragOver(DragEventArgs e)
+    {
+        bool ok = SparkyEdit.RotoPanel.RotoDrag.Current is { } roto
+            && TryGetClipUnderPointer(e, out TlClip clip, out _)
+            && SparkyEdit.RotoPanel.RotoLinks.CanApply(clip, roto);
+        e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnRotoDrop(DragEventArgs e, SparkyEdit.RotoPanel.RotoAsset roto)
+    {
+        e.Handled = true;
+        if (TryGetClipUnderPointer(e, out TlClip clip, out _))
+            SparkyEdit.RotoPanel.RotoLinkCommands.ApplyToClip(roto, clip);
+    }
+
+    /// <summary>
+    /// A text effect card over the timeline: only text clips can take one, anything else gets the "not allowed" cursor. A text TRANSITION (an arrival preset) works like a picture transition,
+    /// because it IS one (a Head / Tail transition of the clip): the ghost shows the edge it would land on (the first half of the clip is its start, the second half its end), and a clip that is
+    /// switched to 3D still takes a Head / Tail one (it only drives the clip's own parameters); only a transition BETWEEN two texts needs both flat 2D.
+    /// </summary>
+    private void OnTextEffectDragOver(DragEventArgs e)
+    {
+        bool ok = TryGetClipUnderPointer(e, out TlClip clip, out bool atHead) && EffectOperations.CanApplyTextPreset(clip);
+        TextEffectPreset? dragged = TextEffectDrag.Current;
+        bool transition = dragged is { IsTransition: true };
+        if (ok && transition)
+            ok = TransitionOperations.CanTextTransition(clip); // a 3D text takes one on its own edge too, only a transition between two texts needs them 2D
+
+        e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+
+        if (ok && transition && dragged != null)
+            UpdateTextTransitionGhosts(dragged, clip, atHead);
+        else
+            ClearTransitionGhosts();
+    }
+
+    private void OnTextEffectDrop(DragEventArgs e, TextEffectPreset preset)
+    {
+        e.Handled = true;
+        ClearTransitionGhosts();
+        if (!TryGetClipUnderPointer(e, out TlClip clip, out bool atHead))
+            return;
+
+        if (preset.IsTransition)
+            TransitionCommands.Instance.ApplyTextToClip(preset, clip, atHead);
+        else
+            EffectCommands.Instance.ApplyTextPresetToClip(preset, clip);
+    }
 
     // =========================================================================
     // UI SYNC
@@ -543,13 +1154,19 @@ public partial class TimelinePanelControl : UserControl
         _toolBtn.Set(TimelineToolbarItems.ToolIcon(tool), $"Tool: {TimelineToolbarItems.ToolName(tool)}", accent: tool != TimelineTool.Selection);
     }
 
+    private static string SelectTypeTip(TimelineSelectType type)
+    {
+        string? hint = global::SparkyEdit.Features.ShortcutRegistry.Timeline.HintFor(ShortcutAction.ToggleSelectType);
+        return $"Select: {TimelineToolbarItems.SelectTypeName(type)}" + (hint != null ? $" ({hint})" : "");
+    }
+
     private void RefreshSelectTypeButton()
     {
         if (_selectTypeBtn == null)
             return;
 
         var type = TimelineContext.Instance.SelectType;
-        _selectTypeBtn.Set(TimelineToolbarItems.SelectTypeIcon(type), $"Select: {TimelineToolbarItems.SelectTypeName(type)} (T)", accent: type != TimelineSelectType.FullClip);
+        _selectTypeBtn.Set(TimelineToolbarItems.SelectTypeIcon(type), SelectTypeTip(type), accent: type != TimelineSelectType.FullClip);
     }
 
     private void RefreshSnapButton()
@@ -569,6 +1186,10 @@ public partial class TimelinePanelControl : UserControl
         // Same empty strip above the top track as the canvas (plus any preview lanes of a running clip drag)
         _headersStack.Margin = new Avalonia.Thickness(0, TimelineLayout.TopPaddingLogical + _viewState.PreviewExtraTracks * Config.DefaultTrackHeight, 0, 0);
         _previewHeadersStack.Margin = new Avalonia.Thickness(0, TimelineLayout.TopPaddingLogical, 0, 0);
+
+        // The canvas reads ScrollOffsetY straight from the view state, but the headers only move through OnVerticalScrollChanged.
+        // A restored / initial scroll never fires that callback, so apply it here or headers and lanes start out of step.
+        _headersStack.RenderTransform = new TranslateTransform(0, -_viewState.ScrollOffsetY);
 
         // Highest index (top) down to T1
         for (int i = _viewState.Tracks.Count - 1; i >= 0; i--)
@@ -632,8 +1253,9 @@ public partial class TimelinePanelControl : UserControl
 
     private void OnPanelKeyDown(object? sender, KeyEventArgs e)
     {
-        // P: quick flip of the video clip look (same setting as in the settings window)
-        if (e.Key == Key.P)
+        // P: quick flip of the video clip look (same setting as in the settings window). Only while the timeline is the focused panel: the keyboard focus of the
+        // control itself can lag behind a click on another panel, and a panel's keys must never fire from somewhere else.
+        if (e.Key == Key.P && SparkyContext.FocusedPanel == AppPanel.Timeline)
         {
             e.Handled = true;
             SettingsStore.Instance.Update(s => s with

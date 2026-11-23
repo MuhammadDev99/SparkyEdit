@@ -131,9 +131,13 @@ public sealed partial class SceneViewerPanelControl
     /// <summary>Where the gizmo stands: the median of the selected pivots, its axes (world, or the single clip's own in Local space) and its size in world units (constant on screen).</summary>
     private readonly record struct GizmoFrame(Vector3 Origin, Vector3[] Axes, float Length, bool Any3D);
 
+    /// <summary>The camera clip and a 3D speaker only move and turn: with one selected, the Scale, Pin and Origin tools have no gizmo (and no handles to grab).</summary>
+    /// <summary>(Also true while Particle mode is on and a particle clip is selected: the emitter has its own handles, see SceneViewerPanelControl.Particle.cs.)</summary>
+    private bool CameraToolBlocked => ((_tool is Tool.Scale or Tool.Pin or Tool.Origin) && _sel.Any(i => i.IsCamera || i.IsSpeaker)) || ParticleToolActive || PoseToolActive;
+
     private GizmoFrame? Gizmo()
     {
-        if (_sel.Count == 0)
+        if (_sel.Count == 0 || CameraToolBlocked)
             return null;
         List<Vector3> points = [];
         bool any3D = false;
@@ -408,14 +412,31 @@ public sealed partial class SceneViewerPanelControl
 
         GeoMark("grid + canvas frame");
 
+        // ---- the solved scene of a selected video clip: point cloud, camera path, the real camera ----
+        BuildCloudGeometry();
+        GeoMark("point cloud");
+
         // ---- the Sun / Light icons (always shown) ----
-        BuildLightIcons();
+        DrawPhysical(BuildLightIcons);
         GeoMark("light icons");
+
+        // ---- the 3D speakers (audio clips with the Transform "3D" switch on) ----
+        DrawPhysical(BuildSpeakerIcons);
+        GeoMark("speaker icons");
+
+        // ---- the camera clip: a camera and the pyramid of what it films ----
+        BuildCameraGizmo();
+        GeoMark("camera gizmo");
 
         // ---- selection outlines ----
         foreach (Item item in _sel)
         {
-            if (!item.IsLight) // a light's selection is its icon turning blue (BuildLightIcons)
+            if (IsEmitterItem(item))
+            {
+                if (!_particleMode)
+                    BuildParticleBox(item); // a particle clip is selected as a BOX around its volume, not as the flat rectangle of a picture (Particle mode draws the emitter itself)
+            }
+            else if (!item.IsLight && !item.IsCamera && !item.IsSpeaker) // a light's selection is its icon turning blue (BuildLightIcons), the camera's the gizmo (BuildCameraGizmo), a speaker's its icon (BuildSpeakerIcons)
                 BuildOutline(item);
         }
         GeoMark("selection outlines");
@@ -436,7 +457,7 @@ public sealed partial class SceneViewerPanelControl
         GeoMark("group box");
 
         // ---- the tool ----
-        if (_sel.Count > 0)
+        if (_sel.Count > 0 && !CameraToolBlocked)
         {
             if (_tool == Tool.Pin)
             {
@@ -476,6 +497,19 @@ public sealed partial class SceneViewerPanelControl
 
         GeoMark("tool gizmo");
 
+        // ---- Particle mode: the emitter of the selected particle clips (its shape, direction and spread), instead of the rectangle of their picture ----
+        BuildParticleGeometry();
+        GeoMark("particle emitters");
+
+        // ---- Pose mode: the skeleton of the selected rigged models and the rings of the selected bone ----
+        BuildPoseGeometry();
+        GeoMark("pose bones");
+
+        // ---- the Motion Path tool: the paths of the selected clips, drawn in the scene; the axis line of a G / S / R ----
+        BuildPathGeometry();
+        BuildModalGuides();
+        GeoMark("motion paths");
+
         // ---- marquee ----
         if (_mode == Mode.Marquee)
         {
@@ -485,6 +519,110 @@ public sealed partial class SceneViewerPanelControl
             _geo1.ScreenRectOutline(x0, y0, x1, y1, new Vector4(SelectColor.X, SelectColor.Y, SelectColor.Z, 0.95f), 1.5f);
         }
         GeoMarkEnd();
+    }
+
+    private static readonly Vector4 CameraGizmoColor = Col("#f472b6");
+
+    /// <summary>Camera space (the camera at the origin looking down -Z, +Y up, +X right) -> world, for the camera clip at the playhead: View carries the world to the renderer's fixed camera on +Z at Distance. Null without a camera clip.</summary>
+    private Matrix4x4? CameraToWorld()
+    {
+        if (_cameraClip is not { } camera || !Matrix4x4.Invert(camera.View, out Matrix4x4 viewInverse))
+            return null;
+        return Matrix4x4.CreateTranslation(0f, 0f, (float)camera.Distance) * viewInverse;
+    }
+
+    /// <summary>
+    /// The camera clip as a gizmo, so it is obvious what the final picture shows: a camera body with a lens at the camera clip's place, the pyramid of its field of view
+    /// (solid up to the frame, faint beyond it) and the FRAME itself, the rectangle of the canvas's size at the distance the canvas is from the default camera, with a
+    /// little triangle on the top edge for "up". Everything inside the pyramid is in the picture. Selected = blue like any other clip. Drawn only when the timeline
+    /// has a camera clip at the playhead (otherwise the plain canvas frame is the picture).
+    /// </summary>
+    private void BuildCameraGizmo()
+    {
+        if (!SceneSettings.ShowCameraGizmo || _cameraClip is not { } camera || CameraToWorld() is not { } toWorld)
+            return;
+        Vector3 W(float x, float y, float z) => Vector3.Transform(new Vector3(x, y, z), toWorld);
+
+        bool selected = _cameraClipSelected;
+        Vector4 col = selected ? SelectColor : CameraGizmoColor;
+        float hw = (float)_canvasWorldW / 2f, hh = (float)_canvasWorldH / 2f, d = (float)camera.Distance;
+
+        Vector3 apex = W(0f, 0f, 0f);
+        Vector3[] frame = [W(-hw, hh, -d), W(hw, hh, -d), W(hw, -hh, -d), W(-hw, -hh, -d)]; // top left, top right, bottom right, bottom left
+
+        // the pyramid: from the lens to the corners of the frame, then fainter beyond it (the camera also films what is behind the canvas)
+        const float Beyond = 3f;
+        Vector4 solid = col with { W = 0.75f }, faint = col with { W = 0.22f }, glow = col with { W = 0.14f };
+        for (int i = 0; i < 4; i++)
+        {
+            float cx = i is 0 or 3 ? -hw : hw, cy = i < 2 ? hh : -hh;
+            if (camera.Perspective)
+            {
+                _geo1.Line(apex, frame[i], solid, 1.3f);
+                _geo1.Line(frame[i], W(cx * Beyond, cy * Beyond, -d * Beyond), faint, 1.1f);
+            }
+            else
+            {
+                // orthographic: the rays are parallel, what is filmed is a box the size of the frame
+                _geo1.Line(W(cx, cy, 0f), frame[i], solid, 1.3f);
+                _geo1.Line(frame[i], W(cx, cy, -d * Beyond), faint, 1.1f);
+            }
+        }
+
+        // the frame: the edge of the final picture
+        float farHw = camera.Perspective ? hw * Beyond : hw, farHh = camera.Perspective ? hh * Beyond : hh;
+        Vector3[] far = [W(-farHw, farHh, -d * Beyond), W(farHw, farHh, -d * Beyond), W(farHw, -farHh, -d * Beyond), W(-farHw, -farHh, -d * Beyond)];
+        _geo1.Loop(far, faint, 1f);
+        if (!camera.Perspective)
+            _geo1.Loop([W(-hw, hh, 0f), W(hw, hh, 0f), W(hw, -hh, 0f), W(-hw, -hh, 0f)], solid, 1.3f); // the near end of the box, at the camera
+        for (int i = 0; i < 4; i++)
+            _geo1.Line(frame[i], frame[(i + 1) % 4], glow, 6f);
+        _geo1.Loop(frame, col with { W = 1f }, 2.4f);
+
+        // "up": a triangle standing on the middle of the top edge
+        float tri = hh * 0.22f;
+        _geo1.Loop([W(-tri, hh, -d), W(tri, hh, -d), W(0f, hh + tri * 1.3f, -d)], col with { W = 1f }, 2f);
+
+        // the camera itself: a constant size on the screen. Lens (a short box) at the apex, body behind it, two film reels on top
+        // (a local function so the physical body can be drawn twice: see DrawPhysical)
+        void Body(ViewGeometry g)
+        {
+            float s = 20f * IconPixel(apex, 0.15f / 20f); // the camera body: 0.15 world units a step (about 30 cm long) at actual size
+            if (!float.IsFinite(s) || s <= 0f)
+                return;
+            Vector3[] Box(float x, float y, float z0, float z1)
+            {
+                Vector3[] c = new Vector3[8];
+                for (int i = 0; i < 8; i++)
+                    c[i] = W((i & 1) != 0 ? x : -x, (i & 2) != 0 ? y : -y, (i & 4) != 0 ? z1 : z0); // bit 2 = +Z, like BoxCorners (here: towards the back of the camera)
+                return c;
+            }
+            BoxEdges(g, Box(0.38f * s, 0.38f * s, 0f, 0.55f * s), col, 1.6f);          // the lens
+            BoxEdges(g, Box(0.8f * s, 0.55f * s, 0.55f * s, 2.0f * s), col, 1.8f);     // the body
+
+            Vector3 ax = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitX, toWorld));
+            Vector3 az = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitZ, toWorld));
+            float reel = 0.42f * s;
+            Circle(g, W(0f, 0.55f * s + reel * 0.1f, 0.95f * s), ax, az, reel, col, 1.5f, 20);
+            Circle(g, W(0f, 0.55f * s + reel * 0.1f, 1.7f * s), ax, az, reel, col, 1.5f, 20);
+        }
+        DrawPhysical(Body);
+    }
+
+    /// <summary>How visible a physical icon still is where an object is in front of it (the solid copy is hidden there, this faint copy is not).</summary>
+    private const float HiddenGizmoAlpha = 0.3f;
+
+    /// <summary>
+    /// Draws a PHYSICAL gizmo (a speaker, a Sun / Light icon, the camera body: things that stand in the scene) twice. Pass 1 is drawn on top of everything, so a faint copy of it
+    /// (<see cref="HiddenGizmoAlpha"/>) is always visible, even behind a model; pass 0 is depth tested, so the solid copy is only there where nothing is in front of it.
+    /// What is visible looks like before; what is behind something is left as the faint ghost.
+    /// </summary>
+    private void DrawPhysical(Action<ViewGeometry> build)
+    {
+        _geo1.AlphaScale = HiddenGizmoAlpha;
+        build(_geo1);
+        _geo1.AlphaScale = 1f;
+        build(_geo0);
     }
 
     private static readonly Vector4 SunIconColor = Col("#fbbf24"), BulbIconColor = Col("#fde047");
@@ -504,7 +642,7 @@ public sealed partial class SceneViewerPanelControl
     /// The icon of every Sun / Light clip, a constant size on the screen: a sun is a disc with rays plus arrows showing the way the light travels (turn it with the Rotate
     /// gizmo); a light is a bulb with, when selected, rings showing how far it reaches (its Scale X). Selected = blue, like the outline of any other clip.
     /// </summary>
-    private void BuildLightIcons()
+    private void BuildLightIcons(ViewGeometry g)
     {
         if (!SceneSettings.ShowLightIcons || !_items.Any(i => i.IsLight))
             return;
@@ -522,12 +660,12 @@ public sealed partial class SceneViewerPanelControl
 
             bool selected = _sel.Contains(item);
             Vector4 col = selected ? SelectColor : item.Light == LightKind.Sun ? SunIconColor : BulbIconColor;
-            float px = _cam.WorldPerPixel(item.Pos);
+            float px = IconPixel(item.Pos, 0.25f / 12f); // a light icon: 0.25 world units across at actual size
             float r = 12f * px;
             Vector3 c = item.Pos;
 
-            Circle(_geo1, c, right, up, r, col, 2f);
-            Circle(_geo1, c, right, up, r * 0.45f, col, 1.4f, 16);
+            Circle(g, c, right, up, r, col, 2f);
+            Circle(g, c, right, up, r * 0.45f, col, 1.4f, 16);
 
             if (item.Light == LightKind.Sun)
             {
@@ -535,7 +673,7 @@ public sealed partial class SceneViewerPanelControl
                 {
                     float a = k * MathF.Tau / 8f;
                     Vector3 d = right * MathF.Cos(a) + up * MathF.Sin(a);
-                    _geo1.Line(c + d * (r * 1.4f), c + d * (r * 1.95f), col, 1.6f);
+                    g.Line(c + d * (r * 1.4f), c + d * (r * 1.95f), col, 1.6f);
                 }
 
                 // the way the light travels: three parallel arrows, from the sun towards what it shines on
@@ -547,11 +685,11 @@ public sealed partial class SceneViewerPanelControl
                 {
                     Vector3 from = c + side * (k * r * 0.8f);
                     Vector3 tip = from + travel * length;
-                    _geo1.Line(from, tip, col with { W = k == 0 ? 0.95f : 0.55f }, k == 0 ? 1.6f : 1.1f);
+                    g.Line(from, tip, col with { W = k == 0 ? 0.95f : 0.55f }, k == 0 ? 1.6f : 1.1f);
                     if (k == 0)
                     {
-                        _geo1.Line(tip, tip - travel * (length * 0.14f) + side * (length * 0.07f), col, 1.6f);
-                        _geo1.Line(tip, tip - travel * (length * 0.14f) - side * (length * 0.07f), col, 1.6f);
+                        g.Line(tip, tip - travel * (length * 0.14f) + side * (length * 0.07f), col, 1.6f);
+                        g.Line(tip, tip - travel * (length * 0.14f) - side * (length * 0.07f), col, 1.6f);
                     }
                 }
             }
@@ -561,7 +699,7 @@ public sealed partial class SceneViewerPanelControl
                 {
                     float a = k * MathF.Tau / 6f + 0.3f;
                     Vector3 d = right * MathF.Cos(a) + up * MathF.Sin(a);
-                    _geo1.Line(c + d * (r * 1.4f), c + d * (r * 1.8f), col, 1.6f);
+                    g.Line(c + d * (r * 1.4f), c + d * (r * 1.8f), col, 1.6f);
                 }
 
                 if (selected)
@@ -569,10 +707,80 @@ public sealed partial class SceneViewerPanelControl
                     // how far the bulb reaches: three rings round it
                     float range = SceneBuilder.BulbRange(item.Clip, item.Local, scrub);
                     Vector4 faint = col with { W = 0.35f };
-                    Circle(_geo1, c, Vector3.UnitX, Vector3.UnitY, range, faint, 1.1f, 48);
-                    Circle(_geo1, c, Vector3.UnitX, Vector3.UnitZ, range, faint, 1.1f, 48);
-                    Circle(_geo1, c, Vector3.UnitY, Vector3.UnitZ, range, faint, 1.1f, 48);
+                    Circle(g, c, Vector3.UnitX, Vector3.UnitY, range, faint, 1.1f, 48);
+                    Circle(g, c, Vector3.UnitX, Vector3.UnitZ, range, faint, 1.1f, 48);
+                    Circle(g, c, Vector3.UnitY, Vector3.UnitZ, range, faint, 1.1f, 48);
                 }
+            }
+        }
+    }
+
+    private static readonly Vector4 SpeakerIconColor = Col("#34d399");
+
+    /// <summary>
+    /// World units per "icon pixel" for an icon at <paramref name="at"/>: the size it has on the screen when the icons keep their screen size, or the fixed real size
+    /// (<paramref name="actualWorldPerPixel"/>) when Settings > Viewport > "Gizmos at actual size" is on. An icon is drawn in its own pixel sizes times this.
+    /// </summary>
+    private float IconPixel(Vector3 at, float actualWorldPerPixel) => SceneSettings.ActualSizeIcons ? actualWorldPerPixel : _cam.WorldPerPixel(at);
+
+    /// <summary>A speaker's cabinet is 1.9 of these tall (see BuildSpeakerIcons): this many world units each makes it exactly one metre.</summary>
+    private const float SpeakerUnit = (float)ScenePolicy.ModelUnitWorld / 1.9f;
+
+    /// <summary>
+    /// The icon of every 3D speaker (an audio clip whose Transform "3D" switch is on), a constant size on the screen: a speaker cabinet with a woofer and a tweeter on its FRONT, which
+    /// faces the way the sound is sent (turn it with the Rotate gizmo), and an arrow out of the front. Selected = blue and the cone the sound spreads in is drawn too.
+    /// The icon stands where the ray tracer puts the speaker, so moving it moves the sound.
+    /// </summary>
+    private void BuildSpeakerIcons(ViewGeometry g)
+    {
+        foreach (Item item in _items)
+        {
+            if (!item.IsSpeaker)
+                continue;
+
+            bool selected = _sel.Contains(item);
+            Vector4 col = selected ? SelectColor : SpeakerIconColor;
+            float s = 32f * IconPixel(item.Pos, SpeakerUnit / 32f); // actual size: the cabinet is 1 metre tall (1.9 s); otherwise a constant size on the screen, about 40 x 60 pixels
+            if (!float.IsFinite(s) || s <= 0f)
+                continue;
+
+            Vector3 c = item.Pos;
+            Vector3 P(float x, float y, float z) => c + Vector3.TransformNormal(new Vector3(x, y, z), item.Rot);
+
+            // the cabinet (its front is +Z, the way the speaker faces)
+            Vector3[] cabinet = new Vector3[8];
+            for (int i = 0; i < 8; i++)
+                cabinet[i] = P((i & 1) != 0 ? 0.62f * s : -0.62f * s, (i & 2) != 0 ? 0.95f * s : -0.95f * s, (i & 4) != 0 ? 0.5f * s : -0.5f * s);
+            BoxEdges(g, cabinet, col, 2.4f);
+
+            // woofer and tweeter on the front face
+            Vector3 u = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitX, item.Rot));
+            Vector3 v = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitY, item.Rot));
+            Circle(g, P(0f, -0.3f * s, 0.5f * s), u, v, 0.4f * s, col, 2f, 24);
+            Circle(g, P(0f, -0.3f * s, 0.5f * s), u, v, 0.12f * s, col, 1.2f, 12);
+            Circle(g, P(0f, 0.55f * s, 0.5f * s), u, v, 0.2f * s, col, 1.8f, 16);
+
+            // the way it faces: an arrow out of the front
+            Vector3 front = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitZ, item.Rot));
+            Vector3 from = P(0f, 0f, 0.5f * s);
+            float length = 3f * s;
+            Vector3 tip = from + front * length;
+            g.Line(from, tip, col with { W = 0.9f }, 2.2f);
+            g.Line(tip, tip - front * (length * 0.16f) + u * (length * 0.07f), col, 1.6f);
+            g.Line(tip, tip - front * (length * 0.16f) - u * (length * 0.07f), col, 1.6f);
+
+            if (selected)
+            {
+                // the cone the sound spreads in (wider the less directional the speaker is: drawn at a fixed, friendly angle)
+                Vector4 faint = col with { W = 0.35f };
+                float reach = length * 1.6f, spread = reach * 0.55f;
+                Vector3 mid = from + front * reach;
+                for (int k = 0; k < 4; k++)
+                {
+                    float a = k * MathF.Tau / 4f + MathF.PI / 4f;
+                    g.Line(from, mid + (u * MathF.Cos(a) + v * MathF.Sin(a)) * spread, faint, 1.1f);
+                }
+                Circle(g, mid, u, v, spread, faint, 1.1f, 32);
             }
         }
     }
@@ -671,7 +879,7 @@ public sealed partial class SceneViewerPanelControl
     /// <summary>Where the move arrows of the selected pins stand: on the pin (the middle of several), constant size on screen. World axes, or in Local space the clip's own axes.</summary>
     private GizmoFrame? PinGizmo()
     {
-        if (_sel.Count == 0)
+        if (_sel.Count == 0 || _sel[0].IsCamera || _sel[0].IsSpeaker)
             return null;
         Item primary = _sel[0];
         Vector3[] corners = PinCorners(primary);
@@ -883,7 +1091,7 @@ public sealed partial class SceneViewerPanelControl
     /// <summary>The gizmo handle under a window pixel (see <see cref="BuildGizmo"/> for what an id means), or -1. Pin tool: 0..3 = the arrows of the selected pin, 100 + n = pin n.</summary>
     private int HitGizmo(float x, float y)
     {
-        if (_sel.Count == 0)
+        if (_sel.Count == 0 || CameraToolBlocked)
             return -1;
         Vector2 m = new(x, y);
         int best = -1;

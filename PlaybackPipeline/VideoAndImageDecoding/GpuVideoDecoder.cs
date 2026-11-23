@@ -53,6 +53,8 @@ public struct GpuVideoFrame
     public IntPtr RgbSharedHandle;
     /// <summary>SharedOutput only: make your queue wait for this value on <see cref="GpuVideoDecoder.SharedFenceHandle"/> before reading.</summary>
     public ulong FenceValue;
+    /// <summary>Identifies <see cref="RgbTexture"/> for as long as it lives (a recreated texture gets a new id): the key for a cache of imported textures. SharedOutput only.</summary>
+    public ulong RgbId;
 
     /// <summary>The decoder's own NV12/P010 texture array (always filled).</summary>
     public int YuvFormat;
@@ -122,8 +124,8 @@ public sealed class GpuVideoDecoder : IDisposable
 
     static GpuVideoDecoder()
     {
-        // Guards the hand-written struct against the C header (checked: sizeof(VdFrame) == 216 on x64).
-        if (Marshal.SizeOf<GpuVideoFrame>() != 216 || Marshal.SizeOf<GpuFrameColor>() != 112 || Marshal.SizeOf<NativeInfo>() != 32)
+        // Guards the hand-written struct against the C header (checked: sizeof(VdFrame) == 224 on x64).
+        if (Marshal.SizeOf<GpuVideoFrame>() != 224 || Marshal.SizeOf<GpuFrameColor>() != 112 || Marshal.SizeOf<NativeInfo>() != 32)
             throw new InvalidOperationException("GpuVideoFrame does not match VdFrame in VideoDecoder.h.");
     }
 
@@ -135,6 +137,9 @@ public sealed class GpuVideoDecoder : IDisposable
 
     /// <summary>NT HANDLE of the shared fence, or zero without <see cref="GpuDecoderFlags.SharedOutput"/>.</summary>
     public IntPtr SharedFenceHandle { get; }
+
+    /// <summary>LUID of the GPU the decoder runs on, (HighPart &lt;&lt; 32) | LowPart. A Direct3D 12 renderer has to use the same adapter.</summary>
+    public ulong AdapterLuid => _handle == IntPtr.Zero ? 0 : vd_adapter_luid(_handle);
 
     /// <summary>Why the last call that returned false failed.</summary>
     public string? LastError { get; private set; }
@@ -150,6 +155,31 @@ public sealed class GpuVideoDecoder : IDisposable
         GpuName = Marshal.PtrToStringUTF8(vd_gpu_name(_handle)) ?? "";
         D3D11Device = vd_d3d11_device(_handle);
         SharedFenceHandle = vd_shared_fence_handle(_handle);
+    }
+
+    /// <summary>
+    /// SharedOutput only: gives the decoder the NT handle of the fence the renderer signals after every frame that read decoder pictures. The decoder
+    /// then waits (GPU side) for it before it overwrites a picture. False when it could not be opened (<see cref="LastError"/>).
+    /// </summary>
+    public bool SetConsumerFence(IntPtr sharedFenceHandle)
+    {
+        IntPtr handle = _handle;
+        if (handle == IntPtr.Zero) { LastError = "The decoder is disposed."; return false; }
+        if (vd_set_consumer_fence(handle, sharedFenceHandle) == 0)
+            return true;
+        LastError = Error();
+        return false;
+    }
+
+    /// <summary>
+    /// The renderer has submitted a frame that reads decoder pictures and will signal its fence with <paramref name="fenceValue"/> when the GPU is done.
+    /// Lock free (does not wait for a decode in progress): call it right after the frame was submitted.
+    /// </summary>
+    public void NotifyConsumerSubmitted(ulong fenceValue)
+    {
+        IntPtr handle = _handle;   // not under _gate on purpose, like CreateTexture
+        if (handle != IntPtr.Zero)
+            vd_consumer_submitted(handle, fenceValue);
     }
 
     /// <summary>Opens a video file. Throws <see cref="GpuVideoException"/> when it cannot be opened or the GPU cannot decode it.</summary>
@@ -185,6 +215,37 @@ public sealed class GpuVideoDecoder : IDisposable
                 frame = default;
                 LastError = Error();
                 return false;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Decodes the picture at <paramref name="seconds"/> (source time, like <see cref="GetFrame"/>) and copies a window of its brightness (8-bit luma)
+    /// into <paramref name="dst"/>. Only the window leaves the GPU (a few KB), never the picture. The window may reach outside the picture: the
+    /// border pixels repeat. Meant for analysis (tracking): use a decoder of its own (<c>new GpuVideoDecoder(default, 0, GpuDecoderFlags.None)</c>)
+    /// so it never shares a device context with the viewer. Returns false on failure (see <see cref="LastError"/>).
+    /// </summary>
+    /// <param name="dst">At least <paramref name="pitch"/> * (h - 1) + w bytes.</param>
+    public unsafe bool ReadLuma(GpuVideoClip clip, double seconds, int x, int y, int w, int h, Span<byte> dst, int pitch, out double pts)
+    {
+        pts = 0;
+        if (w < 1 || h < 1 || w > 2048 || h > 2048 || pitch < w || dst.Length < (long)pitch * (h - 1) + w)
+        {
+            LastError = "ReadLuma: the window or the buffer does not fit.";
+            return false;
+        }
+        lock (_gate)
+        {
+            if (_handle == IntPtr.Zero) { LastError = "The decoder is disposed."; return false; }
+            if (clip.Handle == IntPtr.Zero) { LastError = "The clip is closed."; return false; }
+            fixed (byte* p = dst)
+            {
+                if (vd_read_luma(_handle, clip.Handle, seconds, x, y, w, h, p, pitch, out pts) != 0)
+                {
+                    LastError = Error();
+                    return false;
+                }
             }
             return true;
         }
@@ -272,6 +333,15 @@ public sealed class GpuVideoDecoder : IDisposable
     private static extern IntPtr vd_shared_fence_handle(IntPtr d);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern ulong vd_adapter_luid(IntPtr d);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int vd_set_consumer_fence(IntPtr d, IntPtr sharedFenceHandle);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void vd_consumer_submitted(IntPtr d, ulong fenceValue);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr vd_open(IntPtr d, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, ref NativeInfo info);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -279,6 +349,9 @@ public sealed class GpuVideoDecoder : IDisposable
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern int vd_get_frame(IntPtr d, IntPtr c, double seconds, out GpuVideoFrame frame);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern unsafe int vd_read_luma(IntPtr d, IntPtr c, double seconds, int x, int y, int w, int h, byte* dst, int dstPitch, out double ptsOut);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr vd_texture_create(IntPtr d, int width, int height, int levels, [In] IntPtr[] pixels, [In] int[] rowPitches);

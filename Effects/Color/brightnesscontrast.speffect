@@ -1,0 +1,25 @@
+{
+  "id": "brightnesscontrast",
+  "name": "Brightness & Contrast",
+  "description": "Lighter or darker, flatter or punchier.",
+  "category": "Color",
+  "shader": "brightnesscontrast.hlsl",
+  "params": [
+    {
+      "name": "Brightness",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

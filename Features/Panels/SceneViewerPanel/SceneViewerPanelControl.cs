@@ -31,7 +31,7 @@ public sealed partial class SceneViewerPanelControl : Border
 {
     private static readonly Vector3 ClearColor = new(0x12 / 255f, 0x12 / 255f, 0x14 / 255f); // #121214, like the reference
     private const float GridY = -1f;       // the floor: the bottom edge of the canvas
-    private const int HudToolbar = 0, HudSnap = 3, HudTip = 4;
+    private const int HudToolbar = 0, HudSnap = 3, HudTip = 4, HudStats = 5;
 
     private readonly VideoSurface _surface;
     private readonly SceneCamera _cam = new();
@@ -43,7 +43,7 @@ public sealed partial class SceneViewerPanelControl : Border
 
     // ---- what the camera viewer showed last (worker thread writes, UI thread reads) ----
     private readonly object _mirrorLock = new();
-    private Dictionary<string, (LayerPicture Picture, PrimitiveShape? Mesh, ModelData? Model, ModelTextureFilter ModelFilter)> _mirror = [];
+    private Dictionary<string, (LayerPicture Picture, PrimitiveShape? Mesh, ModelData? Model, ModelTextureFilter ModelFilter, ParticleCloud? Cloud, ParticleEmitter? Emitter)> _mirror = [];
     private int _mirrorVersion;
 
     // ---- change detection ----
@@ -57,6 +57,8 @@ public sealed partial class SceneViewerPanelControl : Border
 
     // ---- the scene ----
     private RenderScene? _world;
+    private PlaybackPipeline.SceneComposition.SceneCamera? _cameraClip; // the camera clip at the playhead (null = none), drawn as the camera gizmo (this file's SceneCamera is the free camera)
+    private bool _cameraClipSelected;
     private int _frame;
     private double _canvasWorldW = 2.0 * 16 / 9, _canvasWorldH = ScenePolicy.CanvasWorldHeight;
     private int _canvasPxW = 1920, _canvasPxH = 1080;
@@ -72,6 +74,9 @@ public sealed partial class SceneViewerPanelControl : Border
     {
         public LightKind Light { get; init; }
         public bool IsLight => Light != LightKind.None;
+        public bool IsCamera { get; init; }             // the camera clip: no picture, a gizmo (see BuildCameraGizmo); it moves and turns, it has no scale
+        public bool IsSpeaker { get; init; }            // an audio clip whose Transform "3D" switch is on: a speaker in the room (see BuildSpeakerIcons); it moves and turns, it has no scale
+        public Vector3 PosOffset { get; init; }         // where Pos is from the Position parameter (a camera stands its distance in front of the canvas)
         public required Clip Clip { get; init; }
         public required RenderLayer Layer { get; init; }
         public required bool ThreeD { get; init; }
@@ -122,6 +127,7 @@ public sealed partial class SceneViewerPanelControl : Border
     {
         base.OnAttachedToVisualTree(e);
         VideoSurface.FramePresented += OnFramePresented;
+        TimelineEditor.OnChange += OnTimelineChanged;
         _needFull = true;
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel != null)
@@ -134,9 +140,13 @@ public sealed partial class SceneViewerPanelControl : Border
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _running = false;
+        BenchCancel("the Scene Viewer was closed");
         VideoSurface.FramePresented -= OnFramePresented;
+        TimelineEditor.OnChange -= OnTimelineChanged;
         AbortDrag();
         ReleaseKeys();
+        SetTextMode(false); // the typing on the picture is over with the window
+        SceneListener.Clear(); // no navigation camera any more: the 3D speakers go back to the timeline's camera
         _topLevel = null;
         lock (_mirrorLock)
             _mirror = [];
@@ -147,17 +157,54 @@ public sealed partial class SceneViewerPanelControl : Border
     {
         if (!_running)
             return;
+        if (_benchOn)
+            BenchTick(); // the benchmark (F8) decides what is drawn this frame; it never touches the camera
         // The camera flies for the REAL time that passed (our own clock, see AdvanceFly), not for the animation timestamp. While it moves only the camera is
         // redone: rebuilding the whole scene (clips resolved, scene built, hashed) on every display frame is what made the flight stutter. The scene is
         // rebuilt as before whenever the camera is still, and during a flight as soon as the playhead moves (playback keeps running under the viewer).
         if (!_flyLoop)
         {
             bool flying = AdvanceFly();
-            Frame(cameraOnly: flying && !PlayheadMoved());
-            if (flying)
+            if (SparkyEdit.ViewerPanel.LockProbe.On)
+                SparkyEdit.ViewerPanel.LockProbe.SceneSkip(-1);
+
+            if (!ScrubThrottled(flying))
+                Frame(cameraOnly: CameraOnlyFrame(flying));
+            else
+            {
+                if (SparkyEdit.ViewerPanel.LockProbe.On)
+                    SparkyEdit.ViewerPanel.LockProbe.SceneSkip(2);
+            }
+
+            if (flying || SceneSettings.KeepRendering)
                 StartFlyLoop(); // from here on the flight draws itself, paced by the display (see FlyTick)
         }
         _topLevel?.RequestAnimationFrame(OnAnimationFrame);
+    }
+
+    // The render lock is ONE lock for the camera viewer's worker and this viewer. While the playhead is scrubbed the worker publishes a new picture up to ~150 times a
+    // second and every one of them changes what this viewer shows. A draw of this viewer holds that lock for its whole length (the draw calls AND the Present), and while
+    // it does, the worker cannot show the next scrubbed picture: every draw here costs the camera viewer that many milliseconds of its frame rate, and it also runs on the UI
+    // thread inside the display callback that paces the camera viewer's own ticks. So while scrubbing this viewer is on a BUDGET, not on a fixed rate:
+    //   - it never waits for the lock (a busy lock = this frame is skipped, nothing was built yet, see ScrubThrottled)
+    //   - it holds the lock for at most ScrubMaxLockShare of the time: the gap between two draws is at least (how long the last draw held the lock) / ScrubMaxLockShare,
+    //     so a cheap draw follows the playhead at the display rate and an expensive one (a Present that waits for the display, a heavy scene) backs off instead of halving the camera viewer.
+    private const double ScrubMinFrame = 1.0 / 240.0;    // while scrubbing, this viewer follows the playhead as fast as the display allows (the budget below lowers it when a draw is slow)
+    private const double ScrubMaxFrame = 0.25;           // ... and at least 4 Hz, however expensive its draws are
+    private const double ScrubMaxLockShare = 0.40;       // the share of the shared render lock this viewer may take while the playhead is scrubbed
+    private const int LockWaitMs = 4;                    // how long a draw of this viewer waits for the shared render lock on the UI thread
+    private double _holdEma;                             // smoothed seconds the last draws held the render lock (the draw calls and the Present)
+    private double _retryAt;                             // clock time before which a scrub frame is not tried again after the lock was busy
+
+    /// <summary>
+    /// True when this display frame should be skipped because the playhead is being scrubbed and this viewer has used its share of the shared render lock, or the lock
+    /// was busy a moment ago. Checked BEFORE the scene is resolved and built, so a skipped frame costs the UI thread nothing. Never while flying or dragging.
+    /// </summary>
+    private bool ScrubThrottled(bool flying)
+    {
+        // There is no shared render lock to protect any more: this viewer posts its frame to the render thread and goes on, a newer frame replaces one that has not been
+        // drawn yet, and the render thread alternates between this viewer's frames and the camera viewer's, so neither can starve the other.
+        return false;
     }
 
     private void OnSurfaceStateChanged()
@@ -165,7 +212,7 @@ public sealed partial class SceneViewerPanelControl : Border
         // A new renderer holds nothing: draw the whole world and send every HUD picture again
         _needFull = true;
         _geoUploaded = false;
-        _hud.Toolbar.Upload = _hud.SnapBar.Upload = _hud.Tip.Upload = true;
+        _hud.Toolbar.Upload = _hud.SnapBar.Upload = _hud.Tip.Upload = _hud.Stats.Upload = true;
     }
 
     /// <summary>The scene viewer owns the keyboard once it was clicked: the native window took the Win32 focus, so give it back to Avalonia (the window's key handler).</summary>
@@ -183,7 +230,7 @@ public sealed partial class SceneViewerPanelControl : Border
 
     // ---------------------------------------------------------------- mirror of the camera viewer ----------------------------------------------------------------
 
-    /// <summary>The key that says "this is the same layer" in the camera viewer's scene and in this viewer's own scene.</summary>
+    /// <summary>The key that says "this is the same layer" in the camera viewer's scene and in this viewer's own scene: the clip and the chain of sequence clips it sits in (each clip id is unique, so the frame is not needed).</summary>
     private static string KeyOf(RenderLayer layer)
     {
         ResolvedLayer s = layer.Source;
@@ -192,18 +239,18 @@ public sealed partial class SceneViewerPanelControl : Border
         StringBuilder sb = new();
         sb.Append(s.Clip.Id);
         foreach (ParentClip parent in parents)
-            sb.Append('/').Append(parent.Clip.Id).Append(':').Append(parent.Frame);
+            sb.Append('/').Append(parent.Clip.Id);   // NOT the parent's frame: the two viewers rarely show the same frame while scrubbing, a key with it never matched and the nested layer was skipped (flicker)
         return sb.ToString();
     }
 
     // Worker / presenter thread, inside the render lock: only copy
     private void OnFramePresented(RenderScene? scene, IReadOnlyList<RenderItem> items)
     {
-        Dictionary<string, (LayerPicture Picture, PrimitiveShape? Mesh, ModelData? Model, ModelTextureFilter ModelFilter)> map = [];
+        Dictionary<string, (LayerPicture Picture, PrimitiveShape? Mesh, ModelData? Model, ModelTextureFilter ModelFilter, ParticleCloud? Cloud, ParticleEmitter? Emitter)> map = [];
         if (scene != null)
         {
             for (int i = 0; i < items.Count; i++)
-                map[KeyOf(items[i].Layer)] = (items[i].Picture, items[i].Mesh, items[i].Model, items[i].ModelFilter);
+                map[KeyOf(items[i].Layer)] = (items[i].Picture, items[i].Mesh, items[i].Model, items[i].ModelFilter, items[i].Cloud, items[i].Emitter);
         }
         lock (_mirrorLock)
         {
@@ -232,16 +279,27 @@ public sealed partial class SceneViewerPanelControl : Border
     /// </summary>
     private void Frame(bool cameraOnly = false)
     {
+        // An export is rendering through the shared device: this viewer draws nothing until it is done (it would take the render lock and the GPU
+        // from the export on every display frame). The world is drawn in full again afterwards.
+        if (SparkyEdit.Features.ExportJob.IsRunning)
+        {
+            _needFull = true;
+            return;
+        }
         // Every caller (mouse orbit / pan / zoom / wheel, the display loop, the fly loop, gizmo drags) goes through here, so this is where the stutter log measures
         double frameStart = _clock.Elapsed.TotalSeconds;
         long allocStart = GC.GetAllocatedBytesForCurrentThread();
         NavFrameBegin(frameStart);
         FrameImpl(cameraOnly);
+        if (_benchOn)
+            BenchRecord(frameStart, allocStart);
         NavFrameEnd(frameStart, allocStart, cameraOnly);
+        SparkyEdit.Dev.Perf.PerfRecorder.Frame("SceneViewer", (_clock.Elapsed.TotalSeconds - frameStart) * 1000.0);
     }
 
     private void FrameImpl(bool cameraOnly)
     {
+        ConsumeFrameResult();
         if (_surface.State != SurfaceState.Ready)
             return;
         (int pw, int ph) = _surface.PixelSize;
@@ -253,15 +311,21 @@ public sealed partial class SceneViewerPanelControl : Border
         _cam.CullDistance = SceneSettings.CullDistance;
         _cam.Height = ph;
 
+        {
+            // the 3D audio listener, when Settings > "Listener follows the Scene Viewer camera" is on: the navigation camera's eye and its right vector
+            Matrix4x4 view = _cam.View;
+            SceneListener.Publish(_cam.Eye, new Vector3(view.M11, view.M21, view.M31));
+        }
+
         // Remember the camera and the toolbar (saved a moment after the last change, and on exit)
         SceneSettings.RememberView(new SceneViewState(_cam.Target.X, _cam.Target.Y, _cam.Target.Z, _cam.Yaw, _cam.Pitch, _cam.Distance, (int)_tool, _median, _local, _snap));
 
         // Esc (or anything else that ended the scrub session) cancels a drag in progress
-        if (_drag != null && SessionManager.Instance.Current is not EffectScrubSession)
+        if ((_drag != null || _poseDrag != null) && SessionManager.Instance.Current is not EffectScrubSession)
             AbortDrag();
 
         bool rebuild = !cameraOnly || _world == null || _needFull;
-        Dictionary<string, (LayerPicture Picture, PrimitiveShape? Mesh, ModelData? Model, ModelTextureFilter ModelFilter)> mirror = _mirror;
+        Dictionary<string, (LayerPicture Picture, PrimitiveShape? Mesh, ModelData? Model, ModelTextureFilter ModelFilter, ParticleCloud? Cloud, ParticleEmitter? Emitter)> mirror = _mirror;
         int sceneSig = _lastSceneSig;
         bool sceneChanged = false;
         if (rebuild)
@@ -272,33 +336,40 @@ public sealed partial class SceneViewerPanelControl : Border
             EffectScrubSession? scrub = SessionManager.Instance.Current as EffectScrubSession;
             _items.Clear();
             _world = null;
+            _cameraClip = null;
+            _cameraClipSelected = false;
             if (timeline != null)
             {
                 _frame = ViewFrame(timeline, context);
                 ResolveResult resolved = ClipResolver.Resolve(timeline, _frame);
-                _world = SceneBuilder.Build(resolved, _frame, timeline.Width, timeline.Height, scrub, ViewportProjection.Orthographic);
+                // The camera clip is ignored here: this view has its own free camera and shows (and edits) the world itself
+                _world = SceneBuilder.Build(resolved, _frame, timeline.Width, timeline.Height, scrub, useCameraClip: false);
                 _canvasWorldH = ScenePolicy.CanvasWorldHeight;
                 _canvasWorldW = ScenePolicy.CanvasWorldHeight * Math.Max(1, timeline.Width) / Math.Max(1, timeline.Height);
                 _canvasPxW = Math.Max(1, timeline.Width);
                 _canvasPxH = Math.Max(1, timeline.Height);
+                // The camera clip is not in the world (see above), but where it stands and what it films is drawn as a gizmo, and the gizmo can be moved and turned
+                _cameraClip = SceneBuilder.CameraOf(resolved, _frame, timeline.Width, timeline.Height, scrub);
+                _cameraClipSelected = resolved.ActiveCamera is { } activeCamera && activeCamera.Clip.SelectType != ClipSelectType.None;
                 BuildItems(_world, resolved, scrub);
             }
             _sel.Clear();
             foreach (Item item in _items)
             {
-                if (item.Clip.SelectType != ClipSelectType.None)
-                    _sel.Add(item);
+                if (item.Clip.SelectType != ClipSelectType.None && !item.Clip.IsViewLocked)
+                    _sel.Add(item); // (a clip locked in the viewers has no gizmo, even when it is selected in the timeline)
             }
 
             // "Focus in Scene Viewer" (timeline context menu): frame the clips that are selected NOW, with the scene just rebuilt
             if (_focusPending)
             {
                 _focusPending = false;
-                if (_sel.Count > 0)
+                if (_sel.Count > 0 || _cloudPath != null)
                     FocusSelection();
             }
 
             // A different selection starts a new group box (axis aligned); rotating the group then turns the box with it
+            UpdateCloud(); // a selected video clip with a solved camera: its point cloud and camera are drawn, and the view flies into the camera
             string selKey = string.Join(',', _sel.Select(i => i.Clip.Id).OrderBy(id => id)); // the SET of clips: their order in the scene may change when they move
             if (selKey != _selKey)
             {
@@ -319,6 +390,11 @@ public sealed partial class SceneViewerPanelControl : Border
             sceneHash.Add(mirrorVersion);
             sceneHash.Add(SceneSettings.Version);
             sceneHash.Add(_world?.Layers.Count ?? 0);
+            sceneHash.Add(_cameraClip);
+            sceneHash.Add(_cameraClipSelected);
+            sceneHash.Add(_canvasPxW);
+            sceneHash.Add(_canvasPxH);
+            sceneHash.Add(_emitDrag?.Current); // an emitter being shaped: the plume is built again for every mouse move
             if (_world != null)
             {
                 foreach (SceneLight light in _world.Environment.Lights)
@@ -327,7 +403,10 @@ public sealed partial class SceneViewerPanelControl : Border
                 {
                     sceneHash.Add(l.Model);
                     sceneHash.Add(l.MeshWorld);
+                    sceneHash.Add(l.ParticleWorld);
                     sceneHash.Add(l.Opacity);
+                    sceneHash.Add(l.Unlit);
+                    sceneHash.Add(l.Pose); // a bone turned (a drag, or a keyframed pose at another frame)
                     if (l.MeshPin != null)
                     {
                         foreach (Vector3 v in l.MeshPin)
@@ -335,12 +414,25 @@ public sealed partial class SceneViewerPanelControl : Border
                     }
                 }
             }
+            foreach (Item item in _items)
+            {
+                if (item.IsSpeaker)
+                {
+                    sceneHash.Add(item.Clip.Id); // a speaker moved / turned / appeared (it is not a layer, so the layers above do not see it)
+                    sceneHash.Add(item.Pos);
+                    sceneHash.Add(item.Rot);
+                }
+            }
             sceneSig = sceneHash.ToHashCode();
             sceneChanged = _needFull || sceneSig != _lastSceneSig;
         }
 
-        // 3. did what is drawn on top (grid, gizmos, outlines, marquee) change?
+        // 3. did what is drawn on top (grid, gizmos, outlines, marquee, the Motion Path tool's paths) change?
+        UpdatePathTrails();
         HashCode geoHash = new();
+        geoHash.Add(PathGeoSignature());
+        geoHash.Add(ParticleGeoSignature());
+        geoHash.Add(PoseGeoSignature());
         geoHash.Add(_cam.Signature);
         geoHash.Add(SceneSettings.Version);
         geoHash.Add(SceneSettings.GizmoSize);
@@ -360,15 +452,22 @@ public sealed partial class SceneViewerPanelControl : Border
         geoHash.Add(_marqueeEnd);
         geoHash.Add(_shiftHeld);
         geoHash.Add(_originSnap);
+        geoHash.Add(CloudSignature());
         foreach (Item item in _sel)
             geoHash.Add(item.Clip.Id);
         int geoSig = geoHash.ToHashCode();
         bool geoChanged = !_geoUploaded || geoSig != _lastGeoSig;
 
         bool hudChanged = UpdateHud(pw, ph, scale);
+        hudChanged |= UpdateStats(pw, scale);
         _navBuild = _clock.Elapsed.TotalSeconds - _navT0; // resolving the clips, building the scene, hashing everything to see what changed
-        if (!sceneChanged && !geoChanged && !hudChanged)
+        bool keepRendering = SceneSettings.KeepRendering; // Settings > Viewport > Keep rendering when idle: draw every display frame even when nothing changed
+        if (!sceneChanged && !geoChanged && !hudChanged && !_benchForceDraw && !keepRendering)
+        {
+            if (SparkyEdit.ViewerPanel.LockProbe.On)
+                SparkyEdit.ViewerPanel.LockProbe.SceneSkip(0);
             return;
+        }
 
         double geoT0 = _clock.Elapsed.TotalSeconds;
         if (geoChanged || sceneChanged)
@@ -380,44 +479,43 @@ public sealed partial class SceneViewerPanelControl : Border
             BuildRenderItems(mirror);
         _navItems = _clock.Elapsed.TotalSeconds - itemsT0;
 
-        // 4. draw (everything the renderer does holds the shared render lock: the camera viewer decodes and draws with the same device)
+        // 4. hand the frame to the render thread. Everything it needs is COPIED into the packet (the lines, the list of pictures, the HUD changes), so this thread goes on
+        // at once and never waits for the GPU. A packet that the render thread has not taken yet is merged into this one (see SceneFramePacket.MergeFrom).
         bool full = sceneChanged;
         bool uploadGeo = geoChanged || sceneChanged;
-        double waitFrom = _clock.Elapsed.TotalSeconds;
-        bool drawn = _surface.WithRenderer(r =>
+        SceneFramePacket packet = new()
         {
-            double inside = _clock.Elapsed.TotalSeconds;
-            _statLock = inside - waitFrom; // how long the render lock was held by somebody else (the camera viewer's worker / presenter)
-            r.SetViewCamera(_cam.ViewProjection, _cam.Eye, ClearColor);
-            r.SetCullDistance(SceneSettings.CullDistance);
-            if (uploadGeo)
-            {
-                r.SetViewGeometry(0, _geo0.Data, _geo0.Count);
-                r.SetViewGeometry(1, _geo1.Data, _geo1.Count);
-            }
-            PushHud(r, HudToolbar, _hud.Toolbar);
-            PushHud(r, HudSnap, _hud.SnapBar);
-            PushHud(r, HudTip, _hud.Tip); // last: the tooltip is drawn over the other pictures
-
-            if (full)
-                r.RenderWorld(_renderItems, _world?.Environment);
-            else
-                r.Redraw(); // same pictures, another camera / other lines: the renderer draws its queue again
-            _statRender = _clock.Elapsed.TotalSeconds - inside; // the draw calls and the Present (which waits for the display)
-            _navNative = r.TryGetFrameStats(out DiligentRenderer.FrameStats native) ? native : default;
-            _navHasNative = _navNative.TotalMs > 0 || _navNative.Draws > 0;
-        });
-
-        _navDrew = drawn;
-        _navFull = full;
-        if (drawn)
+            ViewProj = _cam.ViewProjection,
+            Eye = _cam.Eye,
+            ClearColor = ClearColor,
+            CullDistance = SceneSettings.CullDistance,
+            Uncapped = SceneSettings.UncappedFrameRate,
+            Full = full,
+            Items = full ? _renderItems.ToArray() : null,
+            Environment = full ? _world?.Environment : null,
+            UploadGeo = uploadGeo,
+            Toolbar = HudOp.Take(_hud.Toolbar),
+            Snap = HudOp.Take(_hud.SnapBar),
+            Stats = HudOp.Take(_hud.Stats),
+            Tip = HudOp.Take(_hud.Tip),
+            CountForStats = sceneChanged || geoChanged || _benchForceDraw || keepRendering,
+        };
+        if (uploadGeo)
         {
-            _drawAt = _clock.Elapsed.TotalSeconds; // after the present: a vsync'd present may have waited for the display
-            _lastSceneSig = sceneSig;
-            _lastGeoSig = geoSig;
-            _needFull = false;
-            _geoUploaded = true;
+            packet.Geo0 = SceneFramePacket.CopyGeometry(_geo0);
+            packet.Geo0Count = _geo0.Count;
+            packet.Geo1 = SceneFramePacket.CopyGeometry(_geo1);
+            packet.Geo1Count = _geo1.Count;
         }
+        PostFrame(packet);
+
+        _navDrew = true;
+        _navFull = full;
+        _drawAt = _clock.Elapsed.TotalSeconds;
+        _lastSceneSig = sceneSig;
+        _lastGeoSig = geoSig;
+        _needFull = false;
+        _geoUploaded = true;
     }
 
     private static void PushHud(DiligentRenderer r, int id, HudImage image)
@@ -440,7 +538,7 @@ public sealed partial class SceneViewerPanelControl : Border
     }
 
     /// <summary>The same layers as the camera viewer decoded them, with plain world matrices (no perspective folded in), for the free camera.</summary>
-    private void BuildRenderItems(Dictionary<string, (LayerPicture Picture, PrimitiveShape? Mesh, ModelData? Model, ModelTextureFilter ModelFilter)> mirror)
+    private void BuildRenderItems(Dictionary<string, (LayerPicture Picture, PrimitiveShape? Mesh, ModelData? Model, ModelTextureFilter ModelFilter, ParticleCloud? Cloud, ParticleEmitter? Emitter)> mirror)
     {
         _renderItems.Clear();
         if (_world == null)
@@ -455,15 +553,24 @@ public sealed partial class SceneViewerPanelControl : Border
         {
             RenderLayer drawn = layer;
             if (!layer.InScene3D)
-                drawn = layer with { Model = layer.Model * Matrix4x4.CreateTranslation(0f, 0f, eps * ++flat) };
+                {
+                    Matrix4x4 nudge = Matrix4x4.CreateTranslation(0f, 0f, eps * ++flat);
+                    drawn = layer with { Model = layer.Model * nudge, PadModel = layer.PadModel is { } padded ? padded * nudge : null };
+                }
 
-            if (mirror.TryGetValue(KeyOf(layer), out var shown))
-                _renderItems.Add(new RenderItem(drawn, shown.Picture, shown.Mesh, shown.Model, shown.ModelFilter));
-            if (shown.Model is { } model)
+            if (drawn.Source.Asset is TextAsset)
+                _renderItems.Add(new RenderItem(drawn, default));
+            else if (TryLiveEmitterItem(drawn) is { } live)
+                _renderItems.Add(live); // the emitter being shaped (Particle mode): built here from the live look, not taken from the camera viewer's last decode
+            else if (mirror.TryGetValue(KeyOf(layer), out var shown))
             {
-                MeshPicker.Prepare(model); // builds the triangle hierarchy the mouse picking uses (in the background, once per model)
-                _navParts += model.Parts.Count;
-                _navTris += model.TriangleCount;
+                _renderItems.Add(new RenderItem(drawn, shown.Picture, shown.Mesh, shown.Model, shown.ModelFilter, shown.Cloud, shown.Emitter));
+                if (shown.Model is { } model)
+                {
+                    MeshPicker.Prepare(model); // builds the triangle hierarchy the mouse picking uses (in the background, once per model)
+                    _navParts += model.Parts.Count;
+                    _navTris += model.TriangleCount;
+                }
             }
         }
     }
@@ -507,6 +614,70 @@ public sealed partial class SceneViewerPanelControl : Border
             });
         }
 
+        // The camera clip (the one that frames the scene): no layer, no picture. Like a light it has a small stand-in box for picking and the gizmo; its Position is an offset
+        // from the default camera (on +Z at the distance of its field of view), its Rotation turns it the camera's way (see CameraRotationOf).
+        if (SceneSettings.ShowCameraGizmo && _cameraClip is { } camPose && resolved.ActiveCamera is { Parents: null or { Count: 0 } } activeCam)
+        {
+            Clip camClip = activeCam.Clip;
+            int camLocal = _frame - camClip.Start;
+            ParamValue camPos = SceneBuilder.Param(camClip, transform, "position", camLocal, scrub);
+            ParamValue camRot = SceneBuilder.Param(camClip, transform, "rotation", camLocal, scrub);
+            Vector3 offset = new(0f, 0f, (float)camPose.Distance);
+            Vector3 at = WorldOf(camPos, true) + offset;
+            Matrix4x4 camBox = Matrix4x4.CreateScale(0.3f) * Matrix4x4.CreateTranslation(at);
+            RenderLayer camStand = new(new ResolvedLayer(camClip, camClip.Asset, 0.0, null), camBox, 1f, 0, 1, 1, MeshWorld: camBox, InScene3D: true);
+            _items.Add(new Item
+            {
+                Clip = camClip,
+                Layer = camStand,
+                IsCamera = true,
+                ThreeD = true,
+                IsMesh = true,
+                Local = camLocal,
+                Pos = at,
+                PosOffset = offset,
+                Rot = CameraRotationOf(camRot),
+                Box = camBox,
+                LayerW = 1.0,
+                LayerH = 1.0,
+            });
+        }
+
+        // 3D speakers: the audio clips whose "3D" switch is on at the playhead. No layer, no picture: like a light, a small stand-in box for picking, and an icon that faces the way the sound does.
+        // The speaker stands exactly at the clip's Position (what the ray tracer uses, see AudioFxChain.SpeakerStageOf) and its +Z is the way it faces.
+        if (TimelineContext.Instance.ActiveTimeline is { } activeTimeline)
+        {
+            foreach (Track soundTrack in activeTimeline.Tracks)
+            {
+                foreach (Clip sound in soundTrack.Clips)
+                {
+                    int soundLocal = _frame - sound.Start;
+                    if (sound.Type != ClipType.Audio || soundLocal < 0 || _frame >= sound.End || !RenderMode.IsThreeDSound(sound, soundLocal))
+                        continue;
+
+                    ParamValue soundPos = SceneBuilder.Param(sound, transform, "position", soundLocal, scrub);
+                    ParamValue soundRot = SceneBuilder.Param(sound, transform, "rotation", soundLocal, scrub);
+                    Vector3 at = WorldOf(soundPos, true);
+                    Matrix4x4 box = Matrix4x4.CreateScale(0.3f) * Matrix4x4.CreateTranslation(at);
+                    RenderLayer stand = new(new ResolvedLayer(sound, sound.Asset, 0.0, null), box, 1f, 0, 1, 1, MeshWorld: box, InScene3D: true);
+                    _items.Add(new Item
+                    {
+                        Clip = sound,
+                        Layer = stand,
+                        IsSpeaker = true,
+                        ThreeD = true,
+                        IsMesh = true,
+                        Local = soundLocal,
+                        Pos = at,
+                        Rot = SceneMath.RotationOf(soundRot.X, soundRot.Y, soundRot.Z, true),
+                        Box = box,
+                        LayerW = 1.0,
+                        LayerH = 1.0,
+                    });
+                }
+            }
+        }
+
         foreach (RenderLayer layer in world.Layers)
         {
             if (layer.Source.Parents is { Count: > 0 })
@@ -514,7 +685,7 @@ public sealed partial class SceneViewerPanelControl : Border
             if (!layer.InScene3D)
                 continue; // 2D elements are edited in the Viewer panel: here they are drawn but cannot be picked, boxed or moved
             Clip clip = layer.Source.Clip;
-            if (clip.Type is not (ClipType.Video or ClipType.Image or ClipType.ThreeD))
+            if (clip.Type is not (ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Text or ClipType.Particles or ClipType.ThreeD))
                 continue;
 
             int local = _frame - clip.Start;
@@ -522,7 +693,7 @@ public sealed partial class SceneViewerPanelControl : Border
             ParamValue pos = SceneBuilder.Param(clip, transform, "position", local, scrub);
             ParamValue rot = SceneBuilder.Param(clip, transform, "rotation", local, scrub);
             bool mesh = layer.MeshWorld.HasValue;
-            (double layerW, double layerH) = SceneBuilder.LayerWorldSize(layer.SourceWidth, layer.SourceHeight, _canvasPxW, _canvasPxH, _canvasWorldW, _canvasWorldH);
+            (double layerW, double layerH) = SceneBuilder.LayerWorldSizeOf(layer.Source.Asset, layer.SourceWidth, layer.SourceHeight, _canvasPxW, _canvasPxH, _canvasWorldW, _canvasWorldH);
 
             _items.Add(new Item
             {
@@ -549,7 +720,20 @@ public sealed partial class SceneViewerPanelControl : Border
 
     /// <summary>World -> position parameter of an item (a Light's bulb is <see cref="ScenePolicy.PointLightOffsetZ"/> in front of its Position).</summary>
     private ParamValue PositionOf(Item item, Vector3 w, ParamValue start)
-        => PositionOf(item.Light == LightKind.Bulb ? w - new Vector3(0f, 0f, (float)ScenePolicy.PointLightOffsetZ) : w, start, item.ThreeD);
+        => PositionOf(item.Light == LightKind.Bulb ? w - new Vector3(0f, 0f, (float)ScenePolicy.PointLightOffsetZ) : item.IsCamera ? w - item.PosOffset : w, start, item.ThreeD);
+
+    /// <summary>The turn of a camera clip (camera -> world) as SceneBuilder.CameraPose builds it: Z, then X, then Y, each angle with the sign the camera policy gives it. In the shape of <see cref="SceneMath.RotationOf"/>.</summary>
+    private static Matrix4x4 CameraRotationOf(ParamValue r)
+        => SceneMath.RotationOf(r.X * (ScenePolicy.CameraPitchTiltsDown ? -1.0 : 1.0), r.Y * (ScenePolicy.CameraYawPansRight ? -1.0 : 1.0), r.Z * (ScenePolicy.RotationZClockwise ? 1.0 : -1.0), true);
+
+    /// <summary>The Rotation parameter (X, Y, Z degrees) that gives an item this turn: the inverse of <see cref="SceneMath.RotationOf"/>, or of <see cref="CameraRotationOf"/> for the camera clip.</summary>
+    private static (double X, double Y, double Z) RotationParamsOf(Item item, Matrix4x4 turn)
+    {
+        (double x, double y, double z) = SceneMath.EulerOf(turn);
+        if (!item.IsCamera)
+            return (x, y, z);
+        return (x * (ScenePolicy.CameraPitchTiltsDown ? -1.0 : 1.0), y * (ScenePolicy.CameraYawPansRight ? -1.0 : 1.0), z * (ScenePolicy.RotationZClockwise ? 1.0 : -1.0));
+    }
 
     /// <summary>World -> position parameter. A flat clip keeps its stored Z.</summary>
     private ParamValue PositionOf(Vector3 w, ParamValue start, bool three) => start with
@@ -574,7 +758,7 @@ public sealed partial class SceneViewerPanelControl : Border
             changed = true;
         }
 
-        HudState state = new((int)_tool, _median, _local, _snap, _snapMove, _snapRotate, _snapScale, _hudHover, _snapPanel);
+        HudState state = new((int)_tool, _median, _local, _snap, _snapMove, _snapRotate, _snapScale, _hudHover, _snapPanel, _textMode, _pathMode, _pathRound, _pathEdit, _particleMode, SceneSettings.ShowPhysicsStart, _poseMode);
         string toolbarKey = state.Key + "|" + scale;
         if (toolbarKey != _toolbarKey)
         {

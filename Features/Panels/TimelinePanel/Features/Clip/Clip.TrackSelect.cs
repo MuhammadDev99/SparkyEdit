@@ -13,6 +13,8 @@ using System.Collections.Generic;
 ///               transitions, markers, gaps).
 /// Shift+click : the same on the clicked track only. The pointer can be over a clip, a gap or empty lane space.
 /// Ctrl+click  : adds to the current selection instead of replacing it.
+/// Linked / grouped clips (same LinkId / GroupId) are always taken whole: picking one picks all its partners, so a
+///               linked block is never selected or highlighted in part.
 /// Drag        : after a small threshold the selected clips follow the pointer, exactly like dragging a selection
 ///               with the Selection tool (snapping, track changes, edge auto-scroll, Escape to cancel, a single
 ///               engine Move on release). The move itself is <see cref="ClipInteractions"/>; this class only
@@ -159,7 +161,50 @@ public sealed class TrackSelectInteractions : IInputListener, ISingleton<TrackSe
             }
         }
 
-        return result;
+        return ExpandToLinkedAndGrouped(timeline, result);
+    }
+
+    /// <summary>
+    /// A linked / grouped clip is selected as ONE block: when any clip of a link (e.g. the audio of a clip and the
+    /// captions generated from it) or group is picked, every other clip sharing its LinkId / GroupId is picked too,
+    /// even when it lies on the other side of the pointer or (with Shift) on another track. The engine's Select does
+    /// the same, so expanding here makes the hover preview show exactly what the click will select, in one piece.
+    /// Clips of locked tracks cannot be selected and are left out.
+    /// </summary>
+    private static List<Clip> ExpandToLinkedAndGrouped(Timeline timeline, List<Clip> picked)
+    {
+        HashSet<int>? links = null;
+        HashSet<int>? groups = null;
+        for (int i = 0; i < picked.Count; i++)
+        {
+            if (picked[i].LinkId is int link)
+                (links ??= []).Add(link);
+            if (picked[i].GroupId is int group)
+                (groups ??= []).Add(group);
+        }
+
+        if (links == null && groups == null)
+            return picked;
+
+        HashSet<Clip> seen = [.. picked];
+        List<Track> tracks = timeline.Tracks;
+        for (int t = 0; t < tracks.Count; t++)
+        {
+            if (tracks[t].IsLocked)
+                continue;
+
+            List<Clip> clips = tracks[t].Clips;
+            for (int i = 0; i < clips.Count; i++)
+            {
+                Clip clip = clips[i];
+                bool partner = (clip.LinkId is int l && links != null && links.Contains(l))
+                               || (clip.GroupId is int g && groups != null && groups.Contains(g));
+                if (partner && seen.Add(clip))
+                    picked.Add(clip);
+            }
+        }
+
+        return picked;
     }
 
     /// <summary>Selects exactly these clips (plus the current selection when additive). One engine call.</summary>

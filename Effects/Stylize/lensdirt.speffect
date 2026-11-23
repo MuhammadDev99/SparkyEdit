@@ -1,0 +1,18 @@
+{
+  "id": "lensdirt",
+  "name": "Lens Dirt",
+  "description": "A dirty lens that only shows itself in the light: smudges, specks and a fingerprint on the glass catch the bright parts of the picture and glow (like a street light or a window seen through a dusty lens), and stay invisible in the dark. Amount is the strength, Threshold how bright a highlight has to be, Spread how far the light scatters over the glass, Dirt picks the plate (1 smudges, 2 specks, 3 fingerprint; 0 = all three), Scale the size of the dirt.",
+  "category": "Stylize",
+  "shader": "lensdirt.hlsl",
+  "params": [
+    { "name": "Amount", "default": 80, "min": 0, "max": 300, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Threshold", "default": 65, "min": 20, "max": 95, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Spread", "default": 0.12, "min": 0.02, "max": 0.4, "step": 0.01, "decimals": 2 },
+    { "name": "Dirt", "default": 0, "min": 0, "max": 3, "step": 1, "decimals": 0 },
+    { "name": "Scale", "default": 100, "min": 50, "max": 300, "unit": "%", "step": 5, "decimals": 0 },
+    { "name": "Tint", "type": "color", "default": [1.0, 0.95, 0.85, 1.0] }
+  ],
+  "textures": [
+    { "name": "lensdirt", "folder": "lensdirt", "channels": 1 }
+  ]
+}

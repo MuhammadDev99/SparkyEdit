@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SparkyEdit.Themes;
@@ -96,6 +97,8 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
     private Button _createButton = null!;
     private bool _nameTouched;
     private bool _newPageShownOnce;
+    private Action? _refreshEditSummary; // updates the preview panel of the Edit page
+    private Action? _refreshNewSummary; // updates the preview panel of the New page (aspect frame, name, format, path)
     private bool _folderChosenByUser;
     private NumericUpDown _widthBox = null!;
     private NumericUpDown _heightBox = null!;
@@ -113,6 +116,13 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
     private ComboBox _editRateBox = null!;
     private TextBlock _editNote = null!;
     private ProjectSettings? _editOriginal;
+
+    // ---- AI models page ----
+    private StartupAiModelsPage _aiModelsPage = null!;
+    private Button _aiModelsButton = null!;
+    private TextBlock _aiModelsCountText = null!;
+    private bool _allowCloseWhileDownloading;
+    private bool _promptingDownloadClose;
 
     private static readonly FrameRate[] FrameRates = Enum.GetValues<FrameRate>();
 
@@ -308,6 +318,9 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         _homePage = BuildHomePage();
         _newPage = BuildNewPage();
         _editPage = BuildEditPage();
+        _aiModelsPage = new StartupAiModelsPage();
+        _aiModelsPage.BackRequested += () => ShowPage(StartupPage.Home);
+        _aiModelsPage.CountsChanged += UpdateAiModelsButtonBadge;
         _host = new ContentControl { Content = _homePage };
 
         _messageText = new TextBlock
@@ -349,10 +362,10 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         right.Children.Add(_messageStrip);
         right.Children.Add(_host);
 
-        Control sidebar = BuildSidebar();
+        Control topBar = BuildTopBar();
         var root = new DockPanel();
-        DockPanel.SetDock(sidebar, Dock.Left);
-        root.Children.Add(sidebar);
+        DockPanel.SetDock(topBar, Dock.Top);
+        root.Children.Add(topBar);
         root.Children.Add(right);
 
         // The loading overlay sits on top of everything: it blocks clicks while a project is opening / being created / deleted.
@@ -369,40 +382,64 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         _loadingOverlay = new Border
         {
             IsVisible = false,
-            Background = new SolidColorBrush(Color.FromArgb(214, 13, 13, 13)),
-            Child = new StackPanel
+            Child = new Grid
             {
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Spacing = 14,
                 Children =
                 {
-                    new Spinner(36, ThemeColors.Primary[9]) { HorizontalAlignment = HorizontalAlignment.Center },
-                    _loadingText,
-                    new TextBlock
+                    // the scrim is the theme's own deepest surface (so the Neutral[15] text on it always reads), 84 % opaque like before
+                    new Border { Background = ThemeColors.Neutral[1], Opacity = 0.84 },
+                    new StackPanel
                     {
-                        Text = "Large projects can take a moment.",
-                        FontSize = 11,
-                        Foreground = ThemeColors.Neutral[10],
+                        VerticalAlignment = VerticalAlignment.Center,
                         HorizontalAlignment = HorizontalAlignment.Center,
+                        Spacing = 14,
+                        Children =
+                        {
+                            new Spinner(36, ThemeColors.Primary[9]) { HorizontalAlignment = HorizontalAlignment.Center },
+                            _loadingText,
+                            new TextBlock
+                            {
+                                Text = "Large projects can take a moment.",
+                                FontSize = 11,
+                                Foreground = ThemeColors.Neutral[10],
+                                HorizontalAlignment = HorizontalAlignment.Center,
+                            },
+                        },
                     },
                 },
             },
         };
 
-        var layers = new Grid();
+        var layers = new Grid { Focusable = true };
         layers.Children.Add(root);
         layers.Children.Add(_loadingOverlay);
         window.Content = layers;
 
         window.AddHandler(InputElement.KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        window.Closing += (_, e) =>
+        {
+            if (!_completed && !_allowCloseWhileDownloading && AiInstallService.Instance.HasActiveInstalls)
+            {
+                e.Cancel = true;
+                if (!_promptingDownloadClose)
+                    _ = HandleDownloadCloseAsync(window);
+            }
+        };
         window.Closed += (_, _) =>
         {
             SettingsStore.Instance.Changed -= OnSettingsChanged;
             RecentProjectsStore.Instance.Changed -= OnRecentChanged;
+            _aiModelsPage.Dispose();
             _lifeCts.Cancel();
             Complete(new StartupChoice(StartupAction.Quit)); // closed without a choice = the app exits
         };
+        // Clicking on empty space (or a project row) should leave a text box. Avalonia keeps the focus there otherwise, since none of those are focusable.
+        // Clicks on a button or another control move the focus on their own before this runs, so only a still-focused text box is cleared.
+        window.AddHandler(InputElement.PointerPressedEvent, (object? _, PointerPressedEventArgs e) =>
+        {
+            if (window.FocusManager?.GetFocusedElement() is TextBox && (e.Source as Visual)?.FindAncestorOfType<TextBox>(true) == null)
+                layers.Focus(); // this version has no ClearFocus: hand the focus to the (focusable) root panel instead
+        }, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
         window.Opened += (_, _) => FocusHome();
 
         _sortShown = (SettingsStore.Instance.Current.StartupSort, SettingsStore.Instance.Current.StartupSortReversed);
@@ -419,91 +456,199 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         _loadingOverlay.IsVisible = text != null;
     }
 
-    private Control BuildSidebar()
+    /// <summary>The horizontal bar at the top: logo + name + version on the left, New / Open next to them, Settings on the right.</summary>
+    private Control BuildTopBar()
     {
         string version = typeof(StartupWindow).Assembly.GetName().Version?.ToString(3) ?? "?";
 
         var newButton = MakeButton("New project", StartupIcons.Plus, primary: true);
+        newButton.HorizontalAlignment = HorizontalAlignment.Left;
         newButton.Click += (_, _) => ShowPage(StartupPage.New);
 
         var openButton = MakeButton("Open project...", StartupIcons.FolderOpen);
+        openButton.HorizontalAlignment = HorizontalAlignment.Left;
         openButton.Click += async (_, _) => await PickAndOpenAsync();
 
-        var settingsButton = MakeButton("Settings", StartupIcons.Gear);
+        (int installedAi, int totalAi) = _aiModelsPage.Counts;
+        _aiModelsCountText = new TextBlock
+        {
+            Text = $"{installedAi}/{totalAi}",
+            FontSize = 10,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = ThemeColors.Neutral[11],
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var aiCountPill = new Border
+        {
+            Background = ThemeColors.Neutral[3],
+            BorderBrush = ThemeColors.Neutral[4],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(6, 1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _aiModelsCountText,
+        };
+        _aiModelsButton = MakeButton("AI Models", StartupIcons.Sparkles, ghost: true);
+        _aiModelsButton.HorizontalAlignment = HorizontalAlignment.Right;
+        _aiModelsButton.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 7,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                StartupIcons.Labeled(StartupIcons.Sparkles, "AI Models", ThemeColors.Neutral[14], 15, 8, 13),
+                aiCountPill,
+            },
+        };
+        ToolTip.SetTip(_aiModelsButton, "Install or manage optional local AI tools");
+        _aiModelsButton.Click += (_, _) => ShowPage(_page == StartupPage.AiModels ? StartupPage.Home : StartupPage.AiModels);
+
+        var settingsButton = MakeButton("Settings", StartupIcons.Gear, ghost: true);
+        settingsButton.HorizontalAlignment = HorizontalAlignment.Right;
         ToolTip.SetTip(settingsButton, "Settings (Ctrl+,)");
         settingsButton.Click += (_, _) => SettingsWindow.Instance.Show(origin: SettingsOrigin.Startup);
 
-        var logo = new Border
+        var rightActions = new StackPanel
         {
-            Width = 28,
-            Height = 28,
-            CornerRadius = new CornerRadius(6),
-            Background = ThemeColors.Primary[8],
-            Child = StartupIcons.Make(StartupIcons.Project, ThemeColors.Neutral[15], 16),
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { _aiModelsButton, settingsButton },
         };
-        ((Control)logo.Child).HorizontalAlignment = HorizontalAlignment.Center;
+
+        // The brand mark: the SparkyEdit icon
+        Control logo = global::SparkyEdit.AppIcon.CreateLogo(32);
+
+        // The version as a small pill next to the name
+        var versionBadge = new Border
+        {
+            Background = ThemeColors.Neutral[3],
+            BorderBrush = ThemeColors.Neutral[4],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(7, 1, 7, 2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = "v" + version, FontSize = 10, Foreground = ThemeColors.Neutral[10] },
+        };
 
         var title = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 10,
+            VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 logo,
                 new TextBlock
                 {
                     Text = "SparkyEdit",
-                    FontSize = 20,
+                    FontSize = 18,
                     FontWeight = FontWeight.SemiBold,
                     Foreground = ThemeColors.Neutral[15],
                     VerticalAlignment = VerticalAlignment.Center,
                 },
+                versionBadge,
             },
         };
 
-        var top = new StackPanel
+        // The brand is a button too: a click goes back to the start page (the project list).
+        var brand = new Border
         {
-            Spacing = 8,
-            Children =
-            {
-                title,
-                new TextBlock { Text = "v" + version, FontSize = 11, Foreground = ThemeColors.Neutral[9], Margin = new Thickness(38, 0, 0, 16) },
-                newButton,
-                openButton,
-            },
+            Child = title,
+            Background = Brushes.Transparent, // a transparent fill is what makes the empty parts clickable
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(8, 4),
+            Margin = new Thickness(-8, -4), // the padding does not move the layout
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
         };
-        var bottom = new StackPanel { Spacing = 8, Children = { settingsButton } };
+        ToolTip.SetTip(brand, "Start page");
+        brand.PointerEntered += (_, _) => brand.Background = ThemeColors.Neutral[3];
+        brand.PointerExited += (_, _) => brand.Background = Brushes.Transparent;
+        brand.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(brand).Properties.IsLeftButtonPressed)
+                return;
+            ShowPage(StartupPage.Home);
+            e.Handled = true;
+        };
 
-        var layout = new DockPanel { Margin = new Thickness(16) };
-        DockPanel.SetDock(bottom, Dock.Bottom);
-        layout.Children.Add(bottom);
-        layout.Children.Add(top);
+        // A thin vertical rule separates the brand from the actions
+        var divider = new Border
+        {
+            Width = 1,
+            Height = 22,
+            Margin = new Thickness(20, 0, 20, 0),
+            Background = ThemeColors.Neutral[4],
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { divider, newButton, openButton },
+        };
+
+        var layout = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"),
+            Margin = new Thickness(20, 12),
+        };
+        Grid.SetColumn(actions, 1);
+        Grid.SetColumn(rightActions, 3);
+        layout.Children.Add(brand);
+        layout.Children.Add(actions);
+        layout.Children.Add(rightActions);
 
         return new Border
         {
-            Width = 220,
             Background = ThemeColors.Neutral[1],
             BorderBrush = ThemeColors.Neutral[3],
-            BorderThickness = new Thickness(0, 0, 1, 0),
+            BorderThickness = new Thickness(0, 0, 0, 1),
             Child = layout,
         };
     }
 
-    private static Button MakeButton(string text, IconDrawAction icon, bool primary = false)
+    /// <summary>A button with the icon + text on it. Primary = the accent fill; ghost = no fill or border until hovered (for quiet actions like Settings);
+    /// otherwise a raised dark button. All three get their own hover / pressed colours, so the Fluent template's grey does not leak in.</summary>
+    private static Button MakeButton(string text, IconDrawAction icon, bool primary = false, bool ghost = false)
     {
         IBrush foreground = primary ? ThemeColors.Neutral[15] : ThemeColors.Neutral[14];
+        IBrush fill = primary ? ThemeColors.Primary[8] : ghost ? Brushes.Transparent : ThemeColors.Neutral[3];
+        IBrush fillHover = primary ? ThemeColors.Primary[9] : ghost ? ThemeColors.Neutral[3] : ThemeColors.Neutral[4];
+        IBrush fillPressed = primary ? ThemeColors.Primary[7] : ghost ? ThemeColors.Neutral[4] : ThemeColors.Neutral[5];
+        IBrush border = primary || ghost ? Brushes.Transparent : ThemeColors.Neutral[5];
+        IBrush borderHover = primary || ghost ? Brushes.Transparent : ThemeColors.Neutral[7];
+
         var button = new Button
         {
-            Content = StartupIcons.Labeled(icon, text, foreground),
-            Padding = new Thickness(12, 7),
+            Content = StartupIcons.Labeled(icon, text, foreground, 15, 8, 13),
+            Padding = new Thickness(14, 0),
+            Height = 34,
+            MinHeight = 34,
+            CornerRadius = new CornerRadius(7),
+            FontWeight = primary ? FontWeight.SemiBold : FontWeight.Medium,
+            Background = fill,
+            Foreground = foreground,
+            BorderBrush = border,
+            BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
+            VerticalContentAlignment = VerticalAlignment.Center,
         };
-        if (primary)
-        {
-            button.Background = ThemeColors.Primary[8];
-            button.Foreground = ThemeColors.Neutral[15];
-        }
+        button.Resources["ButtonBackground"] = fill;
+        button.Resources["ButtonBackgroundPointerOver"] = fillHover;
+        button.Resources["ButtonBackgroundPressed"] = fillPressed;
+        button.Resources["ButtonBorderBrush"] = border;
+        button.Resources["ButtonBorderBrushPointerOver"] = borderHover;
+        button.Resources["ButtonBorderBrushPressed"] = borderHover;
+        button.Resources["ButtonForeground"] = foreground;
+        button.Resources["ButtonForegroundPointerOver"] = foreground;
+        button.Resources["ButtonForegroundPressed"] = foreground;
         return button;
     }
 
@@ -511,15 +656,80 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
 
     private Control BuildHomePage()
     {
+        const double ToolbarHeight = 36;
+        const double ToolbarRadius = 7; // same as the project rows below
+
+        // ---- search: a rounded field with the magnifier inside and a clear button that only shows while there is text ----
+        var clearButton = MakeFlatButton(StartupIcons.Make(StartupIcons.Close, ThemeColors.Neutral[11], 11), 24);
+        clearButton.IsVisible = false;
+        clearButton.Margin = new Thickness(0, 0, 5, 0);
+        ToolTip.SetTip(clearButton, "Clear search");
+
         _searchBox = new TextBox
         {
             PlaceholderText = "Search projects...",
-            FontSize = 12,
-            InnerLeftContent = new Border { Margin = new Thickness(10, 0, 0, 0), Child = StartupIcons.Make(StartupIcons.Search, ThemeColors.Neutral[10], 14) },
+            FontSize = 13,
+            Height = ToolbarHeight,
+            MinHeight = ToolbarHeight,
+            Padding = new Thickness(4, 0, 8, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            CornerRadius = new CornerRadius(ToolbarRadius),
+            Background = ThemeColors.Neutral[2],
+            Foreground = ThemeColors.Neutral[14],
+            BorderBrush = ThemeColors.Neutral[5],
+            BorderThickness = new Thickness(1),
+            InnerLeftContent = new Border { Margin = new Thickness(12, 0, 6, 0), Child = StartupIcons.Make(StartupIcons.Search, ThemeColors.Neutral[10], 15) },
+            InnerRightContent = clearButton,
         };
-        _searchBox.TextChanged += (_, _) => RebuildList();
+        // The Fluent template swaps these in on hover / focus; keep them dark, with the accent only on focus
+        _searchBox.Resources["TextControlBackgroundPointerOver"] = ThemeColors.Neutral[3];
+        _searchBox.Resources["TextControlBackgroundFocused"] = ThemeColors.Neutral[1];
+        _searchBox.Resources["TextControlBorderBrushPointerOver"] = ThemeColors.Neutral[7];
+        _searchBox.Resources["TextControlBorderBrushFocused"] = ThemeColors.Primary[8];
+        _searchBox.Resources["TextControlPlaceholderForeground"] = ThemeColors.Neutral[9];
+        _searchBox.Resources["TextControlPlaceholderForegroundPointerOver"] = ThemeColors.Neutral[10];
+        _searchBox.Resources["TextControlPlaceholderForegroundFocused"] = ThemeColors.Neutral[9];
+        _searchBox.TextChanged += (_, _) =>
+        {
+            clearButton.IsVisible = !string.IsNullOrEmpty(_searchBox.Text);
+            RebuildList();
+        };
+        clearButton.Click += (_, _) =>
+        {
+            _searchBox.Text = string.Empty;
+            _searchBox.Focus();
+        };
 
-        _sortBox = new ComboBox { ItemsSource = SortLabels, FontSize = 12, MinWidth = 120, VerticalAlignment = VerticalAlignment.Stretch };
+        // ---- sort: one grouped control ("Sort by [Last opened v] | [v Newest first]") instead of three loose widgets ----
+        _sortBox = new ComboBox
+        {
+            ItemsSource = SortLabels,
+            FontSize = 12,
+            MinWidth = 112,
+            Height = ToolbarHeight - 6,
+            MinHeight = ToolbarHeight - 6,
+            Padding = new Thickness(8, 0, 6, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            CornerRadius = new CornerRadius(ToolbarRadius - 2),
+            Background = Brushes.Transparent,
+            Foreground = ThemeColors.Neutral[14],
+            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+        };
+        foreach (string key in new[] { "ComboBoxBackground", "ComboBoxBackgroundUnfocused", "ComboBoxBackgroundFocused" })
+            _sortBox.Resources[key] = Brushes.Transparent;
+        foreach (string key in new[] { "ComboBoxBackgroundPointerOver", "ComboBoxBackgroundPressed" })
+            _sortBox.Resources[key] = ThemeColors.Neutral[4];
+        foreach (string key in new[] { "ComboBoxBorderBrush", "ComboBoxBorderBrushPointerOver", "ComboBoxBorderBrushPressed", "ComboBoxBorderBrushFocused" })
+            _sortBox.Resources[key] = Brushes.Transparent;
+        OpenDropDownBelow(_sortBox);
+        _sortBox.Resources["ComboBoxDropDownBackground"] = ThemeColors.Neutral[2];
+        _sortBox.Resources["ComboBoxDropDownBorderBrush"] = ThemeColors.Neutral[5];
+        _sortBox.Resources["ComboBoxItemBackgroundPointerOver"] = ThemeColors.Neutral[5];
+        _sortBox.Resources["ComboBoxItemBackgroundPressed"] = ThemeColors.Neutral[5];
+        _sortBox.Resources["ComboBoxItemBackgroundSelected"] = ThemeColors.Neutral[4];
+        _sortBox.Resources["ComboBoxItemBackgroundSelectedPointerOver"] = ThemeColors.Neutral[5];
+        _sortBox.Resources["ComboBoxItemBackgroundSelectedPressed"] = ThemeColors.Neutral[5];
         ToolTip.SetTip(_sortBox, "Sort projects by");
         _sortBox.SelectionChanged += (_, _) =>
         {
@@ -529,34 +739,112 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
             SettingsStore.Instance.Update(s => s with { StartupSort = sort });
         };
 
-        _sortDirection = new Button { Padding = new Thickness(10, 6), VerticalAlignment = VerticalAlignment.Stretch };
+        // MinWidth fits the longest label ("Smallest first"), so the group does not change width when the sort does
+        _sortDirection = MakeFlatButton(null, ToolbarHeight - 6);
+        _sortDirection.MinWidth = 126;
+        _sortDirection.Padding = new Thickness(10, 0);
+        _sortDirection.HorizontalContentAlignment = HorizontalAlignment.Center;
+        _sortDirection.CornerRadius = new CornerRadius(ToolbarRadius - 2);
         _sortDirection.Click += (_, _) => SettingsStore.Instance.Update(s => s with { StartupSortReversed = !s.StartupSortReversed });
 
-        var sortIcon = StartupIcons.Make(StartupIcons.SortDescending, ThemeColors.Neutral[10], 14);
-        sortIcon.Margin = new Thickness(0, 0, 8, 0);
+        var sortCaption = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 7,
+            Margin = new Thickness(9, 0, 4, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Children =
+            {
+                StartupIcons.Make(StartupIcons.SortDescending, ThemeColors.Neutral[10], 14),
+                new TextBlock { Text = "Sort by", FontSize = 11, Foreground = ThemeColors.Neutral[10], VerticalAlignment = VerticalAlignment.Center },
+            },
+        };
+        var divider = new Border
+        {
+            Width = 1,
+            Margin = new Thickness(3, 7),
+            Background = ThemeColors.Neutral[5],
+        };
+
+        var sortGroup = new Border
+        {
+            Height = ToolbarHeight,
+            Padding = new Thickness(2),
+            CornerRadius = new CornerRadius(ToolbarRadius),
+            Background = ThemeColors.Neutral[2],
+            BorderBrush = ThemeColors.Neutral[5],
+            BorderThickness = new Thickness(1),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { sortCaption, _sortBox, divider, _sortDirection },
+            },
+        };
 
         var toolbar = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"),
-            Margin = new Thickness(20, 16, 20, 8),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Margin = new Thickness(20, 16, 20, 10),
         };
-        _sortBox.Margin = new Thickness(0, 0, 6, 0);
-        _searchBox.Margin = new Thickness(0, 0, 14, 0);
-        Grid.SetColumn(sortIcon, 1);
-        Grid.SetColumn(_sortBox, 2);
-        Grid.SetColumn(_sortDirection, 3);
+        _searchBox.Margin = new Thickness(0, 0, 12, 0);
+        Grid.SetColumn(sortGroup, 1);
         toolbar.Children.Add(_searchBox);
-        toolbar.Children.Add(sortIcon);
-        toolbar.Children.Add(_sortBox);
-        toolbar.Children.Add(_sortDirection);
+        toolbar.Children.Add(sortGroup);
 
-        _listPanel = new StackPanel { Spacing = 2, Margin = new Thickness(14, 0, 14, 16) };
+        _listPanel = new StackPanel { Spacing = 2, Margin = new Thickness(14, 0, 14, 16), Background = Brushes.Transparent };
 
-        var page = new DockPanel();
+        var page = new DockPanel { Background = Brushes.Transparent };
+        // A click on empty space (not on a row, button, text box or scroll bar) clears the selection. Rows mark their own clicks as handled.
+        page.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(page).Properties.IsLeftButtonPressed || e.Handled)
+                return;
+            var source = e.Source as Visual;
+            if (source?.FindAncestorOfType<Button>() != null
+                || source?.FindAncestorOfType<TextBox>() != null
+                || source?.FindAncestorOfType<Avalonia.Controls.Primitives.ScrollBar>() != null)
+                return;
+            if (_selectedPath != null)
+            {
+                _selectedPath = null;
+                UpdateSelection();
+            }
+        };
         DockPanel.SetDock(toolbar, Dock.Top);
         page.Children.Add(toolbar);
         page.Children.Add(new ScrollViewer { Content = _listPanel });
         return page;
+    }
+
+    /// <summary>A borderless button that only shows a fill on hover / press: for the controls inside the search and sort fields.
+    /// <paramref name="content"/> may be null when it is set later. Square (<paramref name="height"/> x <paramref name="height"/>) when it has content now.</summary>
+    private static Button MakeFlatButton(Control? content, double height)
+    {
+        var button = new Button
+        {
+            Content = content,
+            Height = height,
+            MinHeight = height,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(5),
+            Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = ThemeColors.Neutral[13],
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        if (content != null)
+            button.Width = height;
+        button.Resources["ButtonBackground"] = Brushes.Transparent;
+        button.Resources["ButtonBackgroundPointerOver"] = ThemeColors.Neutral[4];
+        button.Resources["ButtonBackgroundPressed"] = ThemeColors.Neutral[5];
+        button.Resources["ButtonBorderBrush"] = Brushes.Transparent;
+        button.Resources["ButtonBorderBrushPointerOver"] = Brushes.Transparent;
+        button.Resources["ButtonBorderBrushPressed"] = Brushes.Transparent;
+        return button;
     }
 
     private static string DirectionLabel(StartupSort sort, bool reversed) => sort switch
@@ -579,7 +867,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
 
         string label = DirectionLabel(settings.StartupSort, settings.StartupSortReversed);
         _sortDirection.Content = StartupIcons.Labeled(
-            StartupIcons.Choose(settings.StartupSortReversed, StartupIcons.ChevronUp, StartupIcons.ChevronDown), label, ThemeColors.Neutral[13], 12, 6, 11);
+            StartupIcons.Choose(settings.StartupSortReversed, StartupIcons.ChevronUp, StartupIcons.ChevronDown), label, ThemeColors.Neutral[13], 12, 7, 12);
         ToolTip.SetTip(_sortDirection, "Reverse the order (" + label + ")");
     }
 
@@ -662,8 +950,12 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
             _listPanel.Children.Add(ScanFooter());
         }
 
-        if (_selectedPath == null || !_visibleRows.ContainsKey(_selectedPath))
-            _selectedPath = _visibleOrder.Count > 0 ? _visibleOrder[0] : null;
+        // Nothing is selected by default. The selection is dropped when its row is gone. While searching, the first match is
+        // selected so that typing a name and pressing Enter still opens it. Up / Down select from the top when nothing is selected.
+        if (_selectedPath != null && !_visibleRows.ContainsKey(_selectedPath))
+            _selectedPath = null;
+        if (_selectedPath == null && searching && _visibleOrder.Count > 0)
+            _selectedPath = _visibleOrder[0];
         UpdateSelection();
     }
 
@@ -720,18 +1012,22 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         bool missing = status.Status == RowStatus.Missing;
         bool broken = missing || status.Status == RowStatus.Unreadable;
 
+        // The picture of the playhead frame at the last save (ProjectThumbnail). The letter tile is what shows until it is loaded,
+        // and stays when there is none (a project saved by an older build, or never saved with the viewer open).
         var tile = new Border
         {
-            Width = 38,
-            Height = 38,
-            CornerRadius = new CornerRadius(7),
+            Width = ThumbWidth,
+            Height = ThumbHeight,
+            CornerRadius = new CornerRadius(8),
+            ClipToBounds = true,
             Background = broken ? ThemeColors.Neutral[5] : ThemeColors.Primary[8],
             VerticalAlignment = VerticalAlignment.Center,
         };
         if (broken)
         {
-            Control warning = StartupIcons.Make(StartupIcons.Warning, ThemeColors.Danger[9], 18);
+            Control warning = StartupIcons.Make(StartupIcons.Warning, ThemeColors.Danger[9], 36);
             warning.HorizontalAlignment = HorizontalAlignment.Center;
+            warning.VerticalAlignment = VerticalAlignment.Center;
             tile.Child = warning;
         }
         else
@@ -739,12 +1035,13 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
             tile.Child = new TextBlock
             {
                 Text = row.Name.Length > 0 ? char.ToUpperInvariant(row.Name[0]).ToString() : "?",
-                FontSize = 16,
+                FontSize = 52,
                 FontWeight = FontWeight.SemiBold,
                 Foreground = ThemeColors.Neutral[15],
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            LoadThumbnail(row.Path, tile);
         }
 
         // name line: [pin] Name
@@ -752,7 +1049,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         var nameText = new TextBlock
         {
             Text = row.Name,
-            FontSize = 13,
+            FontSize = 20,
             FontWeight = FontWeight.SemiBold,
             Foreground = ThemeColors.Neutral[15],
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -761,8 +1058,8 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         Grid.SetColumn(nameText, 1);
         if (row.IsPinned)
         {
-            Control pinIcon = StartupIcons.Make(StartupIcons.PinFilled, ThemeColors.Primary[9], 12);
-            pinIcon.Margin = new Thickness(0, 0, 6, 0);
+            Control pinIcon = StartupIcons.Make(StartupIcons.PinFilled, ThemeColors.Primary[9], 16);
+            pinIcon.Margin = new Thickness(0, 0, 8, 0);
             ToolTip.SetTip(pinIcon, "Pinned");
             nameLine.Children.Add(pinIcon);
         }
@@ -770,12 +1067,12 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
 
         // path line: [folder] path
         var pathLine = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        Control pathIcon = StartupIcons.Make(StartupIcons.Folder, ThemeColors.Neutral[9], 12);
-        pathIcon.Margin = new Thickness(0, 0, 6, 0);
+        Control pathIcon = StartupIcons.Make(StartupIcons.Folder, ThemeColors.Neutral[9], 15);
+        pathIcon.Margin = new Thickness(0, 0, 7, 0);
         var pathText = new TextBlock
         {
             Text = TrimMiddle(row.Path, 78),
-            FontSize = 11,
+            FontSize = 13,
             Foreground = ThemeColors.Neutral[9],
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
@@ -784,15 +1081,15 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         pathLine.Children.Add(pathIcon);
         pathLine.Children.Add(pathText);
 
-        var lines = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0) };
+        var lines = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20, 0, 8, 0) };
         lines.Children.Add(nameLine);
         lines.Children.Add(pathLine);
         lines.Children.Add(InfoLine(row, status));
 
         var buttons = new StackPanel
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 4,
+            Orientation = Orientation.Horizontal, // one bar: Pin, Edit, Show in folder, Delete
+            Spacing = 8,
             VerticalAlignment = VerticalAlignment.Center,
             Opacity = 0, // shown while the row is hovered or selected (UpdateRowVisuals)
         };
@@ -814,21 +1111,32 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         show.Click += (_, _) => ShowInFolder(row.Path);
         buttons.Children.Add(show);
 
-        Button delete = SmallButton(StartupIcons.Trash, missing ? "Remove" : "Delete", ThemeColors.Danger[9]);
+        Button delete = SmallButton(StartupIcons.Trash, missing ? "Remove" : "Delete", ThemeColors.Danger[9], danger: true);
         ToolTip.SetTip(delete, missing ? "The file is gone. Removes this entry from the list." : "Permanently deletes this project from your disk (Del).");
         delete.Click += (_, _) => ConfirmDelete(row);
         buttons.Children.Add(delete);
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        foreach (Control child in buttons.Children)
+        {
+            if (child is Button b)
+            {
+                b.HorizontalAlignment = HorizontalAlignment.Left;
+                b.HorizontalContentAlignment = HorizontalAlignment.Center;
+            }
+        }
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), VerticalAlignment = VerticalAlignment.Center };
+        // The buttons sit in the same column as the name / path / info lines, as the last line under them
+        buttons.Margin = new Thickness(0, 6, 0, 0);
+        lines.Children.Add(buttons);
         Grid.SetColumn(lines, 1);
-        Grid.SetColumn(buttons, 2);
         grid.Children.Add(tile);
         grid.Children.Add(lines);
-        grid.Children.Add(buttons);
 
         var border = new Border
         {
-            Padding = new Thickness(10, 8),
+            Padding = new Thickness(14, 12),
+            MinHeight = RowMinHeight, // 50% taller than the old 115 px row; the thumbnail and text are scaled up to fill it
             CornerRadius = new CornerRadius(7),
             Background = Brushes.Transparent,
             BorderBrush = Brushes.Transparent,
@@ -872,7 +1180,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
     /// <summary>The line of small facts under the path: edited, size, last opened, created, a recovery copy, or what is wrong.</summary>
     private static Control InfoLine(Row row, StatusInfo status)
     {
-        var panel = new WrapPanel { Orientation = Orientation.Horizontal };
+        var panel = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, -16, 0) }; // cancels the last chip's right margin so Created does not wrap early
 
         void Add(Control icon, string text, IBrush brush, string? tip = null)
         {
@@ -880,8 +1188,8 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 5,
-                Margin = new Thickness(0, 1, 16, 0),
-                Children = { icon, new TextBlock { Text = text, FontSize = 11, Foreground = brush, VerticalAlignment = VerticalAlignment.Center } },
+                Margin = new Thickness(0, 2, 16, 0), // tight enough that Edited / size / Opened / Created stay on one line
+                Children = { icon, new TextBlock { Text = text, FontSize = 13, Foreground = brush, VerticalAlignment = VerticalAlignment.Center } },
             };
             if (tip != null)
                 ToolTip.SetTip(chip, tip);
@@ -891,7 +1199,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         void AddIcon(IconDrawAction icon, string text, IBrush? brush = null, string? tip = null)
         {
             brush ??= ThemeColors.Neutral[10];
-            Add(StartupIcons.Make(icon, brush, 12), text, brush, tip);
+            Add(StartupIcons.Make(icon, brush, 15), text, brush, tip);
         }
 
         bool hasOpened = DateTime.TryParse(row.LastOpenedUtc, null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTime opened);
@@ -899,7 +1207,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         switch (status.Status)
         {
             case RowStatus.Checking:
-                Add(new Spinner(12, ThemeColors.Neutral[10]) { VerticalAlignment = VerticalAlignment.Center }, "Checking...", ThemeColors.Neutral[10]);
+                Add(new Spinner(15, ThemeColors.Neutral[10]) { VerticalAlignment = VerticalAlignment.Center }, "Checking...", ThemeColors.Neutral[10]);
                 return panel;
 
             case RowStatus.Missing:
@@ -933,13 +1241,98 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         return panel;
     }
 
-    private static Button SmallButton(IconDrawAction icon, string text, IBrush? color = null) =>
-        new()
+    /// <summary>The small action buttons under a project row (Pin, Edit, Show in folder, Delete): a soft raised pill with a thin outline,
+    /// lighter on hover. The danger one (Delete) is tinted red at rest and a stronger red on hover.</summary>
+    private static Button SmallButton(IconDrawAction icon, string text, IBrush? color = null, bool danger = false)
+    {
+        IBrush fill = danger ? ThemeColors.Danger[1] : ThemeColors.Neutral[3];
+        IBrush fillHover = danger ? ThemeColors.Danger[3] : ThemeColors.Neutral[5];
+        IBrush fillPressed = danger ? ThemeColors.Danger[2] : ThemeColors.Neutral[4];
+        IBrush border = danger ? ThemeColors.Danger[3] : ThemeColors.Neutral[5];
+        IBrush borderHover = danger ? ThemeColors.Danger[5] : ThemeColors.Neutral[8];
+        IBrush foreground = color ?? ThemeColors.Neutral[13];
+
+        var button = new Button
         {
-            Content = StartupIcons.Labeled(icon, text, color ?? ThemeColors.Neutral[13], 12, 5, 10),
-            Padding = new Thickness(8, 4),
-            Background = Brushes.Transparent,
+            Content = StartupIcons.Labeled(icon, text, foreground, 15, 8, 13),
+            Padding = new Thickness(13, 0),
+            Height = 32,
+            MinHeight = 32,
+            CornerRadius = new CornerRadius(8),
+            FontWeight = FontWeight.Medium,
+            Background = fill,
+            BorderBrush = border,
+            BorderThickness = new Thickness(1),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
         };
+        button.Resources["ButtonBackground"] = fill;
+        button.Resources["ButtonBackgroundPointerOver"] = fillHover;
+        button.Resources["ButtonBackgroundPressed"] = fillPressed;
+        button.Resources["ButtonBorderBrush"] = border;
+        button.Resources["ButtonBorderBrushPointerOver"] = borderHover;
+        button.Resources["ButtonBorderBrushPressed"] = borderHover;
+        button.Resources["ButtonForeground"] = foreground;
+        button.Resources["ButtonForegroundPointerOver"] = foreground;
+        button.Resources["ButtonForegroundPressed"] = foreground;
+        return button;
+    }
+
+    private const double ThumbWidth = 208;
+    private const double RowMinHeight = 140; // floor only; the content (thumbnail + padding) sets the real height, about 150 px
+    private const double ThumbHeight = 117; // 16:9 (the saved thumbnail is 320 px wide, so this stays sharp)
+
+    // path -> the picture and the file's write time it came from. A rebuilt list shows the cached picture at once (no flicker),
+    // then a background check swaps it when the thumbnail file has changed (a save while the window is open).
+    private readonly Dictionary<string, (DateTime Stamp, Bitmap Picture)> _thumbnails = new(StringComparer.OrdinalIgnoreCase);
+
+    private void LoadThumbnail(string projectPath, Border tile)
+    {
+        DateTime known = default;
+        if (_thumbnails.TryGetValue(projectPath, out var cached))
+        {
+            known = cached.Stamp;
+            ShowThumbnail(tile, cached.Picture);
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                string file = ProjectThumbnail.PathFor(projectPath);
+                var info = new FileInfo(file);
+                if (!info.Exists || info.LastWriteTimeUtc == known)
+                    return;
+
+                DateTime stamp = info.LastWriteTimeUtc;
+                Bitmap picture;
+                using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    picture = new Bitmap(stream);
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _thumbnails[projectPath] = (stamp, picture);
+                    ShowThumbnail(tile, picture);
+                });
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[Startup] thumbnail of {projectPath}: {ex.Message}"); // keep the letter tile
+            }
+        });
+    }
+
+    private static void ShowThumbnail(Border tile, Bitmap picture)
+    {
+        tile.Background = Brushes.Black;
+        tile.Child = new Image { Source = picture, Stretch = Stretch.UniformToFill, Width = ThumbWidth, Height = ThumbHeight };
+    }
+
+    // selected row: a faint blue wash over the background and a soft blue outline (one brush per theme; the row picks the one of the theme it is styled in)
+    private static readonly IBrush SelectedRowFillDark = new SolidColorBrush(Color.FromRgb(0x14, 0x20, 0x2d));
+    private static readonly IBrush SelectedRowFillLight = new SolidColorBrush(Color.FromRgb(0xdc, 0xeb, 0xf8));
+    private static readonly IBrush SelectedRowBorder = new SolidColorBrush(Color.FromArgb(0x99, 0x26, 0x81, 0xC7));
+    private static IBrush SelectedRowFill => ThemeColors.IsLight ? SelectedRowFillLight : SelectedRowFillDark;
 
     /// <summary>Hover and selection look of every row. Only rows whose state changed are touched, so nothing repaints needlessly (no flicker).</summary>
     private void UpdateRowVisuals()
@@ -953,8 +1346,8 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
                 continue;
             _rowVisual[path] = state;
 
-            border.Background = state == 2 ? ThemeColors.Neutral[3] : state == 1 ? ThemeColors.Neutral[2] : Brushes.Transparent;
-            border.BorderBrush = state == 2 ? ThemeColors.Primary[6] : state == 1 ? ThemeColors.Neutral[5] : Brushes.Transparent;
+            border.Background = state == 2 ? SelectedRowFill : state == 1 ? ThemeColors.Neutral[2] : Brushes.Transparent;
+            border.BorderBrush = state == 2 ? SelectedRowBorder : state == 1 ? ThemeColors.Neutral[4] : Brushes.Transparent;
 
             // The buttons stay clickable; they are only invisible. Toggling hit-testing under the pointer is what made the row flicker.
             if (_rowButtons.TryGetValue(path, out Control? buttons))
@@ -1011,7 +1404,12 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
 
     private Control BuildNewPage()
     {
-        _nameBox = new TextBox { Text = "Untitled", FontSize = 12 };
+        const double InputHeight = 38;
+        const double InputFont = 14;
+
+        Action RefreshPresets = () => { }; // replaced by BuildPresetRow below; the resolution boxes call it when they change
+
+        _nameBox = new TextBox { Text = "Untitled", FontSize = InputFont, MinHeight = InputHeight, VerticalContentAlignment = VerticalAlignment.Center };
         _nameBox.TextChanged += (_, _) =>
         {
             _nameTouched = true;
@@ -1019,29 +1417,69 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         };
 
         _sampleBox = MakeSampleRateBox(ProjectAudio.DefaultSampleRate);
+        _sampleBox.FontSize = InputFont;
+        _sampleBox.MinHeight = InputHeight;
+        _sampleBox.MinWidth = 0;
+        _sampleBox.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _sampleBox.SelectionChanged += (_, _) => UpdateNewPage();
 
         _rateBox = new ComboBox
         {
             ItemsSource = FrameRates.Select(FrameRateLabel).ToList(),
             SelectedIndex = Array.IndexOf(FrameRates, FrameRate.Fps30),
-            MinWidth = 160,
-            FontSize = 12,
+            MinWidth = 0,
+            MinHeight = InputHeight,
+            FontSize = InputFont,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
+        _rateBox.SelectionChanged += (_, _) => UpdateNewPage();
 
         (_widthBox, _heightBox) = (MakeResolutionBox(ProjectResolution.DefaultWidth), MakeResolutionBox(ProjectResolution.DefaultHeight));
-        _widthBox.ValueChanged += (_, _) => UpdateNewPage();
-        _heightBox.ValueChanged += (_, _) => UpdateNewPage();
+        foreach (NumericUpDown box in new[] { _widthBox, _heightBox })
+        {
+            box.FontSize = InputFont;
+            box.MinHeight = InputHeight;
+            box.MinWidth = 130;
+            box.ValueChanged += (_, _) =>
+            {
+                UpdateNewPage();
+                RefreshPresets();
+            };
+        }
 
-        _folderBox = new TextBox { FontSize = 12, HorizontalAlignment = HorizontalAlignment.Stretch };
+        _folderBox = new TextBox { FontSize = InputFont, MinHeight = InputHeight, VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch };
         _folderBox.TextChanged += (_, _) => UpdateNewPage();
         _folderBox.AddHandler(InputElement.KeyDownEvent, (_, _) => _folderChosenByUser = true, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        StyleInput(_nameBox);
+        StyleInput(_folderBox);
+        StyleInput(_rateBox);
+        StyleInput(_sampleBox);
 
         var browse = new Button
         {
-            Content = StartupIcons.Labeled(StartupIcons.FolderOpen, "Browse...", fontSize: 11),
-            Padding = new Thickness(12, 6),
-            Margin = new Thickness(8, 0, 0, 0),
+            Content = StartupIcons.Labeled(StartupIcons.FolderOpen, "Browse...", ThemeColors.Neutral[14], 16, 9, 13),
+            Padding = new Thickness(18, 0),
+            Height = InputHeight,
+            MinHeight = InputHeight,
+            Margin = new Thickness(10, 0, 0, 0),
+            CornerRadius = new CornerRadius(8),
+            FontWeight = FontWeight.Medium,
+            Background = ThemeColors.Neutral[4],
+            BorderBrush = ThemeColors.Neutral[6],
+            BorderThickness = new Thickness(1),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
         };
+        browse.Resources["ButtonBackground"] = ThemeColors.Neutral[4];
+        browse.Resources["ButtonBackgroundPointerOver"] = ThemeColors.Neutral[5];
+        browse.Resources["ButtonBackgroundPressed"] = ThemeColors.Neutral[3];
+        browse.Resources["ButtonBorderBrush"] = ThemeColors.Neutral[6];
+        browse.Resources["ButtonBorderBrushPointerOver"] = ThemeColors.Neutral[8];
+        browse.Resources["ButtonBorderBrushPressed"] = ThemeColors.Neutral[8];
+        browse.Resources["ButtonForeground"] = ThemeColors.Neutral[14];
+        browse.Resources["ButtonForegroundPointerOver"] = ThemeColors.Neutral[15];
+        browse.Resources["ButtonForegroundPressed"] = ThemeColors.Neutral[14];
         browse.Click += async (_, _) =>
         {
             string current = _folderBox.Text?.Trim() ?? string.Empty;
@@ -1057,87 +1495,613 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         folderRow.Children.Add(browse);
         folderRow.Children.Add(_folderBox);
 
-        _previewText = new TextBlock { FontSize = 11, Foreground = ThemeColors.Neutral[13], TextWrapping = TextWrapping.Wrap };
-        _noteText = new TextBlock { FontSize = 11, Foreground = ThemeColors.Neutral[10], TextWrapping = TextWrapping.Wrap };
-        _errorText = new TextBlock { FontSize = 11, Foreground = ThemeColors.Danger[10], TextWrapping = TextWrapping.Wrap };
+        _previewText = new TextBlock { FontSize = 12, Foreground = ThemeColors.Neutral[13], TextWrapping = TextWrapping.Wrap };
+        _noteText = new TextBlock { FontSize = 12, Foreground = ThemeColors.Neutral[10], TextWrapping = TextWrapping.Wrap };
+        _errorText = new TextBlock { FontSize = 12, Foreground = ThemeColors.Danger[10], TextWrapping = TextWrapping.Wrap };
 
-        var back = new Button { Content = StartupIcons.Labeled(StartupIcons.Back, "Back"), Padding = new Thickness(16, 7) };
+        var back = new Button
+        {
+            Content = StartupIcons.Labeled(StartupIcons.Back, "Back", ThemeColors.Neutral[13], 16, 9, 14),
+        };
+        StyleGhostButton(back);
         back.Click += (_, _) => ShowPage(StartupPage.Home);
         _createButton = new Button
         {
-            Content = StartupIcons.Labeled(StartupIcons.Check, "Create", ThemeColors.Neutral[15]),
-            Padding = new Thickness(16, 7),
-            Background = ThemeColors.Primary[8],
-            Foreground = ThemeColors.Neutral[15],
+            Content = StartupIcons.Labeled(StartupIcons.Check, "Create project", ThemeColors.Neutral[15], 16, 9, 14),
         };
+        StylePrimaryButton(_createButton);
         _createButton.Click += (_, _) => CreateProject();
 
-        var buttons = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 12, 0, 0),
-            Children = { back, _createButton },
-        };
+        // ---- left side: the form, no card, sections separated by a caption and a hairline ----
 
-        Control Field(IconDrawAction icon, string label, Control control) =>
-            new StackPanel
-            {
-                Spacing = 4,
-                Children =
-                {
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        Spacing = 7,
-                        Children =
-                        {
-                            StartupIcons.Make(icon, ThemeColors.Neutral[11], 13),
-                            new TextBlock { Text = label, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = ThemeColors.Neutral[14], VerticalAlignment = VerticalAlignment.Center },
-                        },
-                    },
-                    control,
-                },
-            };
+        var presets = BuildPresetRow(_widthBox, _heightBox);
+        Control presetRow = presets.Row;
+        RefreshPresets = presets.Refresh;
 
-        var heading = new StackPanel
+        Control resolutionControl = MakeResolutionControl(_widthBox, _heightBox, presetRow);
+
+        Control heading = MakeHeading(StartupIcons.Project, "New project", "Choose a name, the format and where to keep it.");
+
+        var form = new StackPanel
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 10,
+            Spacing = 30,
             Children =
             {
-                StartupIcons.Make(StartupIcons.Project, ThemeColors.Primary[9], 20),
-                new TextBlock { Text = "New project", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = ThemeColors.Neutral[15], VerticalAlignment = VerticalAlignment.Center },
+                heading,
+                Section("PROJECT", NewField("Name", _nameBox)),
+                Section(
+                    "FORMAT",
+                    NewField("Resolution", resolutionControl),
+                    Pair(NewField("Frame rate", _rateBox), NewField("Audio sample rate", _sampleBox))),
+                Section("LOCATION", NewField("Save in", folderRow)),
             },
         };
 
-        return new ScrollViewer
+        // ---- right side: a live preview of what is being created ----
+
+        Control preview = BuildPreviewCard("Will be saved as", [_previewText, _noteText, _errorText], out Action<string?, (int Width, int Height)?, string, string> showPreview);
+        _refreshNewSummary = () => showPreview(
+            _nameBox.Text,
+            ReadResolution(_widthBox, _heightBox),
+            _rateBox.SelectedItem as string ?? "-",
+            _sampleBox.SelectedItem as string ?? "-");
+
+        Control page = BuildFormPage(form, preview, back, _createButton);
+
+        _refreshNewSummary();
+        RefreshPresets();
+
+        return page;
+    }
+
+    // ---- building blocks shared by the New and Edit pages ----
+
+    private const double PreviewWidth = 300;
+
+    /// <summary>Big accent tile with an icon, the page title and a one-line subtitle.</summary>
+    private static Control MakeHeading(IconDrawAction icon, string title, string subtitle)
+    {
+        Control headingIcon = StartupIcons.Make(icon, ThemeColors.Neutral[15], 36);
+        headingIcon.HorizontalAlignment = HorizontalAlignment.Center;
+        headingIcon.VerticalAlignment = VerticalAlignment.Center;
+        return new StackPanel
         {
-            Content = new StackPanel
+            Orientation = Orientation.Horizontal,
+            Spacing = 16,
+            Children =
             {
-                Spacing = 16,
-                Margin = new Thickness(28, 24, 28, 16),
-                Children =
+                new Border
                 {
-                    heading,
-                    Field(StartupIcons.Pencil, "Name", _nameBox),
-                    Field(StartupIcons.Clock, "Frame rate", _rateBox),
-                    MakeField(StartupIcons.Project, "Resolution", ResolutionRow(_widthBox, _heightBox)),
-                    MakeField(StartupIcons.Disk, "Audio sample rate", _sampleBox),
-                    Field(StartupIcons.Folder, "Location", folderRow),
-                    new StackPanel
+                    Width = 56,
+                    Height = 56,
+                    CornerRadius = new CornerRadius(14),
+                    // flat accent tile, no gradient or edge highlight; the glyph fills most of it
+                    Background = ThemeColors.Primary[8],
+                    BorderThickness = new Thickness(0),
+                    Child = headingIcon,
+                },
+                new StackPanel
+                {
+                    Spacing = 2,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
                     {
-                        Spacing = 2,
-                        Children = { new TextBlock { Text = "Will be saved as:", FontSize = 11, Foreground = ThemeColors.Neutral[10] }, _previewText, _noteText, _errorText },
+                        new TextBlock { Text = title, FontSize = 26, FontWeight = FontWeight.SemiBold, Foreground = ThemeColors.Neutral[15] },
+                        new TextBlock { Text = subtitle, FontSize = 13, Foreground = ThemeColors.Neutral[10] },
                     },
-                    buttons,
                 },
             },
         };
     }
 
+    /// <summary>A form section: a small caption with a hairline, then its fields.</summary>
+    private static Control Section(string title, params Control[] children)
+    {
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        var caption = new TextBlock
+        {
+            Text = title,
+            FontSize = 11,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = ThemeColors.Neutral[9],
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+        };
+        var line = new Border { Height = 1, Background = ThemeColors.Neutral[4], VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(line, 1);
+        header.Children.Add(caption);
+        header.Children.Add(line);
+
+        var section = new StackPanel { Spacing = 18 };
+        section.Children.Add(header);
+        foreach (Control child in children)
+            section.Children.Add(child);
+        return section;
+    }
+
+    private static Control NewField(string label, Control control, string? hint = null)
+    {
+        var field = new StackPanel
+        {
+            Spacing = 7,
+            Children = { new TextBlock { Text = label, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = ThemeColors.Neutral[11] }, control },
+        };
+        if (hint != null)
+            field.Children.Add(new TextBlock { Text = hint, FontSize = 12, Foreground = ThemeColors.Neutral[9] });
+        return field;
+    }
+
+    private static Control Pair(Control left, Control right)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,20,*") };
+        Grid.SetColumn(right, 2);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+        return grid;
+    }
+
+    /// <summary>Quick sizes under the resolution boxes. Refresh highlights the one that matches the boxes.</summary>
+    private static (Control Row, Action Refresh) BuildPresetRow(NumericUpDown widthBox, NumericUpDown heightBox)
+    {
+        (string Label, int W, int H)[] presets =
+        [
+            ("720p", 1280, 720), ("1080p", 1920, 1080), ("1440p", 2560, 1440), ("4K", 3840, 2160), ("Vertical", 1080, 1920), ("Square", 1080, 1080),
+        ];
+        var presetButtons = new List<(Button Button, int W, int H)>();
+
+        void Refresh()
+        {
+            (int Width, int Height)? current = ReadResolution(widthBox, heightBox);
+            foreach (var (button, w, h) in presetButtons)
+            {
+                bool on = current != null && current.Value.Width == w && current.Value.Height == h;
+                button.Background = on ? ThemeColors.Primary[8] : Brushes.Transparent;
+                button.BorderBrush = on ? ThemeColors.Primary[8] : ThemeColors.Neutral[5];
+                button.Foreground = on ? ThemeColors.Neutral[15] : ThemeColors.Neutral[12];
+            }
+        }
+
+        var row = new WrapPanel { Orientation = Orientation.Horizontal };
+        foreach (var (label, w, h) in presets)
+        {
+            var button = new Button
+            {
+                Content = new TextBlock { Text = label, FontSize = 12 },
+                Padding = new Thickness(12, 5),
+                Margin = new Thickness(0, 0, 6, 6),
+                CornerRadius = new CornerRadius(14),
+                BorderThickness = new Thickness(1),
+            };
+            ToolTip.SetTip(button, $"{w} \u00D7 {h}");
+            int pw = w, ph = h;
+            button.Click += (_, _) =>
+            {
+                widthBox.Value = pw;
+                heightBox.Value = ph;
+            };
+            presetButtons.Add((button, w, h));
+            row.Children.Add(button);
+        }
+        Refresh();
+        return (row, Refresh);
+    }
+
+    private static Control MakeResolutionControl(NumericUpDown widthBox, NumericUpDown heightBox, Control presetRow) =>
+        new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 10,
+                    Children =
+                    {
+                        NumberField(widthBox),
+                        new TextBlock { Text = "\u00D7", FontSize = 16, Foreground = ThemeColors.Neutral[11], VerticalAlignment = VerticalAlignment.Center },
+                        NumberField(heightBox),
+                        new TextBlock { Text = "pixels", FontSize = 12, Foreground = ThemeColors.Neutral[9], VerticalAlignment = VerticalAlignment.Center },
+                    },
+                },
+                presetRow,
+            },
+        };
+
+    private static string AspectLabel(int w, int h)
+    {
+        int a = w, b = h;
+        while (b != 0)
+            (a, b) = (b, a % b);
+        int rw = w / a, rh = h / a;
+        return rw <= 21 && rh <= 21 ? $"{rw}:{rh}" : $"{(double)w / h:0.##}:1";
+    }
+
+    /// <summary>The card on the right: an aspect-ratio frame, the name, resolution / frame rate / audio, and a caption with free-form lines under it.
+    /// <paramref name="refresh"/> updates it (name, size or null when invalid, frame rate text, audio text).</summary>
+    private static Control BuildPreviewCard(string caption, Control[] detailLines, out Action<string?, (int Width, int Height)?, string, string> refresh)
+    {
+        var aspectText = new TextBlock
+        {
+            FontSize = 13,
+            Foreground = ThemeColors.Neutral[9],
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var aspectRect = new Border
+        {
+            Background = Brushes.Black,
+            BorderBrush = ThemeColors.Neutral[7],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(3),
+            ClipToBounds = true,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Width = 240,
+            Height = 135,
+            Child = aspectText,
+            Transitions = new Avalonia.Animation.Transitions
+            {
+                new Avalonia.Animation.DoubleTransition { Property = Layoutable.WidthProperty, Duration = TimeSpan.FromMilliseconds(160) },
+                new Avalonia.Animation.DoubleTransition { Property = Layoutable.HeightProperty, Duration = TimeSpan.FromMilliseconds(160) },
+            },
+        };
+        var stage = new Border { Height = 176, CornerRadius = new CornerRadius(8), Background = ThemeColors.Neutral[0], Child = aspectRect };
+
+        var nameTitle = new TextBlock { FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = ThemeColors.Neutral[15], TextTrimming = TextTrimming.CharacterEllipsis };
+        var sumRes = new TextBlock();
+        var sumRate = new TextBlock();
+        var sumAudio = new TextBlock();
+
+        Control Stat(string label, TextBlock value)
+        {
+            value.FontSize = 13;
+            value.FontWeight = FontWeight.SemiBold;
+            value.Foreground = ThemeColors.Neutral[14];
+            value.HorizontalAlignment = HorizontalAlignment.Right;
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            Grid.SetColumn(value, 1);
+            grid.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = ThemeColors.Neutral[10] });
+            grid.Children.Add(value);
+            return grid;
+        }
+
+        Control Divider() => new Border { Height = 1, Background = ThemeColors.Neutral[5], Opacity = 0.6 };
+
+        refresh = (nameText, size, rate, audio) =>
+        {
+            if (size is { } sz)
+            {
+                double scale = Math.Min(240.0 / sz.Width, 150.0 / sz.Height);
+                aspectRect.Width = Math.Max(28, Math.Round(sz.Width * scale));
+                aspectRect.Height = Math.Max(28, Math.Round(sz.Height * scale));
+                aspectText.Text = AspectLabel(sz.Width, sz.Height);
+                sumRes.Text = $"{sz.Width} \u00D7 {sz.Height}";
+            }
+            else
+            {
+                aspectText.Text = "?";
+                sumRes.Text = "Invalid size";
+            }
+
+            sumRate.Text = rate;
+            sumAudio.Text = audio;
+            string name = nameText?.Trim() ?? string.Empty;
+            nameTitle.Text = name.Length > 0 ? name : "Untitled";
+        };
+
+        var details = new StackPanel { Spacing = 4, Children = { new TextBlock { Text = caption, FontSize = 12, Foreground = ThemeColors.Neutral[10] } } };
+        foreach (Control line in detailLines)
+            details.Children.Add(line);
+
+        // A gradient stop holds a plain Color (not a brush), so it does not follow a theme switch by itself: it is re-coloured on ThemeColors.Changed.
+        var topStop = new GradientStop(ThemeColors.Neutral[4].Color, 0);
+        var bottomStop = new GradientStop(ThemeColors.Neutral[2].Color, 1);
+        void recolor()
+        {
+            topStop.Color = ThemeColors.Neutral[4].Color;
+            bottomStop.Color = ThemeColors.Neutral[2].Color;
+        }
+
+        var card = new Border
+        {
+            Width = PreviewWidth,
+            VerticalAlignment = VerticalAlignment.Top,
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(20),
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops = { topStop, bottomStop },
+            },
+            Child = new StackPanel
+            {
+                Spacing = 16,
+                Children =
+                {
+                    stage,
+                    nameTitle,
+                    Divider(),
+                    new StackPanel { Spacing = 10, Children = { Stat("Resolution", sumRes), Stat("Frame rate", sumRate), Stat("Audio", sumAudio) } },
+                    Divider(),
+                    details,
+                },
+            },
+        };
+        card.AttachedToVisualTree += (_, _) =>
+        {
+            ThemeColors.Changed += recolor;
+            recolor();
+        };
+        card.DetachedFromVisualTree += (_, _) => ThemeColors.Changed -= recolor;
+        return card;
+    }
+
+    /// <summary>Form on the left, preview card on the right, and Back / main action pinned to the bottom of the window (outside the scroll area).</summary>
+    private static Control BuildFormPage(Control form, Control preview, Button back, Button primary)
+    {
+        var columns = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions($"*,36,{PreviewWidth}"),
+            MaxWidth = 960,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(28, 28, 28, 24),
+        };
+        Grid.SetColumn(preview, 2);
+        columns.Children.Add(form);
+        columns.Children.Add(preview);
+
+        var footerRow = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            MaxWidth = 960,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Children = { back, primary },
+        };
+        Grid.SetColumn(primary, 2);
+        var footer = new Border
+        {
+            Background = ThemeColors.Neutral[1],
+            BorderBrush = ThemeColors.Neutral[3],
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(28, 14),
+            Child = footerRow,
+        };
+
+        var page = new DockPanel();
+        DockPanel.SetDock(footer, Dock.Bottom);
+        page.Children.Add(footer);
+        page.Children.Add(new ScrollViewer { Content = columns });
+        return page;
+    }
+
     // ---- resolution inputs (shared by the New and Edit pages) ----
+
+    /// <summary>Flat dark look for text boxes and combo boxes: soft border, lighter on hover, blue on focus, rounded corners.
+    /// Done with the Fluent theme's own resource keys on the control, so only this control changes.</summary>
+    private static void StyleInput(Control control)
+    {
+        var r = control.Resources;
+        // text box
+        r["TextControlBackground"] = ThemeColors.Neutral[1];
+        r["TextControlBackgroundPointerOver"] = ThemeColors.Neutral[2];
+        r["TextControlBackgroundFocused"] = ThemeColors.Neutral[1];
+        r["TextControlBorderBrush"] = ThemeColors.Neutral[5];
+        r["TextControlBorderBrushPointerOver"] = ThemeColors.Neutral[7];
+        r["TextControlBorderBrushFocused"] = ThemeColors.Primary[8];
+        // combo box (the closed box, the open list and its rows)
+        r["ComboBoxBackground"] = ThemeColors.Neutral[1];
+        r["ComboBoxBackgroundPointerOver"] = ThemeColors.Neutral[2];
+        r["ComboBoxBackgroundPressed"] = ThemeColors.Neutral[2];
+        r["ComboBoxBackgroundUnfocused"] = ThemeColors.Neutral[1];
+        r["ComboBoxBorderBrush"] = ThemeColors.Neutral[5];
+        r["ComboBoxBorderBrushPointerOver"] = ThemeColors.Neutral[7];
+        r["ComboBoxBorderBrushPressed"] = ThemeColors.Primary[8];
+        r["ComboBoxBackgroundBorderBrushFocused"] = ThemeColors.Primary[8];
+        r["ComboBoxDropDownGlyphForeground"] = ThemeColors.Neutral[11];
+        r["ComboBoxDropDownBackground"] = ThemeColors.Neutral[3];
+        r["ComboBoxDropDownBorderBrush"] = ThemeColors.Neutral[5];
+        r["ComboBoxItemBackgroundPointerOver"] = ThemeColors.Neutral[5];
+        r["ComboBoxItemBackgroundPressed"] = ThemeColors.Neutral[6];
+        r["ComboBoxItemBackgroundSelected"] = ThemeColors.Primary[4];
+        r["ComboBoxItemBackgroundSelectedPointerOver"] = ThemeColors.Primary[5];
+        r["ComboBoxItemBackgroundSelectedPressed"] = ThemeColors.Primary[5];
+
+        if (control is Avalonia.Controls.Primitives.TemplatedControl templated)
+            templated.CornerRadius = new CornerRadius(8);
+        if (control is TextBox)
+            ((TextBox)control).Padding = new Thickness(14, 0);
+        else if (control is ComboBox combo)
+        {
+            combo.Padding = new Thickness(14, 0, 10, 0);
+            OpenDropDownBelow(combo);
+        }
+    }
+
+    /// <summary>Makes a ComboBox list drop down under the box instead of Fluent's "selected row sits over the box" placement
+    /// (which also flips the long fps list upward). The list is capped so it fits below and scrolls instead.</summary>
+    private static void OpenDropDownBelow(ComboBox combo)
+    {
+        combo.MaxDropDownHeight = 320;
+        void Apply(Avalonia.Controls.Primitives.Popup popup)
+        {
+            popup.Placement = PlacementMode.Bottom;
+            popup.VerticalOffset = 4;
+            popup.HorizontalOffset = 0;
+        }
+        combo.TemplateApplied += (_, e) =>
+        {
+            if (e.NameScope.Find<Avalonia.Controls.Primitives.Popup>("PART_Popup") is not { } popup)
+                return;
+            Apply(popup);
+            // the ComboBox may re-place the popup as it opens; set it again once it is up
+            popup.Opened += (_, _) => Apply(popup);
+        };
+    }
+
+    /// <summary>Main action button (Create, Save): solid blue, rounded, lighter on hover, dimmed when disabled.</summary>
+    private static void StylePrimaryButton(Button button)
+    {
+        button.Height = 42;
+        button.MinHeight = 42;
+        button.Padding = new Thickness(26, 0);
+        button.CornerRadius = new CornerRadius(8);
+        button.BorderThickness = new Thickness(0);
+        button.Background = ThemeColors.Primary[8];
+        button.Foreground = ThemeColors.Neutral[15];
+        button.FontWeight = FontWeight.SemiBold;
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.VerticalContentAlignment = VerticalAlignment.Center;
+        button.Cursor = new Cursor(StandardCursorType.Hand);
+
+        var r = button.Resources;
+        r["ButtonBackground"] = ThemeColors.Primary[8];
+        r["ButtonBackgroundPointerOver"] = ThemeColors.Primary[9];
+        r["ButtonBackgroundPressed"] = ThemeColors.Primary[7];
+        r["ButtonBackgroundDisabled"] = ThemeColors.Primary[8];
+        r["ButtonForeground"] = ThemeColors.Neutral[15];
+        r["ButtonForegroundPointerOver"] = ThemeColors.Neutral[15];
+        r["ButtonForegroundPressed"] = ThemeColors.Neutral[15];
+        r["ButtonForegroundDisabled"] = ThemeColors.Neutral[15];
+        r["ButtonBorderBrush"] = Brushes.Transparent;
+        r["ButtonBorderBrushPointerOver"] = Brushes.Transparent;
+        r["ButtonBorderBrushPressed"] = Brushes.Transparent;
+        r["ButtonBorderBrushDisabled"] = Brushes.Transparent;
+
+        // the icon and text carry their own colors, so a disabled button is dimmed as a whole
+        button.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == InputElement.IsEnabledProperty)
+                button.Opacity = button.IsEnabled ? 1.0 : 0.4;
+        };
+    }
+
+    /// <summary>Secondary button (Back): no fill, thin outline, a soft fill on hover.</summary>
+    private static void StyleGhostButton(Button button)
+    {
+        button.Height = 42;
+        button.MinHeight = 42;
+        button.Padding = new Thickness(22, 0);
+        button.CornerRadius = new CornerRadius(8);
+        button.BorderThickness = new Thickness(1);
+        button.Background = Brushes.Transparent;
+        button.BorderBrush = ThemeColors.Neutral[6];
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.VerticalContentAlignment = VerticalAlignment.Center;
+        button.Cursor = new Cursor(StandardCursorType.Hand);
+
+        var r = button.Resources;
+        r["ButtonBackground"] = Brushes.Transparent;
+        r["ButtonBackgroundPointerOver"] = ThemeColors.Neutral[3];
+        r["ButtonBackgroundPressed"] = ThemeColors.Neutral[4];
+        r["ButtonBorderBrush"] = ThemeColors.Neutral[6];
+        r["ButtonBorderBrushPointerOver"] = ThemeColors.Neutral[8];
+        r["ButtonBorderBrushPressed"] = ThemeColors.Neutral[8];
+    }
+
+    /// <summary>A number box with one border of its own and a small up / down stepper on the right (the stock spinner is two boxy
+    /// bordered buttons). The NumericUpDown itself stays the control the rest of the code reads and writes.</summary>
+    private static Control NumberField(NumericUpDown box, double width = 150)
+    {
+        const double Height = 38;
+
+        box.ShowButtonSpinner = false;
+        box.BorderThickness = new Thickness(0);
+        box.Background = Brushes.Transparent;
+        box.MinWidth = 0;
+        box.MinHeight = 0;
+        // the text box inside draws no border or fill; the container below does
+        foreach (string key in new[]
+                 {
+                     "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused",
+                     "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused",
+                 })
+            box.Resources[key] = Brushes.Transparent;
+
+        RepeatButton Step(IconDrawAction icon, int direction)
+        {
+            var button = new RepeatButton
+            {
+                Content = StartupIcons.Make(icon, ThemeColors.Neutral[11], 12),
+                Padding = new Thickness(0),
+                MinWidth = 0,
+                MinHeight = 0,
+                Height = Height / 2 - 1,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(0),
+                Focusable = false, // keep the focus (and the caret) in the number
+            };
+            foreach (string prefix in new[] { "Button", "RepeatButton" })
+            {
+                button.Resources[prefix + "Background"] = Brushes.Transparent;
+                button.Resources[prefix + "BackgroundPointerOver"] = ThemeColors.Neutral[5];
+                button.Resources[prefix + "BackgroundPressed"] = ThemeColors.Neutral[6];
+                button.Resources[prefix + "BorderBrush"] = Brushes.Transparent;
+                button.Resources[prefix + "BorderBrushPointerOver"] = Brushes.Transparent;
+                button.Resources[prefix + "BorderBrushPressed"] = Brushes.Transparent;
+            }
+            button.Click += (_, _) =>
+            {
+                decimal value = box.Value ?? box.Minimum;
+                box.Value = Math.Clamp(value + direction * box.Increment, box.Minimum, box.Maximum);
+            };
+            return button;
+        }
+
+        var stepper = new StackPanel { Children = { Step(StartupIcons.ChevronUp, 1), Step(StartupIcons.ChevronDown, -1) } };
+        var divider = new Border { Width = 1, Margin = new Thickness(0, 7), Background = ThemeColors.Neutral[4] };
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,28") };
+        Grid.SetColumn(divider, 1);
+        Grid.SetColumn(stepper, 2);
+        box.Margin = new Thickness(8, 0, 0, 0);
+        box.VerticalAlignment = VerticalAlignment.Center;
+        grid.Children.Add(box);
+        grid.Children.Add(divider);
+        grid.Children.Add(stepper);
+
+        var container = new Border
+        {
+            Width = width,
+            Height = Height,
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
+            BorderBrush = ThemeColors.Neutral[5],
+            Background = ThemeColors.Neutral[1],
+            ClipToBounds = true,
+            Child = grid,
+        };
+
+        bool focused = false, hovered = false;
+        void Refresh() =>
+            container.BorderBrush = focused ? ThemeColors.Primary[8] : hovered ? ThemeColors.Neutral[7] : ThemeColors.Neutral[5];
+        container.PointerEntered += (_, _) =>
+        {
+            hovered = true;
+            Refresh();
+        };
+        container.PointerExited += (_, _) =>
+        {
+            hovered = false;
+            Refresh();
+        };
+        box.GotFocus += (_, _) =>
+        {
+            focused = true;
+            Refresh();
+        };
+        box.LostFocus += (_, _) =>
+        {
+            focused = false;
+            Refresh();
+        };
+        return container;
+    }
 
     private static NumericUpDown MakeResolutionBox(int value) =>
         new()
@@ -1164,33 +2128,6 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
     private static int SampleRateOf(ComboBox box) =>
         box.SelectedIndex >= 0 && box.SelectedIndex < ProjectAudio.SampleRates.Length ? ProjectAudio.SampleRates[box.SelectedIndex] : ProjectAudio.DefaultSampleRate;
 
-    private static Control ResolutionRow(NumericUpDown width, NumericUpDown height) =>
-        new StackPanel
-        {
-            Spacing = 4,
-            Children =
-            {
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 10,
-                    Children =
-                    {
-                        width,
-                        new TextBlock { Text = "x", FontSize = 12, Foreground = ThemeColors.Neutral[11], VerticalAlignment = VerticalAlignment.Center },
-                        height,
-                        new TextBlock { Text = "pixels (width x height)", FontSize = 11, Foreground = ThemeColors.Neutral[10], VerticalAlignment = VerticalAlignment.Center },
-                    },
-                },
-                new TextBlock
-                {
-                    Text = $"From {ProjectResolution.Min} x {ProjectResolution.Min} up to {ProjectResolution.Max} x {ProjectResolution.Max}.",
-                    FontSize = 11,
-                    Foreground = ThemeColors.Neutral[10],
-                },
-            },
-        };
-
     /// <summary>The chosen size, or null while a box is empty / unreadable / out of range.</summary>
     private static (int Width, int Height)? ReadResolution(NumericUpDown width, NumericUpDown height)
     {
@@ -1200,26 +2137,6 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         int wi = (int)Math.Round(w), hi = (int)Math.Round(h);
         return ProjectResolution.IsValid(wi, hi) ? (wi, hi) : null;
     }
-
-    private static Control MakeField(IconDrawAction icon, string label, Control control) =>
-        new StackPanel
-        {
-            Spacing = 4,
-            Children =
-            {
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 7,
-                    Children =
-                    {
-                        StartupIcons.Make(icon, ThemeColors.Neutral[11], 13),
-                        new TextBlock { Text = label, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = ThemeColors.Neutral[14], VerticalAlignment = VerticalAlignment.Center },
-                    },
-                },
-                control,
-            },
-        };
 
     private static string FrameRateLabel(FrameRate rate) => rate.ToString()[3..].Replace('_', '.') + " fps";
 
@@ -1232,6 +2149,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         if (_previewText == null)
             return;
 
+        _refreshNewSummary?.Invoke();
         NewProjectCheck check = CurrentCheck();
         _errorText.Text = string.Empty;
         _noteText.Text = string.Empty;
@@ -1240,7 +2158,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
 
         if (check.Problem == NewProjectProblem.None)
         {
-            _previewText.Text = check.FinalPath;
+            _previewText.Text = check.FinalPath?.Replace("\\", "\\\u200B"); // a zero-width space after each backslash: the path wraps between folders
             if (check.WillRename)
                 _noteText.Text = $"A project named \"{_nameBox.Text?.Trim()}\" already exists, so this one will be saved as \"{Path.GetFileNameWithoutExtension(check.FinalPath)}\".";
             return;
@@ -1307,6 +2225,67 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
     // PAGES, MESSAGES, ACTIONS
     // =========================================================================
 
+    private async Task HandleDownloadCloseAsync(Window window)
+    {
+        _promptingDownloadClose = true;
+        try
+        {
+            AiCloseDownloadChoice choice = await AiDownloadCloseDialog.AskAsync(window);
+            if (choice == AiCloseDownloadChoice.KeepOpen)
+                return;
+
+            if (choice == AiCloseDownloadChoice.CancelAndExit)
+            {
+                AiInstallService.Instance.CancelAll();
+                _allowCloseWhileDownloading = true;
+                window.Close();
+                return;
+            }
+
+            AiDownloadTrayController.Instance.MinimizeForDownloads(
+                window,
+                onRestored: () => _allowCloseWhileDownloading = false,
+                onExitRequested: () =>
+                {
+                    _allowCloseWhileDownloading = true;
+                    Complete(new StartupChoice(StartupAction.Quit));
+                    window.Close();
+                });
+        }
+        finally
+        {
+            _promptingDownloadClose = false;
+        }
+    }
+
+    private void UpdateAiModelsButtonBadge(int installed, int total)
+    {
+        if (_aiModelsCountText != null)
+            _aiModelsCountText.Text = $"{installed}/{total}";
+    }
+
+    private void UpdateAiModelsButtonState()
+    {
+        if (_aiModelsButton == null)
+            return;
+
+        bool active = _page == StartupPage.AiModels;
+        IBrush fill = active ? ThemeColors.Primary[2] : Brushes.Transparent;
+        IBrush fillHover = active ? ThemeColors.Primary[3] : ThemeColors.Neutral[3];
+        IBrush fillPressed = active ? ThemeColors.Primary[4] : ThemeColors.Neutral[4];
+        IBrush border = active ? ThemeColors.Primary[4] : Brushes.Transparent;
+        IBrush borderHover = active ? ThemeColors.Primary[5] : Brushes.Transparent;
+
+        _aiModelsButton.Background = fill;
+        _aiModelsButton.BorderBrush = border;
+        _aiModelsButton.Resources["ButtonBackground"] = fill;
+        _aiModelsButton.Resources["ButtonBackgroundPointerOver"] = fillHover;
+        _aiModelsButton.Resources["ButtonBackgroundPressed"] = fillPressed;
+        _aiModelsButton.Resources["ButtonBorderBrush"] = border;
+        _aiModelsButton.Resources["ButtonBorderBrushPointerOver"] = borderHover;
+        _aiModelsButton.Resources["ButtonBorderBrushPressed"] = borderHover;
+    }
+
     private void ShowPage(StartupPage page)
     {
         _page = page;
@@ -1314,8 +2293,10 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         {
             StartupPage.New => _newPage,
             StartupPage.Edit => _editPage,
+            StartupPage.AiModels => _aiModelsPage,
             _ => _homePage,
         };
+        UpdateAiModelsButtonState();
 
         if (page == StartupPage.New)
         {
@@ -1344,6 +2325,10 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
                 _editNameBox.SelectAll();
             });
         }
+        else if (page == StartupPage.AiModels)
+        {
+            _aiModelsPage.OnShown();
+        }
         else
         {
             FocusHome();
@@ -1356,84 +2341,92 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
 
     private Control BuildEditPage()
     {
-        _editNameBox = new TextBox { FontSize = 12 };
+        const double InputHeight = 38;
+        const double InputFont = 14;
+
+        _editNameBox = new TextBox { FontSize = InputFont, MinHeight = InputHeight, VerticalContentAlignment = VerticalAlignment.Center };
         _editSampleBox = MakeSampleRateBox(ProjectAudio.DefaultSampleRate);
-        _editRateBox = new ComboBox { ItemsSource = FrameRates.Select(FrameRateLabel).ToList(), MinWidth = 160, FontSize = 12 };
-        _editWidthBox = MakeResolutionBox(ProjectResolution.DefaultWidth);
-        _editHeightBox = MakeResolutionBox(ProjectResolution.DefaultHeight);
-
-        _editTitle = new TextBlock { FontSize = 11, Foreground = ThemeColors.Neutral[10], TextWrapping = TextWrapping.Wrap };
-        _editPath = new TextBlock { FontSize = 11, Foreground = ThemeColors.Neutral[13], TextWrapping = TextWrapping.Wrap };
-        _editNote = new TextBlock { FontSize = 11, Foreground = ThemeColors.Warning[8], TextWrapping = TextWrapping.Wrap };
-        _editError = new TextBlock { FontSize = 11, Foreground = ThemeColors.Danger[10], TextWrapping = TextWrapping.Wrap };
-
-        var back = new Button { Content = StartupIcons.Labeled(StartupIcons.Back, "Back"), Padding = new Thickness(16, 7) };
-        back.Click += (_, _) => ShowPage(StartupPage.Home);
-        _editSaveButton = new Button
+        _editRateBox = new ComboBox { ItemsSource = FrameRates.Select(FrameRateLabel).ToList() };
+        foreach (ComboBox box in new[] { _editRateBox, _editSampleBox })
         {
-            Content = StartupIcons.Labeled(StartupIcons.Check, "Save changes", ThemeColors.Neutral[15]),
-            Padding = new Thickness(16, 7),
-            Background = ThemeColors.Primary[8],
-            Foreground = ThemeColors.Neutral[15],
-        };
+            box.FontSize = InputFont;
+            box.MinHeight = InputHeight;
+            box.MinWidth = 0;
+            box.HorizontalAlignment = HorizontalAlignment.Stretch;
+        }
+        StyleInput(_editNameBox);
+        StyleInput(_editRateBox);
+        StyleInput(_editSampleBox);
+
+        Action refreshPresets = () => { };
+        (_editWidthBox, _editHeightBox) = (MakeResolutionBox(ProjectResolution.DefaultWidth), MakeResolutionBox(ProjectResolution.DefaultHeight));
+        foreach (NumericUpDown box in new[] { _editWidthBox, _editHeightBox })
+        {
+            box.FontSize = InputFont;
+            box.MinHeight = InputHeight;
+            box.MinWidth = 130;
+            box.ValueChanged += (_, _) =>
+            {
+                UpdateEditPage();
+                refreshPresets();
+            };
+        }
+
+        _editTitle = new TextBlock { FontSize = 12, Foreground = ThemeColors.Neutral[10], TextWrapping = TextWrapping.Wrap };
+        _editPath = new TextBlock { FontSize = 12, Foreground = ThemeColors.Neutral[13], TextWrapping = TextWrapping.Wrap };
+        _editNote = new TextBlock { FontSize = 12, Foreground = ThemeColors.Warning[8], TextWrapping = TextWrapping.Wrap };
+        _editError = new TextBlock { FontSize = 12, Foreground = ThemeColors.Danger[10], TextWrapping = TextWrapping.Wrap };
+
+        var back = new Button { Content = StartupIcons.Labeled(StartupIcons.Back, "Back", ThemeColors.Neutral[13], 16, 9, 14) };
+        StyleGhostButton(back);
+        back.Click += (_, _) => ShowPage(StartupPage.Home);
+        _editSaveButton = new Button { Content = StartupIcons.Labeled(StartupIcons.Check, "Save changes", ThemeColors.Neutral[15], 16, 9, 14) };
+        StylePrimaryButton(_editSaveButton);
         _editSaveButton.Click += (_, _) => SaveEdit();
 
         _editNameBox.TextChanged += (_, _) => UpdateEditPage();
         _editRateBox.SelectionChanged += (_, _) => UpdateEditPage();
         _editSampleBox.SelectionChanged += (_, _) => UpdateEditPage();
-        _editWidthBox.ValueChanged += (_, _) => UpdateEditPage();
-        _editHeightBox.ValueChanged += (_, _) => UpdateEditPage();
 
-        var heading = new StackPanel
+        var presets = BuildPresetRow(_editWidthBox, _editHeightBox);
+        refreshPresets = presets.Refresh;
+
+        // ---- left side: the same form as the New page (there is no location: the project stays where it is) ----
+
+        Control heading = MakeHeading(StartupIcons.Pencil, "Edit project", "Change the name, the format or the audio of this project.");
+        var form = new StackPanel
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 10,
+            Spacing = 30,
             Children =
             {
-                StartupIcons.Make(StartupIcons.Pencil, ThemeColors.Primary[9], 20),
-                new TextBlock { Text = "Edit project", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = ThemeColors.Neutral[15], VerticalAlignment = VerticalAlignment.Center },
-            },
-        };
-
-        var buttons = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 12, 0, 0),
-            Children = { back, _editSaveButton },
-        };
-
-        return new ScrollViewer
-        {
-            Content = new StackPanel
-            {
-                Spacing = 16,
-                Margin = new Thickness(28, 24, 28, 16),
-                Children =
+                heading,
+                Section("PROJECT", NewField("Name", _editNameBox)),
+                Section(
+                    "FORMAT",
+                    NewField("Resolution", MakeResolutionControl(_editWidthBox, _editHeightBox, presets.Row)),
+                    Pair(NewField("Frame rate", _editRateBox), NewField("Audio sample rate", _editSampleBox))),
+                new TextBlock
                 {
-                    heading,
-                    MakeField(StartupIcons.Pencil, "Name", _editNameBox),
-                    MakeField(StartupIcons.Clock, "Frame rate", _editRateBox),
-                    MakeField(StartupIcons.Project, "Resolution", ResolutionRow(_editWidthBox, _editHeightBox)),
-                    MakeField(StartupIcons.Disk, "Audio sample rate", _editSampleBox),
-                    new StackPanel
-                    {
-                        Spacing = 2,
-                        Children = { new TextBlock { Text = "Project file:", FontSize = 11, Foreground = ThemeColors.Neutral[10] }, _editPath, _editTitle, _editNote },
-                    },
-                    new TextBlock
-                    {
-                        Text = "The changes are written to the project file. The previous version is kept next to it as a .bak file.",
-                        FontSize = 11,
-                        Foreground = ThemeColors.Neutral[10],
-                        TextWrapping = TextWrapping.Wrap,
-                    },
-                    _editError,
-                    buttons,
+                    Text = "The changes are written to the project file. The previous version is kept next to it as a .bak file.",
+                    FontSize = 12,
+                    Foreground = ThemeColors.Neutral[9],
+                    TextWrapping = TextWrapping.Wrap,
                 },
             },
         };
+
+        // ---- right side: live preview ----
+
+        Control preview = BuildPreviewCard("Project file", [_editPath, _editTitle, _editNote, _editError], out Action<string?, (int Width, int Height)?, string, string> showPreview);
+        _refreshEditSummary = () => showPreview(
+            _editNameBox.Text,
+            ReadResolution(_editWidthBox, _editHeightBox),
+            _editRateBox.SelectedItem as string ?? "-",
+            _editSampleBox.SelectedItem as string ?? "-");
+
+        _refreshEditSummary();
+        refreshPresets();
+        return BuildFormPage(form, preview, back, _editSaveButton);
     }
 
     private FrameRate EditedFrameRate => _editRateBox.SelectedIndex >= 0 && _editRateBox.SelectedIndex < FrameRates.Length ? FrameRates[_editRateBox.SelectedIndex] : FrameRate.Fps30;
@@ -1454,6 +2447,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         if (_editSaveButton == null || _editOriginal == null || _editingPath == null)
             return;
 
+        _refreshEditSummary?.Invoke();
         if (!keepSaveError)
             _editSaveError = string.Empty;
         _editError.Text = _editSaveError;
@@ -1770,7 +2764,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         }
         else if (e.Key == Key.Escape)
         {
-            if (_page is StartupPage.New or StartupPage.Edit)
+            if (_page is StartupPage.New or StartupPage.Edit or StartupPage.AiModels)
             {
                 ShowPage(StartupPage.Home);
                 e.Handled = true;
@@ -1778,6 +2772,12 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
             else if (!string.IsNullOrEmpty(_searchBox.Text))
             {
                 _searchBox.Text = string.Empty;
+                e.Handled = true;
+            }
+            else if (_page == StartupPage.Home && _selectedPath != null)
+            {
+                _selectedPath = null; // Esc clears the selection
+                UpdateSelection();
                 e.Handled = true;
             }
         }
@@ -1792,7 +2792,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
                 CreateProject();
             else if (_page == StartupPage.Edit)
                 SaveEdit();
-            else if (_selectedPath != null)
+            else if (_page == StartupPage.Home && _selectedPath != null)
                 OpenPath(_selectedPath);
             e.Handled = true;
         }

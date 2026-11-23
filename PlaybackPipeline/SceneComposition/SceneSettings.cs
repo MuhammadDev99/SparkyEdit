@@ -60,219 +60,155 @@ public static partial class SceneSettings
 
     // ---------------------------------------------------------------- shadows ----------------------------------------------------------------
 
-    /// <summary>
-    /// The shadow map size handed to the renderer (no longer a Scene Settings option). The Sun's shadow map is exactly this many texels across (2048 = 16 MB of video memory);
-    /// a Light's cube map is sized so one texel has the Sun's world size at the middle of the scene, which takes a few times more memory.
-    /// </summary>
-    public const int ShadowMapResolution = 2048;
     public const float DefaultShadowSoftness = 0.35f;
     public const float DefaultShadowStrength = 0.85f;
     public const float DefaultShadowBias = 1f;
-    public const float DefaultShadowSmoothing = 0.5f;
-
-    public const float DefaultShadowMaxDistance = 100f;
-    public const float MinShadowMaxDistance = 5f;
-    public const float MaxShadowMaxDistance = 1000f;
-
-    /// <summary>Number of samples of the distance -> quality graph that are handed to the renderer (the graph itself has a few handles, see <see cref="ShadowCurve"/>).</summary>
-    public const int ShadowCurvePoints = 33;
-
-    /// <summary>Limits of the sun's shadow detail, in shadow texels per world unit (the graph's top = max, its bottom = min).</summary>
-    public const float DefaultShadowMinResolution = 2f, DefaultShadowMaxResolution = 40f;
-    public const float ShadowResolutionFloor = 0.25f, ShadowResolutionCeiling = 1000f;
-
-    /// <summary>Lowest quality the renderer is given for a shadow (texels up to 20 times bigger than at the sharpest).</summary>
-    public const float MinShadowCurveQuality = ShadowCurve.MinQuality;
+    public const int DefaultRtShadowQuality = 1; // Medium
+    public static readonly string[] RtShadowQualityNames = ["Low", "Medium", "High", "Ultra"];
 
     private static bool _shadows = true;
-    private static bool _shadowAuto = true;
-    private static float _shadowMaxDistance = DefaultShadowMaxDistance;
-    private static float _shadowMinRes = DefaultShadowMinResolution, _shadowMaxRes = DefaultShadowMaxResolution;
-    private static ShadowCurveHandle[] _shadowHandles = ShadowCurve.Default(); // the graph's handles, replaced as a whole on every change
-    private static float[] _shadowCurve = ShadowCurve.Create(null).Sample(ShadowCurvePoints); // the same curve as samples for the renderer, replaced as a whole (the render thread reads it without a lock)
-        private static float _shadowSoftness = DefaultShadowSoftness, _shadowStrength = DefaultShadowStrength, _shadowBias = DefaultShadowBias, _shadowSmoothing = DefaultShadowSmoothing;
+    private static float _shadowSoftness = DefaultShadowSoftness, _shadowStrength = DefaultShadowStrength, _shadowBias = DefaultShadowBias;
 
     /// <summary>
-    /// Shadows of 3D objects and imported models. One light casts them: the first Sun clip (or the default key light), otherwise the first Light clip, that has Cast Shadows on in its Light effect (this is the master switch).
+    /// Shadows of 3D objects and imported models. Every light (the Sun clip or the default key light, and every Light clip) that has Cast Shadows on in its Light effect casts them. They are ray traced ONLY: where the GPU cannot trace rays (Direct3D 11, no DXR 1.1) nothing casts a shadow. This is the master switch.
     /// Needs a SceneRenderer.dll that has shadow support (see <c>SR_SetShadows</c>); an older one just draws no shadows.
     /// </summary>
     public static bool Shadows { get => _shadows; set => Set(ref _shadows, value); }
 
-    /// <summary>
-    /// Legacy: the shadow map used to follow the screen. The renderer ignores it now (the map size is fixed, so it never changes while navigating).
-    /// Kept so old settings files and older callers still work; the Scene Settings window no longer shows it.
-    /// </summary>
-    public static bool ShadowAutoResolution { get => _shadowAuto; set => Set(ref _shadowAuto, value); }
-
-    /// <summary>Width of the soft edge of a shadow: 0 = as sharp as the shadow map allows, 1 = very soft.</summary>
+    /// <summary>Width of the soft edge of a shadow: 0 = a hard edge (one ray), 1 = very soft (a wide cone of rays).</summary>
     public static float ShadowSoftness { get => _shadowSoftness; set => Set(ref _shadowSoftness, value, 0f, 1f); }
 
-    /// <summary>Removes the pixelated staircase from shadow edges: the shadow filter is widened and the edge tightened back. 0 = off, 1 = strongest. Costs a few extra shadow lookups per pixel.</summary>
-    public static float ShadowSmoothing { get => _shadowSmoothing; set => Set(ref _shadowSmoothing, value, 0f, 1f); }
+    private static float _rtShadowQuality = DefaultRtShadowQuality;
+    private static bool _trueRayTracedShadows;
 
     /// <summary>
-    /// How far from the camera the Sun casts shadows, in world units. Farther receivers are lit and farther objects are not drawn into the shadow map; the shadow fades out over the last 15%.
-    /// The sharpness of the shadows depends only on this, the shadow map size and <see cref="ShadowDistanceCurve"/>: never on how many objects the scene has.
+    /// Quality of the ray traced Sun shadow, 0..3 (<see cref="RtShadowQualityNames"/>): Low = 1/4 resolution, one ray (hard edge); Medium = 1/3 resolution, up to 4 rays (default);
+    /// High = 1/2 resolution, up to 8 rays; Ultra = full resolution, up to 12 rays. More rays make the penumbra smoother, higher resolution makes the edge sharper; both cost GPU time
+    /// (see the shadows counter in the Scene Viewer). The renderer maps the value to one of its shadow mask variants.
     /// </summary>
-    public static float ShadowMaxDistance { get => _shadowMaxDistance; set => Set(ref _shadowMaxDistance, value, MinShadowMaxDistance, MaxShadowMaxDistance); }
+    public static int RtShadowQuality { get => (int)MathF.Round(_rtShadowQuality); set => Set(ref _rtShadowQuality, value, 0f, 3f); }
 
     /// <summary>
-    /// The sharpest the Sun's shadow may be (the top of the graph), in shadow texels per world unit. A cap: a bigger shadow map does not make it sharper, it makes it reach farther.
-    /// Always at least <see cref="ShadowMinResolution"/>.
+    /// True raytraced shadows with no real-time shortcuts (full resolution, 16 rays per pixel traced from scratch every frame, full 32-candidate bilinear cutout alpha,
+    /// no temporal accumulation, no tile or denoiser group skipping). Intended for the final video render.
     /// </summary>
-    public static float ShadowMaxResolution
-    {
-        get => _shadowMaxRes;
-        set
-        {
-            Set(ref _shadowMaxRes, value, ShadowResolutionFloor, ShadowResolutionCeiling);
-            if (_shadowMinRes > _shadowMaxRes)
-                Set(ref _shadowMinRes, _shadowMaxRes, ShadowResolutionFloor, ShadowResolutionCeiling);
-        }
-    }
+    public static bool TrueRayTracedShadows { get => _trueRayTracedShadows; set => Set(ref _trueRayTracedShadows, value); }
 
-    /// <summary>The coarsest shadow detail wanted (the bottom of the graph), in shadow texels per world unit. Never above <see cref="ShadowMaxResolution"/>.</summary>
-    public static float ShadowMinResolution
-    {
-        get => _shadowMinRes;
-        set
-        {
-            Set(ref _shadowMinRes, value, ShadowResolutionFloor, ShadowResolutionCeiling);
-            if (_shadowMaxRes < _shadowMinRes)
-                Set(ref _shadowMaxRes, _shadowMinRes, ShadowResolutionFloor, ShadowResolutionCeiling);
-        }
-    }
+    private static bool _contactHardening = true;
 
     /// <summary>
-    /// The distance -> quality graph of the Sun's shadow as <see cref="ShadowCurvePoints"/> values 0.05..1 (1 = the sharpest), spaced evenly on the square root of the distance
-    /// (0 = at the camera .. 1 = <see cref="ShadowMaxDistance"/>). This is what the renderer reads; the graph in the Scene Settings window edits <see cref="ShadowCurveHandles"/>.
-    /// Only the SHAPE counts: the shadow map is always fully used, spread as the graph asks (near sharp, far coarse). A copy.
+    /// Contact-hardening shadows (PCSS): the Sun's shadow is razor sharp where it touches the object that casts it and softens with the distance from it, as in life
+    /// (the penumbra grows with the gap between caster and receiver). Off, every edge gets the same blur. The Softness slider sets the size of the Sun (0 = a point).
+    /// Applies to the up pass of the reduced resolution ray traced shadow mask.
     /// </summary>
-    public static float[] ShadowDistanceCurve => (float[])Volatile.Read(ref _shadowCurve).Clone();
+    public static bool ContactHardeningShadows { get => _contactHardening; set => Set(ref _contactHardening, value); }
 
-    /// <summary>The handles of the distance -> quality graph (the first at the top left and the last at the bottom right, a few between). A copy.</summary>
-    public static ShadowCurveHandle[] ShadowCurveHandles => (ShadowCurveHandle[])Volatile.Read(ref _shadowHandles).Clone();
+    // ---- bulb (Light) shadows: the Lights' shadows are ray traced like the Sun's, in the same shadow mask pass (see SR_SetBulbShadows in SceneRenderer.cpp) ----
+    public const int MaxBulbShadows = 7; // the shadow mask holds 7 bulbs (the renderer has 8 lights in all)
+    public const int DefaultBulbShadowCount = MaxBulbShadows;
+    private static bool _bulbShadows = true;
+    private static float _bulbShadowCount = DefaultBulbShadowCount;
 
-    /// <summary>Replaces the handles of the graph. A list that is not valid is repaired (see <see cref="ShadowCurve.Sanitize"/>).</summary>
-    public static void SetShadowCurveHandles(IReadOnlyList<ShadowCurveHandle> handles)
-    {
-        ShadowCurveHandle[] next = ShadowCurve.Sanitize(handles);
-        if (MemoryExtensions.SequenceEqual<ShadowCurveHandle>(next.AsSpan(), Volatile.Read(ref _shadowHandles)))
-            return;
-        ApplyShadowHandles(next);
-        Touch();
-    }
+    /// <summary>Lights (bulbs) with Cast Shadows ticked cast ray traced shadows. Off: Lights cast no shadows (there is no shadow map to fall back to).</summary>
+    public static bool BulbShadows { get => _bulbShadows; set => Set(ref _bulbShadows, value); }
 
-    /// <summary>
-    /// The sharpest shadow (texels per world unit) the fixed shadow map can give when ONE cascade covers the whole max distance. Anything asked above it cannot be delivered,
-    /// and the renderer then coarsens it to this same value, so every request above it looks identical.
-    /// </summary>
-    public static float ReachableShadowResolution => MathF.Max(ShadowResolutionFloor, ((ShadowMapResolution / 2f) - 64f) / _shadowMaxDistance);
-
-    /// <summary>
-    /// The max resolution the renderer is given. Normally the setting itself. While the debug force is on, the whole range is scaled down to what the map can deliver
-    /// (see <see cref="ReachableShadowResolution"/>), keeping the ratio between max and min: a flat graph at any height then renders at a visibly different resolution
-    /// instead of every height above the reachable limit looking the same.
-    /// </summary>
-    public static float RendererShadowMaxResolution => _debugForceOn ? MathF.Min(_shadowMaxRes, ReachableShadowResolution) : _shadowMaxRes;
-
-    /// <summary>The min resolution the renderer is given (scaled together with <see cref="RendererShadowMaxResolution"/> while the debug force is on).</summary>
-    public static float RendererShadowMinResolution
-    {
-        get
-        {
-            if (!_debugForceOn || _shadowMaxRes <= 0f)
-                return _shadowMinRes;
-            float scale = MathF.Min(1f, ReachableShadowResolution / _shadowMaxRes);
-            return Math.Max(1e-3f, _shadowMinRes * scale);
-        }
-    }
-
-    /// <summary>Back to the default graph.</summary>
-    public static void ResetShadowCurve()
-    {
-        ApplyShadowHandles(ShadowCurve.Default());
-        Touch();
-    }
-
-    private static void ApplyShadowHandles(ShadowCurveHandle[] sanitized)
-    {
-        Volatile.Write(ref _shadowHandles, sanitized);
-        RebuildShadowSamples();
-    }
-
-    /// <summary>Rebuilds the samples the renderer reads: the graph itself, or - while the debug force is on - one flat value (the graph's height at the forced distance) everywhere.</summary>
-    private static void RebuildShadowSamples()
-    {
-        ShadowCurve curve = ShadowCurve.Create(Volatile.Read(ref _shadowHandles));
-        float[] samples;
-        if (_debugForceOn)
-        {
-            samples = new float[ShadowCurvePoints];
-            Array.Fill(samples, Math.Max(ShadowCurve.MinQuality, curve.Eval(_debugForceDistance)));
-        }
-        else
-        {
-            samples = curve.Sample(ShadowCurvePoints);
-        }
-        Volatile.Write(ref _shadowCurve, samples);
-    }
-
-    // ---- debug: force the graph ----
-    // Not saved and not part of Reset's defaults on purpose beyond switching it off: it is a tool to look at the resolution of one distance without walking there.
-
-    private static bool _debugForceOn;
-    private static float _debugForceDistance;
-
-    /// <summary>Debug: when on, the whole shadow is rendered with the resolution the graph has at <see cref="DebugForceDistance"/>, whatever the real distance from the camera. Not saved.</summary>
-    public static bool DebugForceOn
-    {
-        get => _debugForceOn;
-        set
-        {
-            if (_debugForceOn == value)
-                return;
-            _debugForceOn = value;
-            RebuildShadowSamples();
-            Touch();
-        }
-    }
-
-    /// <summary>Debug: the position on the graph, 0.0 (at the camera) .. 1.0 (at the max distance), that is forced while <see cref="DebugForceOn"/> is on. Not saved.</summary>
-    public static float DebugForceDistance
-    {
-        get => _debugForceDistance;
-        set
-        {
-            value = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : _debugForceDistance;
-            if (Math.Abs(value - _debugForceDistance) < 1e-5f)
-                return;
-            _debugForceDistance = value;
-            if (!_debugForceOn)
-                return;
-            RebuildShadowSamples();
-            Touch();
-        }
-    }
+    /// <summary>How many bulbs are ray traced at the same time (1..7). Every traced bulb costs GPU time; the others cast no shadow.</summary>
+    public static int BulbShadowCount { get => (int)MathF.Round(_bulbShadowCount); set => Set(ref _bulbShadowCount, value, 1f, MaxBulbShadows); }
 
     /// <summary>How dark a shadow is (0 = invisible, 1 = the shadowed side gets only the ambient light).</summary>
     public static float ShadowStrength { get => _shadowStrength; set => Set(ref _shadowStrength, value, 0f, 1f); }
 
-    /// <summary>Multiplier of the shadow bias (1 = default). Raise it when surfaces show stripes, lower it when shadows detach from their objects.</summary>
+    /// <summary>Multiplier of the offset the shadow rays start from (1 = default). Raise it when surfaces show stripes, lower it when shadows detach from their objects.</summary>
     public static float ShadowBias { get => _shadowBias; set => Set(ref _shadowBias, value, 0.25f, 3f); }
 
     // ---------------------------------------------------------------- viewport (Scene Viewer only) ----------------------------------------------------------------
 
-    private static bool _showGrid = true, _showCanvasFrame = true, _showLightIcons = true;
+    private static bool _showPhysicsStart;
+
+    /// <summary>
+    /// The "Physics start pose" switch of the Scene Viewer's toolbar. On: every Physics effect is paused, so each physics clip is drawn (in the Scene Viewer, the 2D viewer and the render) where its own Position / Rotation put it, and can be edited there.
+    /// Not saved: it is off again at the next start, so a forgotten switch never freezes the next session. Counts as a picture change, so frames are drawn again.
+    /// </summary>
+    public static bool ShowPhysicsStart { get => _showPhysicsStart; set => Set(ref _showPhysicsStart, value); }
+
+    private static bool _showGrid = true, _showCanvasFrame = true, _showLightIcons = true, _showCameraGizmo = true;
     private static float _fieldOfView = 50f, _gizmoSize = 1f, _cullDistance;
 
     public static bool ShowGrid { get => _showGrid; set => Set(ref _showGrid, value); }
     public static bool ShowCanvasFrame { get => _showCanvasFrame; set => Set(ref _showCanvasFrame, value); }
     public static bool ShowLightIcons { get => _showLightIcons; set => Set(ref _showLightIcons, value); }
 
+    /// <summary>Scene Viewer only: draws the camera clip as a camera with the frustum it films (what ends up in the final picture).</summary>
+    public static bool ShowCameraGizmo { get => _showCameraGizmo; set => Set(ref _showCameraGizmo, value); }
+
+    private static bool _actualSizeIcons = true;
+
     /// <summary>
-    /// Culling distance of the Scene Viewer's camera (world units, 0 = off): the camera's far clip plane, and objects (and shadow casters) that lie completely
-    /// beyond it are not drawn at all, which saves draw calls and lets the shadow map cover less ground. Scene Viewer only: the camera viewer / the final render is never culled.
+    /// Scene Viewer only. On (the default): the speaker, the Light / Sun icon and the camera body are drawn at a real size in the scene (a speaker is 1 metre tall), so they shrink with distance
+    /// and show how far away they are. Off: they keep the same size on the screen, whatever the distance.
+    /// </summary>
+    public static bool ActualSizeIcons { get => _actualSizeIcons; set => Set(ref _actualSizeIcons, value); }
+
+    private static bool _listenerFollowsViewer;
+
+    /// <summary>
+    /// Whose ears the 3D speakers are heard through. Off (the default): the timeline's camera (the camera clip, or the default camera), which is what the exported video / audio uses.
+    /// On: the Scene Viewer's own navigation camera, so flying through the room lets you hear it from where you stand (it stands still for the whole clip: the viewer camera is not animated).
+    /// Only affects what is played in the editor; an export always uses the timeline's camera. Changes no picture.
+    /// </summary>
+    public static bool ListenerFollowsViewer
+    {
+        get => _listenerFollowsViewer;
+        set
+        {
+            if (_listenerFollowsViewer == value)
+                return;
+            _listenerFollowsViewer = value;
+            Touch(picture: false);
+            SceneListener.OptionChanged(); // the audio plan has to be built again with the other listener
+        }
+    }
+
+    private static bool _keepRendering, _uncapped;
+
+    /// <summary>Scene Viewer only: no vsync. With <see cref="KeepRendering"/> the viewer then draws as fast as the GPU allows, to see what a setting costs. Changes no picture.</summary>
+    public static bool UncappedFrameRate
+    {
+        get => _uncapped;
+        set
+        {
+            if (_uncapped == value)
+                return;
+            _uncapped = value;
+            Touch(picture: false);
+        }
+    }
+
+    /// <summary>
+    /// Scene Viewer only: never draw more frames per second than the monitor's refresh rate (vsync, plus a pacing guard in the frame loop). On by default; it is the
+    /// opposite of <see cref="UncappedFrameRate"/> (which is what is saved), so older settings files keep working.
+    /// </summary>
+    public static bool CapFrameRate { get => !UncappedFrameRate; set => UncappedFrameRate = !value; }
+
+    /// <summary>
+    /// Scene Viewer only: draw the scene again on every display frame even while nothing moves or changes. Off (the default) the viewer only draws when something changed, so an idle viewer costs nothing.
+    /// It changes no picture itself, so switching it does not rebuild anything.
+    /// </summary>
+    public static bool KeepRendering
+    {
+        get => _keepRendering;
+        set
+        {
+            if (_keepRendering == value)
+                return;
+            _keepRendering = value;
+            Touch(picture: false);
+        }
+    }
+
+    /// <summary>
+    /// Culling distance of the Scene Viewer's camera (world units, 0 = off): the camera's far clip plane, and objects that lie completely
+    /// beyond it are not drawn at all, which saves draw calls. Scene Viewer only: the camera viewer / the final render is never culled.
     /// </summary>
     public static float CullDistance { get => _cullDistance; set => Set(ref _cullDistance, MathF.Round(value / 5f) * 5f, 0f, 10000f, picture: false); }
 
@@ -296,18 +232,17 @@ public static partial class SceneSettings
         _ambient = (float)ScenePolicy.AmbientLevel;
         _specular = 1f;
         _shadows = true;
-        _shadowAuto = true;
         _shadowSoftness = DefaultShadowSoftness;
         _shadowStrength = DefaultShadowStrength;
         _shadowBias = DefaultShadowBias;
-        _shadowSmoothing = DefaultShadowSmoothing;
-        _shadowMaxDistance = DefaultShadowMaxDistance;
-        _shadowMinRes = DefaultShadowMinResolution;
-        _shadowMaxRes = DefaultShadowMaxResolution;
-        _debugForceOn = false;
-        _debugForceDistance = 0f;
-        ApplyShadowHandles(ShadowCurve.Default());
+        _rtShadowQuality = DefaultRtShadowQuality;
+        _trueRayTracedShadows = false;
+        _bulbShadows = true;
+        _bulbShadowCount = DefaultBulbShadowCount;
+        _contactHardening = true;
         _showGrid = _showCanvasFrame = _showLightIcons = true;
+        _actualSizeIcons = true;
+        ListenerFollowsViewer = false;
         _fieldOfView = 50f;
         _gizmoSize = 1f;
         _cullDistance = 0f;

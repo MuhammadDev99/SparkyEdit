@@ -30,6 +30,20 @@ internal static class StartupIcons
     private static readonly Geometry SaveShape = StreamGeometry.Parse(
         "M 5 3.5 H 16.5 L 20.5 7.5 V 19 Q 20.5 20.5 19 20.5 H 5 Q 3.5 20.5 3.5 19 V 5 Q 3.5 3.5 5 3.5 Z");
     private static readonly Geometry PlayShape = StreamGeometry.Parse("M 10 9.3 L 15.2 12 L 10 14.7 Z");
+    private static readonly Geometry ResumePlayShape = StreamGeometry.Parse("M 7.5 5.5 L 18.5 12 L 7.5 18.5 Z");
+    private static readonly Geometry SparkleMainShape = StreamGeometry.Parse(
+        "M 10 3 Q 10.8 10.2 18 11 Q 10.8 11.8 10 19 Q 9.2 11.8 2 11 Q 9.2 10.2 10 3 Z");
+    private static readonly Geometry SparkleSmallShape = StreamGeometry.Parse(
+        "M 19 14.5 Q 19.3 17.2 22 17.5 Q 19.3 17.8 19 20.5 Q 18.7 17.8 16 17.5 Q 18.7 17.2 19 14.5 Z");
+    private static readonly Geometry DownloadTrayShape = StreamGeometry.Parse(
+        "M 4 16 V 18.5 Q 4 20 5.5 20 H 18.5 Q 20 20 20 18.5 V 16");
+    private static readonly Geometry RefreshTopShape = StreamGeometry.Parse("M 5 10 Q 7 4.5 13 4.5 Q 17 4.5 19 8");
+    private static readonly Geometry RefreshBottomShape = StreamGeometry.Parse("M 19 14 Q 17 19.5 11 19.5 Q 7 19.5 5 16");
+    private static readonly Geometry MicCradleShape = StreamGeometry.Parse("M 6.5 11.5 V 13 Q 6.5 17.5 12 17.5 Q 17.5 17.5 17.5 13 V 11.5");
+    private static readonly Geometry LayersTopShape = StreamGeometry.Parse("M 12 3.5 L 20.5 8 L 12 12.5 L 3.5 8 Z");
+    private static readonly Geometry LayersMidShape = StreamGeometry.Parse("M 3.5 12 L 12 16.5 L 20.5 12");
+    private static readonly Geometry LayersBotShape = StreamGeometry.Parse("M 3.5 16 L 12 20.5 L 20.5 16");
+    private static readonly Geometry MaskBodyShape = StreamGeometry.Parse("M 7.5 17.5 Q 8 14.2 12 14.2 Q 16 14.2 16.5 17.5");
 
     // ---- shapes ----
 
@@ -175,6 +189,101 @@ internal static class StartupIcons
         var p = P(c, 2.2);
         L(g, p, 6, 9, 12, 15);
         L(g, p, 12, 15, 18, 9);
+    }
+
+    public static void Sparkles(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.7);
+        g.DrawGeometry(null, p, SparkleMainShape);
+        g.DrawGeometry(null, p, SparkleSmallShape);
+    }
+
+    public static void Download(DrawingContext g, IBrush c)
+    {
+        var p = P(c);
+        L(g, p, 12, 4, 12, 15);
+        L(g, p, 7.5, 11, 12, 15.5);
+        L(g, p, 16.5, 11, 12, 15.5);
+        g.DrawGeometry(null, p, DownloadTrayShape);
+    }
+
+    public static void Pause(DrawingContext g, IBrush c)
+    {
+        g.DrawRectangle(c, null, new Rect(6.5, 5.5, 3.6, 13), 1.2, 1.2);
+        g.DrawRectangle(c, null, new Rect(13.9, 5.5, 3.6, 13), 1.2, 1.2);
+    }
+
+    public static void Play(DrawingContext g, IBrush c) => g.DrawGeometry(c, P(c, 1.4), ResumePlayShape);
+
+    public static void Refresh(DrawingContext g, IBrush c)
+    {
+        var p = P(c);
+        g.DrawGeometry(null, p, RefreshTopShape);
+        L(g, p, 19, 4.5, 19, 8);
+        L(g, p, 15.5, 8, 19, 8);
+        g.DrawGeometry(null, p, RefreshBottomShape);
+        L(g, p, 5, 19.5, 5, 16);
+        L(g, p, 8.5, 16, 5, 16);
+    }
+
+    public static void Chip(DrawingContext g, IBrush c)
+    {
+        var p = P(c);
+        g.DrawRectangle(null, p, new Rect(6.5, 6.5, 11, 11), 2, 2);
+        g.DrawRectangle(null, p, new Rect(9.8, 9.8, 4.4, 4.4), 0.8, 0.8);
+        L(g, p, 9.5, 4, 9.5, 6.5);
+        L(g, p, 14.5, 4, 14.5, 6.5);
+        L(g, p, 9.5, 17.5, 9.5, 20);
+        L(g, p, 14.5, 17.5, 14.5, 20);
+        L(g, p, 4, 9.5, 6.5, 9.5);
+        L(g, p, 4, 14.5, 6.5, 14.5);
+        L(g, p, 17.5, 9.5, 20, 9.5);
+        L(g, p, 17.5, 14.5, 20, 14.5);
+    }
+
+    public static void Mic(DrawingContext g, IBrush c)
+    {
+        var p = P(c);
+        g.DrawRectangle(null, p, new Rect(9, 3.5, 6, 10.5), 3, 3);
+        g.DrawGeometry(null, p, MicCradleShape);
+        L(g, p, 12, 17.5, 12, 20.5);
+        L(g, p, 8.5, 20.5, 15.5, 20.5);
+    }
+
+    public static void Layers(DrawingContext g, IBrush c)
+    {
+        var p = P(c);
+        g.DrawGeometry(null, p, LayersTopShape);
+        g.DrawGeometry(null, p, LayersMidShape);
+        g.DrawGeometry(null, p, LayersBotShape);
+    }
+
+    public static void Mask(DrawingContext g, IBrush c)
+    {
+        var p = P(c);
+        g.DrawRectangle(null, p, new Rect(3.5, 4.5, 17, 15), 2.5, 2.5);
+        g.DrawEllipse(null, p, new Point(12, 10), 2.5, 2.5);
+        g.DrawGeometry(null, p, MaskBodyShape);
+    }
+
+    public static void Captions(DrawingContext g, IBrush c)
+    {
+        var p = P(c);
+        g.DrawRectangle(null, p, new Rect(3, 5, 18, 14), 2.5, 2.5);
+        L(g, p, 6.5, 11, 10.5, 11);
+        L(g, p, 13, 11, 17.5, 11);
+        L(g, p, 6.5, 14.8, 13, 14.8);
+        L(g, p, 15.5, 14.8, 17.5, 14.8);
+    }
+
+    public static void Waveform(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 2);
+        L(g, p, 4.5, 10, 4.5, 14);
+        L(g, p, 8.25, 6.5, 8.25, 17.5);
+        L(g, p, 12, 4, 12, 20);
+        L(g, p, 15.75, 7.5, 15.75, 16.5);
+        L(g, p, 19.5, 9.5, 19.5, 14.5);
     }
 
     public static void Plus(DrawingContext g, IBrush c) => SparkyEdit.AssetPanel.AssetIcons.Plus(g, c);

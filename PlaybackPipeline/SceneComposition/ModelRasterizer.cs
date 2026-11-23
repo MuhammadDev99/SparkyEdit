@@ -243,8 +243,8 @@ public static class ModelRasterizer
 
                 float d1 = Math.Clamp(Vector3.Dot(normal, Light1), 0f, 1f);
                 float d2 = Math.Clamp(Vector3.Dot(normal, Light2), 0f, 1f);
-                float specular = 0.12f * MathF.Pow(Math.Clamp(Vector3.Dot(normal, Half1), 0f, 1f), 48f);
-                float lit = 0.30f + 0.80f * d1 + 0.22f * d2;
+                float specular = material.Unlit ? 0f : 0.12f * MathF.Pow(Math.Clamp(Vector3.Dot(normal, Half1), 0f, 1f), 48f);
+                float lit = material.Unlit ? 1f : 0.30f + 0.80f * d1 + 0.22f * d2;
 
                 float red = Math.Clamp(albedo.X * lit + specular, 0f, 1f);
                 float green = Math.Clamp(albedo.Y * lit + specular, 0f, 1f);

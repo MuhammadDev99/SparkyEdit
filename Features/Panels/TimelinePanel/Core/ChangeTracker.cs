@@ -43,6 +43,8 @@ public static class ChangeTracker
         public int Id;
         public int LeftDuration;
         public int RightDuration;
+        public TransitionSettings? Settings;
+        public string? BakedSceneJson;
         public byte Epoch;
     }
 
@@ -98,9 +100,52 @@ public static class ChangeTracker
     private static readonly ClipData[] _clipBefore = new ClipData[Limits.ClipsCount];
 
     private static bool _recording;
+
+    // Edits of the part-of-the-text looks of Text assets made inside the open transaction (the assets are edited in place, so the clip diff cannot see them)
+    private static List<TextSpansChange>? _spanEdits;
+    // Edits of the words of Text assets made inside the open transaction (same reason: the asset is edited in place)
+    private static List<TextContentChange>? _textEdits;
     private static string? _label;
 
     private static readonly TrackData _defaultTrackData = new(true, false, true, true);
+
+    /// <summary>
+    /// Records that the part-of-the-text looks (spans) of a Text asset changed inside the open transaction, so the transaction's undo step puts them back.
+    /// Does nothing outside a transaction or when nothing is recorded (undo / redo / project load).
+    /// </summary>
+    public static void RecordTextSpans(
+        global::SparkyEdit.AssetPanel.TextAsset asset,
+        IReadOnlyList<global::SparkyEdit.AssetPanel.TextSpan> before,
+        IReadOnlyList<global::SparkyEdit.AssetPanel.TextSpan> after
+    )
+    {
+        if (_depth == 0 || !_recording)
+            return;
+        if (global::SparkyEdit.AssetPanel.TextSpans.Key(before) == global::SparkyEdit.AssetPanel.TextSpans.Key(after))
+            return;
+        (_spanEdits ??= []).Add(new TextSpansChange(asset, before, after));
+    }
+
+    /// <summary>
+    /// Records that the words of a Text asset changed inside the open transaction, so the transaction's undo step puts them back (the looks of the parts and the automatic name go along).
+    /// Does nothing outside a transaction or when nothing is recorded (undo / redo / project load).
+    /// </summary>
+    public static void RecordTextContent(
+        global::SparkyEdit.AssetPanel.TextAsset asset,
+        string beforeText,
+        string afterText,
+        string beforeName,
+        string afterName,
+        IReadOnlyList<global::SparkyEdit.AssetPanel.TextSpan> beforeSpans,
+        IReadOnlyList<global::SparkyEdit.AssetPanel.TextSpan> afterSpans
+    )
+    {
+        if (_depth == 0 || !_recording)
+            return;
+        if (string.Equals(beforeText, afterText, StringComparison.Ordinal) && string.Equals(beforeName, afterName, StringComparison.Ordinal))
+            return;
+        (_textEdits ??= []).Add(new TextContentChange(asset, beforeText, afterText, beforeName, afterName, beforeSpans, afterSpans));
+    }
 
     /// <summary>True while a transaction is open. History refuses to apply an entry then.</summary>
     internal static bool IsInTransaction => _depth > 0;
@@ -141,6 +186,8 @@ public static class ChangeTracker
 
             _label = label;
             _recording = Recorder.IsRecording;
+            _spanEdits = null;
+            _textEdits = null;
 
             _scopedTimeline = timeline;
             _snapshotMarkerCount = timeline.Markers.Count;
@@ -187,6 +234,10 @@ public static class ChangeTracker
 
     private static void EndTransaction()
     {
+        // The clips that follow a track (the Tracking effect, "Match Source Video") are written again BEFORE the edit is closed, so their new keys belong to this undo step
+        if (_depth == 1 && _scopedTimeline != null && _beforeTracks != null)
+            SparkyEdit.Tracking.TrackLinkSync.Run(_scopedTimeline);
+
         _depth--;
 
         if (_depth == 0 && _scopedTimeline != null && _beforeTracks != null)
@@ -289,7 +340,7 @@ public static class ChangeTracker
 
             if (_recording)
             {
-                RecordHistoryEntry(timeline, prunedTracks, histClips!, histTrans!, histMarkers!);
+                RecordHistoryEntry(timeline, prunedTracks, histClips!, histTrans!, histMarkers!, _spanEdits, _textEdits);
             }
 
             long tEmitStart = Stopwatch.GetTimestamp();
@@ -354,6 +405,8 @@ public static class ChangeTracker
 
             _scopedTimeline = null;
             _recording = false;
+            _spanEdits = null;
+            _textEdits = null;
             _label = null;
             _beforeTracks = null;
             _snapshotTransCount = 0;
@@ -416,6 +469,8 @@ public static class ChangeTracker
                     slot.Id = tr.Id;
                     slot.LeftDuration = tr.LeftDuration;
                     slot.RightDuration = tr.RightDuration;
+                    slot.Settings = tr.Settings;
+                    slot.BakedSceneJson = tr.BakedSceneJson;
                     slot.Transition = tr;
                     slot.ClipLeft = tr.ClipLeft;
                     slot.ClipRight = tr.ClipRight;
@@ -536,6 +591,8 @@ public static class ChangeTracker
                         if (
                             slot.LeftDuration != tr.LeftDuration
                             || slot.RightDuration != tr.RightDuration
+                            || !Equals(slot.Settings, tr.Settings)
+                            || !string.Equals(slot.BakedSceneJson, tr.BakedSceneJson, StringComparison.Ordinal)
                             || slot.Fingerprint != ComputeTransitionFingerprint(tr)
                         )
                         {
@@ -548,7 +605,9 @@ public static class ChangeTracker
                                 slot.ClipLeft,
                                 slot.ClipRight,
                                 slot.LeftDuration,
-                                slot.RightDuration
+                                slot.RightDuration,
+                                slot.Settings,
+                                slot.BakedSceneJson
                             );
                             var after = ReadTransitionData(tr);
                             if (before != after)
@@ -680,7 +739,9 @@ public static class ChangeTracker
                                 slot.ClipLeft,
                                 slot.ClipRight,
                                 slot.LeftDuration,
-                                slot.RightDuration
+                                slot.RightDuration,
+                                slot.Settings,
+                                slot.BakedSceneJson
                             ),
                             null
                         )
@@ -748,12 +809,13 @@ public static class ChangeTracker
             clip.LinkId,
             clip.GroupId,
             clip.Asset,
-            clip.Effects
+            clip.Effects,
+            clip.IsViewLocked
         );
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static TransitionData ReadTransitionData(Transition tr) =>
-        new(tr.ClipLeft, tr.ClipRight, tr.LeftDuration, tr.RightDuration);
+        new(tr.ClipLeft, tr.ClipRight, tr.LeftDuration, tr.RightDuration, tr.Settings, tr.BakedSceneJson);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static MarkerData ReadMarkerData(Marker m) => new(m.Start, m.Name, m.Color);
@@ -771,7 +833,9 @@ public static class ChangeTracker
         List<Track> prunedTracks,
         List<Change<Clip, ClipData>> histClips,
         List<Change<Transition, TransitionData>> histTrans,
-        List<Change<Marker, MarkerData>> histMarkers
+        List<Change<Marker, MarkerData>> histMarkers,
+        List<TextSpansChange>? spanEdits,
+        List<TextContentChange>? textEdits
     )
     {
         // Track flags. A track that does not exist counts as default flags, so a track removed by
@@ -822,6 +886,8 @@ public static class ChangeTracker
             Transitions = histTrans,
             Markers = histMarkers,
             Tracks = trackChanges,
+            SpanEdits = spanEdits ?? [],
+            TextEdits = textEdits ?? [],
             TimelineBefore = timelineBefore,
             TimelineAfter = timelineAfter,
             ApproxBytes =
@@ -829,7 +895,9 @@ public static class ChangeTracker
                 + histClips.Count * 160L
                 + histTrans.Count * 96L
                 + histMarkers.Count * 96L
-                + trackChanges.Count * 24L,
+                + trackChanges.Count * 24L
+                + (spanEdits?.Count ?? 0) * 256L
+                + (textEdits?.Count ?? 0) * 512L,
         };
 
         Recorder.Push(entry); // ignores empty entries
@@ -848,7 +916,8 @@ public static class ChangeTracker
             | ((colorVal & 0x1FUL) << 8)
             | ((clip.LinkId.HasValue ? 1UL : 0UL) << 13)
             | ((clip.GroupId.HasValue ? 1UL : 0UL) << 14)
-            | ((clip.FxEnabled ? 1UL : 0UL) << 15);
+            | ((clip.FxEnabled ? 1UL : 0UL) << 15)
+            | ((clip.IsViewLocked ? 1UL : 0UL) << 16);
 
         // Fold both halves: the low 32 bits alone are 0 for 1.0, 2.0, 0.5, ... so most speed changes
         // would otherwise go unnoticed.

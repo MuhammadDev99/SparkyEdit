@@ -147,6 +147,9 @@ public static class ModelBuilder
                 defs.Add(def);
         }
 
+        // The effects of the Effects panel the clips carry (after the built-in ones, in the library's order)
+        defs.AddRange(SparkyEdit.EffectsPanel.EffectLibrary.AppliedTo(targets));
+
         if (defs.Count == 0)
             return new PanelModel(PanelMode.Unsupported, title, "These clips have no effects", master, readOnly, []);
 
@@ -177,8 +180,17 @@ public static class ModelBuilder
             ToggleState enabled = on == voters.Count ? ToggleState.On : on == 0 ? ToggleState.Off : ToggleState.Mixed;
 
             var rows = new List<RowModel>(def.Params.Count);
-            foreach (ParamDef param in def.Params)
+            // The Pose effect has one row per bone of the model: the row shows the bone's real name (the first clip's model decides when several are selected)
+            string[]? boneNames = ReferenceEquals(def, EffectRegistry.Pose) && voters.Count > 0 ? EffectRegistry.SkeletonOf(voters[0])?.Names : null;
+            for (int p = 0; p < def.Params.Count; p++)
+            {
+                ParamDef param = def.Params[p];
+                if (param.PanelHidden)
+                    continue;
+                if (boneNames != null && p < boneNames.Length && !string.IsNullOrWhiteSpace(boneNames[p]))
+                    param = param with { Label = boneNames[p] };
                 rows.Add(BuildRow(param, fx, voters, canEdit && !readOnly, t, scrub, scrubbed));
+            }
 
             sections.Add(new SectionModel(def, fx, enabled, modified, rows, hasKeys));
         }
@@ -270,12 +282,31 @@ public static class ModelBuilder
             ParamValue dep = ClipEffects.Get(voters[0].Effects, fx, dependency.Key, LocalFrame(voters[0], playhead));
             rowEnabled = dep.AsBool == dependency.Value;
         }
+        if (rowEnabled && IsIdleSpeakerRow(param, fx, voters, playhead))
+            rowEnabled = false;
 
         bool applies = voters.Count == 0;
         foreach (Clip clip in voters)
-            applies |= param.AppliesToClip(clip);
+            applies |= param.AppliesToClip(clip) && param.IsShownFor(clip);
 
         return new RowModel(param, first, mixed, overridden, rowEnabled, anyAnimated, keyHere, hasPrev, hasNext, keys, dormant, allAnimated, applies, ShownComponents(param, fx, voters, used));
+    }
+
+    /// <summary>
+    /// True for the Position / Rotation rows when every selected clip is a SOUND whose "3D" switch is off: a plain 2D sound has no place to stand, so the rows are shown but dimmed
+    /// (tick 3D and they come alive). A selection with any picture clip in it keeps them enabled: they mean something to that clip.
+    /// </summary>
+    private static bool IsIdleSpeakerRow(ParamDef param, EffectRef fx, IReadOnlyList<Clip> voters, int playhead)
+    {
+        if (fx != EffectRegistry.Transform.Ref || voters.Count == 0 || param.Key is not ("position" or "rotation"))
+            return false;
+
+        foreach (Clip clip in voters)
+        {
+            if (clip.Type != ClipType.Audio || ClipEffects.Get(clip.Effects, fx, RenderMode.ParamKey, LocalFrame(clip, playhead)).AsBool)
+                return false;
+        }
+        return true;
     }
 
     /// <summary>
@@ -288,11 +319,17 @@ public static class ModelBuilder
         if (fx != EffectRegistry.Transform.Ref || voters.Count == 0)
             return used;
 
+        bool allSound = true;
         foreach (Clip clip in voters)
         {
             if (RenderMode.IsThreeD(clip))
                 return used;
+            allSound &= clip.Type == ClipType.Audio;
         }
+
+        // A speaker (audio clip) has the full 3D controls: it stands somewhere in 3D space (X / Y / Z) and is turned about all three axes
+        if (allSound)
+            return used;
 
         return param.Key switch
         {

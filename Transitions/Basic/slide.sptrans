@@ -1,0 +1,8 @@
+{
+  "id": "slide",
+  "name": "Slide",
+  "description": "The next clip pushes the one before it off the screen, from right to left.",
+  "category": "Basic",
+  "shader": "slide.hlsl",
+  "params": []
+}

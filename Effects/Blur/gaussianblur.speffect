@@ -1,0 +1,23 @@
+{
+  "id": "gaussianblur",
+  "name": "Gaussian Blur",
+  "description": "A true Gaussian blur, computed on the GPU.",
+  "category": "Blur",
+  "shader": "gaussianblur.hlsl",
+  "params": [
+    {
+      "name": "Radius",
+      "default": 1.5,
+      "min": 0,
+      "max": 10,
+      "unit": "%",
+      "step": 0.1,
+      "decimals": 1
+    },
+    {
+      "name": "Repeat Edges",
+      "type": "checkbox",
+      "default": true
+    }
+  ]
+}

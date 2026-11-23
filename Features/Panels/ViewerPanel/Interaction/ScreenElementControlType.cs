@@ -27,5 +27,8 @@ public enum ScreenElementControlType
     CornerPin = 8,
 
     /// <summary>Pivot: drag the pivot marker to move the element's pivot (Anchor Point) without moving the picture (Position compensates). Shift snaps it to the bounding box's corners, edge middles, face centres and centre. One element at a time.</summary>
-    Pivot = 16
+    Pivot = 16,
+
+    /// <summary>Text: clicking a text layer starts typing on the picture (its letters, caret and selection). While it is off, texts are never edited in the viewer. Draws no handles of its own.</summary>
+    Text = 32
 }

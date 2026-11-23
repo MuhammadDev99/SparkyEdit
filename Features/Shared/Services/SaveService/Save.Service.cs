@@ -26,6 +26,13 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _savedPoolRevision;
+    private int _savedTrackRevision;
+    private int _savedRotoRevision;
+    private int _savedFolderRevision;
+    private int _savedCustomRevision;
+
+    /// <summary>Changes whenever the custom effects or transitions were made or replaced by the user (the project then has unsaved changes).</summary>
+    private static int CustomRevision => SparkyEdit.EffectsPanel.EffectLibrary.CustomRevision + SparkyEdit.TransitionsPanel.TransitionLibrary.CustomRevision;
     private bool _forceDirty; // the last save failed: whatever History says, the file on disk is not up to date
     private bool _lastDirty;
 
@@ -36,6 +43,11 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
         // Anything that can change "is there something to lose?": undo history (edits, undo, redo, save marks) and the asset pool
         TimelineEditor.History.Changed += OnDirtySourceChanged;
         AssetCore.Instance.PoolChanged += OnDirtySourceChanged;
+        SparkyEdit.Tracking.TrackLibrary.Changed += OnDirtySourceChanged;
+        SparkyEdit.RotoPanel.RotoLibrary.Changed += OnDirtySourceChanged;
+        SparkyEdit.EffectsPanel.EffectLibrary.Changed += OnDirtySourceChanged;
+        SparkyEdit.TransitionsPanel.TransitionLibrary.Changed += OnDirtySourceChanged;
+        SparkyEdit.AssetPanel.AssetFolders.Changed += OnDirtySourceChanged;
         ProjectContext.Instance.Changed += () => StateChanged?.Invoke();
     }
 
@@ -56,7 +68,7 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
 
     private bool ComputeDirty()
     {
-        if (_forceDirty || AssetCore.Instance.Revision != Volatile.Read(ref _savedPoolRevision))
+        if (_forceDirty || AssetCore.Instance.Revision != Volatile.Read(ref _savedPoolRevision) || SparkyEdit.Tracking.TrackLibrary.Revision != _savedTrackRevision || SparkyEdit.RotoPanel.RotoLibrary.Revision != _savedRotoRevision || SparkyEdit.AssetPanel.AssetFolders.Revision != _savedFolderRevision || CustomRevision != _savedCustomRevision)
             return true;
 
         foreach (Timeline timeline in TimelineEditor.Timeline.GetAll())
@@ -131,14 +143,25 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
             // 1. UI thread: copy everything out of the live model. From here on the user may keep editing.
             string name = makeCurrent ? Path.GetFileNameWithoutExtension(path) : ProjectContext.Instance.Name;
             SparkyFile file = SparkyMapper.Snapshot(name, WriterId, path);
+            // Linked projects that were edited in their own tab: their changes go into their own files after this one
+            List<LinkedWrite> linkedWrites = makeCurrent ? SparkyMapper.SnapshotLinkedWrites(path) : [];
 
             if (makeCurrent)
             {
                 // The saved state is the one just snapshotted, so edits made while the file is being written
                 // correctly stay "unsaved". A failed write undoes this below through _forceDirty.
                 _savedPoolRevision = AssetCore.Instance.Revision;
+                _savedTrackRevision = SparkyEdit.Tracking.TrackLibrary.Revision;
+                _savedRotoRevision = SparkyEdit.RotoPanel.RotoLibrary.Revision;
+                _savedFolderRevision = SparkyEdit.AssetPanel.AssetFolders.Revision;
+                _savedCustomRevision = CustomRevision;
+                // (an edited linked project is marked saved once its own file is written, below)
+                HashSet<Timeline> pendingLinked = [.. linkedWrites.Select(l => l.Project.Timeline)];
                 foreach (Timeline timeline in TimelineEditor.Timeline.GetAll())
-                    TimelineEditor.History.MarkSaved(timeline);
+                {
+                    if (!pendingLinked.Contains(timeline))
+                        TimelineEditor.History.MarkSaved(timeline);
+                }
             }
 
             // 2. Background: serialize + atomic write
@@ -167,10 +190,27 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
                 return failed;
             }
 
+            // 2b. The linked projects edited in a tab: each one is written into its own file
+            bool linkedFailed = false;
+            foreach (LinkedWrite linked in linkedWrites)
+            {
+                try
+                {
+                    await Task.Run(() => SparkyMapper.WriteLinked(linked), CancellationToken.None);
+                    TimelineEditor.History.MarkSaved(linked.Project.Timeline);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SparkyFileException)
+                {
+                    linkedFailed = true;
+                    Debug.WriteLine($"[Save] linked project '{linked.Project.Name}': {ex.Message}");
+                    Notify(NotificationType.Error, "Could not save linked project", $"'{linked.Project.Name}': {ex.Message}");
+                }
+            }
+
             // 3. UI thread again: the file is on disk
             if (makeCurrent)
             {
-                _forceDirty = false;
+                _forceDirty = linkedFailed; // a linked project that could not be written stays unsaved
                 ProjectContext.Instance.Name = name;
                 ProjectContext.Instance.Path = path;
 
@@ -184,6 +224,10 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
             RefreshDirty();
             StateChanged?.Invoke();
             Saved?.Invoke(result);
+
+            // The startup window shows the playhead frame of the last save. Fire and forget: it never delays or fails a save.
+            if (makeCurrent)
+                _ = ProjectThumbnail.CaptureAsync(path);
             return result;
         }
         finally
@@ -204,6 +248,9 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
         path ??= await SparkyDialogs.PickOpenPathAsync(SparkyPaths.ProjectsRoot);
         if (path == null)
             return new LoadResult(LoadOutcome.Cancelled);
+
+        // Leaving the current project: its thumbnail gets the last playhead frame (only once the user has really chosen to go on)
+        await ProjectThumbnail.CaptureOnLeaveAsync(CurrentPath);
 
         await _gate.WaitAsync(ct);
         try
@@ -243,6 +290,7 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
 
             // The project is complete and valid: swap it in (UI thread, one place)
             Swap(project, path);
+            _ = ProjectThumbnail.CaptureWhenReadyAsync(path); // gives projects without a thumbnail one as soon as the viewer is ready
 
             foreach (LoadWarning w in warnings)
                 Debug.WriteLine($"[Open] {w.Kind}: {w.Message}");
@@ -350,6 +398,8 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
         if (!await ConfirmCanDiscardAsync())
             return false;
 
+        await ProjectThumbnail.CaptureOnLeaveAsync(CurrentPath);
+
         await _gate.WaitAsync();
         try
         {
@@ -390,6 +440,8 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
             Notify(NotificationType.Error, "Could not create project", $"The folder '{options.Folder}' is not valid.");
             return false;
         }
+
+        await ProjectThumbnail.CaptureOnLeaveAsync(CurrentPath);
 
         await _gate.WaitAsync();
         try
@@ -445,8 +497,16 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
         if (project.Timelines.Count > 0 && !string.IsNullOrWhiteSpace(project.Name))
             project.Timelines[0].Name = project.Name;
 
+        SparkyEdit.AssetPanel.AssetFolders.ReplaceAll(project.AssetFolders.Select(f => (f.Path, (IEnumerable<int>)f.Assets))); // before the pool: the panel then knows the folders when its cards are made
         AssetCore.Instance.ReplaceAll(project.PoolAssets, project.FailedAssets);
         TimelineEditor.Timeline.ReplaceAll(project.Timelines, project.Active);
+        SparkyEdit.Tracking.TrackLibrary.ReplaceAll(project.TrackAssets);
+        SparkyEdit.RotoPanel.RotoLibrary.ReplaceAll(project.RotoAssets);
+        // The custom effects and transitions belong to the project: the ones of the project that was open go, the ones saved in this one come in (built-in ones are never touched)
+        SparkyEdit.EffectsPanel.EffectLibrary.ReplaceProjectCustom(project.CustomEffects);
+        SparkyEdit.TransitionsPanel.TransitionLibrary.ReplaceProjectCustom(project.CustomTransitions);
+        foreach (Timeline timeline in project.Timelines)
+            SparkyEdit.Tracking.TrackLinkSync.Prime(timeline);
 
         TimelineEditor.History.ClearAll();
         foreach (Timeline timeline in project.Timelines)
@@ -456,6 +516,10 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
         TimelineContext.Instance.RebindTimeline?.Invoke(project.Active, view);
 
         _savedPoolRevision = AssetCore.Instance.Revision;
+        _savedTrackRevision = SparkyEdit.Tracking.TrackLibrary.Revision;
+        _savedRotoRevision = SparkyEdit.RotoPanel.RotoLibrary.Revision;
+        _savedFolderRevision = SparkyEdit.AssetPanel.AssetFolders.Revision;
+        _savedCustomRevision = CustomRevision;
         _forceDirty = false;
         ProjectContext.Instance.Name = project.Name;
         ProjectContext.Instance.Path = path;

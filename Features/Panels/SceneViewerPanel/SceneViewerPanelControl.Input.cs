@@ -1,6 +1,7 @@
 ﻿namespace SparkyEdit.SceneViewerPanel;
 
 using Avalonia.Input;
+using SparkyEdit.Paths;
 using SparkyEdit.PlaybackPipeline.GpuRendering;
 using SparkyEdit.PlaybackPipeline.SceneComposition;
 using SparkyEdit.TimelinePanel;
@@ -13,7 +14,7 @@ using System.Numerics;
 
 public sealed partial class SceneViewerPanelControl
 {
-    private enum Mode { None, Orbit, Pan, Pending, Marquee, Gizmo, Dead, LeftOrbit, LeftPan, Look, Zoom }
+    private enum Mode { None, Orbit, Pan, Pending, Marquee, Gizmo, Dead, LeftOrbit, LeftPan, Look, Zoom, PathGrab, PathBand, PathModal }
 
     private Mode _mode;
     private Vector2 _marqueeStart, _marqueeEnd, _lastMouse;
@@ -63,6 +64,12 @@ public sealed partial class SceneViewerPanelControl
         public Dictionary<int, ParamValue> RotParams { get; } = [];
         public Dictionary<int, Vector3[]> StartCorners { get; } = [];   // Scale (axis handle): the corners of every clip as they are drawn at the press (pin points in the world)
         public Dictionary<int, Matrix4x4> StartInvBox { get; } = [];    // Scale (axis handle): world -> the clip's unit box at the press, to turn stretched corners back into pin points
+        public bool Modal { get; init; }  // a G / S / R (no button held): Rotate turns by the angle round the object on the screen, Scale by the distance from it (see SceneViewerPanelControl.Modal.cs)
+        public Vector2 ModalCenter;       // the gizmo's place on the screen
+        public float ModalStartDistance;  // how far the mouse was from it when the key went down
+        public float ModalLastAngle;      // the mouse's angle round it at the last step (screen angle, Y down)
+        public float ModalTurned;         // how far the mouse has gone round it so far (added up, radians)
+        public bool Moved;                // the mouse has gone further than a click (the Motion Path tool keys the pose only for a real placement)
     }
 
     private Drag? _drag;
@@ -73,6 +80,20 @@ public sealed partial class SceneViewerPanelControl
     {
         TakeKeyboard();
         _lastMouse = new Vector2(pointer.X, pointer.Y);
+
+        // A G / S / R is running: the click confirms it (the right button cancels, see OnButton)
+        if (_modal != ModalKind.None)
+        {
+            _lastPointer = pointer;
+            _ctrlHeld = pointer.Ctrl;
+            _shiftHeld = pointer.Shift;
+            if (_drag != null)
+                UpdateDrag(pointer); // where the mouse is NOW, not at the last move event
+            else if (_pathModal)
+                UpdatePathModal(pointer);
+            EndModal(true);
+            return false;
+        }
 
         if (_hud.HitToolbar(pointer.X, pointer.Y, out HudButton? button))
         {
@@ -88,11 +109,31 @@ public sealed partial class SceneViewerPanelControl
         _shiftHeld = pointer.Shift;
 
         // Unity: Alt + left drag orbits (Ctrl + Alt + left drag pans), whatever is under the mouse - handles and clips are not touched
+        // (the one exception: Alt + press on a handle of a motion path, which resets it like in the flat viewer)
         if (pointer.Alt)
         {
+            if (_pathMode && PathAltPress(pointer))
+                return true;
             _mode = pointer.Ctrl ? Mode.LeftPan : Mode.LeftOrbit;
             return true;
         }
+
+        // Particle mode: a press on a handle of an emitter (its body, size, direction or spread) starts shaping it; a press elsewhere works as usual (it can select another particle clip)
+        if (_particleMode && ParticlePress(pointer))
+            return true;
+
+        // Pose mode: a press on a joint selects that bone, a press on one of its rings starts turning it; a press elsewhere works as usual (it can select another model)
+        if (_poseMode && PosePress(pointer))
+            return true;
+
+        // Text mode: a press on a text starts / continues typing on it (before the handles: while it is on, the picture of a text belongs to the cursor)
+        if (_textMode && TextPress(pointer, out bool keepMouse))
+            return keepMouse;
+
+        // Motion Path tool: the points and handles of the paths are what the mouse grabs, with the edit mode on or off (like in the flat viewer); in the edit mode
+        // the controls of the objects are off, so a miss starts a marquee over the points
+        if (_pathMode && PathPress(pointer))
+            return true;
 
         // Ctrl no longer skips the handles: it inverts the snap while dragging them (a click that is not on a handle still toggles the selection with Ctrl)
         int handle = HitGizmo(pointer.X, pointer.Y);
@@ -119,6 +160,13 @@ public sealed partial class SceneViewerPanelControl
         if (handle >= 0 && BeginDrag(handle, pointer, _tool))
             return true;
 
+        // Motion Path tool: a press on empty space (no object under it) is a marquee over the POINTS of the paths; a click without a drag is still the normal click
+        if (_pathMode && !_pathEdit && PickAt(pointer.X, pointer.Y) == null)
+        {
+            PathBeginBand(pointer, click: true);
+            return true;
+        }
+
         _press = pointer;
         _marqueeStart = _marqueeEnd = _lastMouse;
 
@@ -139,6 +187,24 @@ public sealed partial class SceneViewerPanelControl
         _lastPointer = pointer;
         _ctrlHeld = pointer.Ctrl;
         _shiftHeld = pointer.Shift;
+
+        if (_textSelect != null)
+        {
+            TextDrag(pointer); // the mouse is selecting letters
+            return;
+        }
+
+        if (_emitDrag != null)
+        {
+            DragEmitter(pointer); // the mouse is shaping an emitter
+            return;
+        }
+
+        if (_poseDrag != null)
+        {
+            DragPose(pointer); // the mouse is turning a bone
+            return;
+        }
 
         switch (_mode)
         {
@@ -169,6 +235,17 @@ public sealed partial class SceneViewerPanelControl
             case Mode.Gizmo:
                 UpdateDrag(pointer);
                 Frame();
+                return;
+            case Mode.PathGrab:
+                DragPathGrab(pointer);
+                Frame();
+                return;
+            case Mode.PathModal:
+                UpdatePathModal(pointer);
+                Frame();
+                return;
+            case Mode.PathBand:
+                DragPathBand(pointer);
                 return;
             case Mode.Pending:
                 if (_pressBody)
@@ -209,11 +286,23 @@ public sealed partial class SceneViewerPanelControl
         // hover: the toolbar button / gizmo handle under the mouse
         _hud.HitToolbar(pointer.X, pointer.Y, out HudButton? hover);
         _hudHover = hover;
-        _hoverHandle = hover != null ? -1 : HitGizmo(pointer.X, pointer.Y);
+        if (_particleMode)
+            UpdateEmitterHover(pointer, hover != null); // the handle of an emitter under the mouse lights up
+        if (_poseMode)
+            UpdatePoseHover(pointer, hover != null); // the joint / ring under the mouse lights up
+        if (_pathMode)
+            UpdatePathHover(pointer, hover != null); // the point / handle under the mouse lights up, with the edit mode on or off
+        bool pathEditing = _pathMode && _pathEdit;
+        _hoverHandle = hover != null || pathEditing || (_pathMode && _pathHover != null) ? -1 : HitGizmo(pointer.X, pointer.Y);
     }
 
     private void OnRelease(SurfacePointer pointer)
     {
+        _textSelect = null;
+        if (_emitDrag != null)
+            EndEmitterDrag(); // the emitter is written as ONE undo step
+        if (_poseDrag != null)
+            EndPoseDrag(); // the bone is written as ONE undo step (a keyframe when the stopwatch of its Rotation row is on)
         Mode mode = _mode;
         _mode = Mode.None;
         _pressBody = false;
@@ -224,6 +313,13 @@ public sealed partial class SceneViewerPanelControl
         {
             case Mode.Gizmo:
                 EndDrag(true);
+                break;
+            case Mode.PathGrab:
+                EndPathGrab(pointer);
+                break;
+            case Mode.PathBand:
+                _marqueeEnd = new Vector2(pointer.X, pointer.Y);
+                EndPathBand(pointer);
                 break;
             case Mode.Pending:
                 ClickPick(pointer);
@@ -238,6 +334,7 @@ public sealed partial class SceneViewerPanelControl
 
     private void OnCaptureLost()
     {
+        _textSelect = null;
         AbortDrag();
         _mode = Mode.None;
     }
@@ -255,6 +352,12 @@ public sealed partial class SceneViewerPanelControl
         {
             TakeKeyboard();
             _lastMouse = new Vector2(pointer.X, pointer.Y);
+            if (_modal != ModalKind.None)
+            {
+                if (button == 1)
+                    EndModal(false); // a right click cancels a running G / S / R (and does not start looking around)
+                return;
+            }
             if (_mode == Mode.None)
                 _mode = button == 1 ? (pointer.Alt ? Mode.Zoom : Mode.Look) : Mode.Pan;
         }
@@ -273,9 +376,32 @@ public sealed partial class SceneViewerPanelControl
         float bestDist = float.MaxValue;
         foreach (Item item in _items)
         {
+            if (item.Clip.IsViewLocked)
+                continue; // locked in the viewers: it cannot be picked, the click goes through it
+
             float dist;
             bool hit;
-            if (item.IsLight)
+            if (item.IsCamera)
+            {
+                // the camera is picked by its body or its lens, within a few pixels of it, whatever the zoom (like a light's icon)
+                hit = false;
+                if (CameraToWorld() is { } toWorld)
+                {
+                    Vector3 apex = Vector3.Transform(Vector3.Zero, toWorld);
+                    float s = 20f * IconPixel(apex, 0.15f / 20f);
+                    Vector3 body = Vector3.Transform(new Vector3(0f, 0f, 1.2f * s), toWorld);
+                    Vector2 mouse = new(x, y);
+                    hit = (_cam.Project(apex) is { } atLens && Vector2.Distance(atLens, mouse) <= 18f) || (_cam.Project(body) is { } atBody && Vector2.Distance(atBody, mouse) <= 26f);
+                }
+                dist = Vector3.Distance(_cam.Eye, item.Pos) - 1000f; // in front of anything behind it: the camera must be clickable
+            }
+            else if (item.IsSpeaker)
+            {
+                // a speaker is a small icon on the screen: picked within a few pixels of its middle, whatever the zoom
+                hit = _cam.Project(item.Pos) is { } atSpeaker && Vector2.Distance(atSpeaker, new Vector2(x, y)) <= 42f;
+                dist = Vector3.Distance(_cam.Eye, item.Pos) - 1000f; // in front of anything behind it: the icon must be clickable
+            }
+            else if (item.IsLight)
             {
                 // a light is a small icon on the screen: it is picked within a few pixels of it, whatever the zoom
                 hit = SceneSettings.ShowLightIcons && _cam.Project(item.Pos) is { } at && Vector2.Distance(at, new Vector2(x, y)) <= 22f;
@@ -392,6 +518,9 @@ public sealed partial class SceneViewerPanelControl
         HashSet<int> picked = [];
         foreach (Item item in _items)
         {
+            if (item.Clip.IsViewLocked)
+                continue;
+
             Vector2 lo = new(float.MaxValue), hi = new(float.MinValue);
             bool any = false;
             foreach (Vector3 corner in ShapeCorners(item))
@@ -412,7 +541,10 @@ public sealed partial class SceneViewerPanelControl
     {
         HashSet<int> ids = [];
         foreach (Item item in _items)
-            ids.Add(item.Clip.Id);
+        {
+            if (!item.Clip.IsViewLocked)
+                ids.Add(item.Clip.Id);
+        }
         SetSelection(ids);
     }
 
@@ -465,6 +597,15 @@ public sealed partial class SceneViewerPanelControl
             case HudButton.Origin: SetTool(_tool == Tool.Origin ? Tool.Move : Tool.Origin); break;
             case HudButton.Pivot: TogglePivot(); break;
             case HudButton.Space: _local = !_local; break;
+            case HudButton.Text:
+                if (!_textMode)
+                    SetParticleMode(false);
+                SetTextMode(!_textMode);
+                break;
+            case HudButton.Particle: SetParticleMode(!_particleMode); break;
+            case HudButton.Pose: SetPoseMode(!_poseMode); break;
+            case HudButton.Path: PathMode = !PathMode; break;
+            case HudButton.PhysicsStart: SceneSettings.ShowPhysicsStart = !SceneSettings.ShowPhysicsStart; _needFull = true; break; // draw the world again with / without the physics
             case HudButton.Snap: _snap = !_snap; break;
             case HudButton.SnapOptions: SceneSettingsWindow.Instance.Toggle(SceneViewerWindow.Instance.Handle); break; // the snap steps live in the Scene Settings window now
             case HudButton.MoveDown: _snapMove = Step(MoveLadder, _snapMove, -1); break;
@@ -483,14 +624,88 @@ public sealed partial class SceneViewerPanelControl
     }
 
     /// <summary>A key pressed in the scene viewer's window. True = it was a shortcut of this viewer.</summary>
+    private Avalonia.Threading.DispatcherTimer? _rtBenchTimer;
+
+    /// <summary>F8: runs the ray traced sun benchmark. The GPU timing only arrives with frames, so this redraws the scene by itself (same camera) until the benchmark is done.</summary>
+    private void StartRtBench()
+    {
+        if (_rtBenchTimer != null)
+            return;
+        bool armed = false;
+        _surface.WithRenderer(r =>
+        {
+            r.StartRtBench();
+            armed = r.RtBenchActive;
+        });
+        if (!armed)
+            return;
+        SparkyLogger.Log("Benchmark of the ray traced sun: keep the camera still (about 40 seconds). The result lines appear in the logger's Shadows group.", "perf", "Shadows");
+        _rtBenchTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(4) };
+        _rtBenchTimer.Tick += (_, _) =>
+        {
+            bool active = false;
+            _surface.WithRenderer(r =>
+            {
+                r.Redraw();
+                active = r.RtBenchActive;
+            });
+            if (!active)
+            {
+                _rtBenchTimer?.Stop();
+                _rtBenchTimer = null;
+            }
+        };
+        _rtBenchTimer.Start();
+    }
+
+    private Avalonia.Threading.DispatcherTimer? _shadowAbTimer;
+
+    /// <summary>F9: one shadow cost A/B probe (shadows Off ~1 s, depth pre pass only ~1 s, then back). It gives the [ShadowCost] block of the logger's ShadowPerformance group its Off baseline.
+    /// The GPU timing only arrives with frames, so this redraws the scene by itself (same camera) until the probe is done. Nothing in Scene Settings changes.</summary>
+    private void StartShadowAb()
+    {
+        if (_shadowAbTimer != null)
+            return;
+        bool armed = false;
+        _surface.WithRenderer(r =>
+        {
+            r.StartShadowAb();
+            armed = r.ShadowAbActive;
+        });
+        if (!armed)
+            return;
+        _shadowAbTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(4) };
+        _shadowAbTimer.Tick += (_, _) =>
+        {
+            bool active = false;
+            _surface.WithRenderer(r =>
+            {
+                r.Redraw();
+                active = r.ShadowAbActive;
+            });
+            if (!active)
+            {
+                _shadowAbTimer?.Stop();
+                _shadowAbTimer = null;
+            }
+        };
+        _shadowAbTimer.Start();
+    }
+
     public bool HandleKey(Key key, KeyModifiers modifiers)
     {
         SyncModifiers(key, modifiers, down: true);
+        if (key == Key.W)
+            SparkyLogger.Log($"W arrived: pathMode={_pathMode}, selectedPoints={_pathSelected.Count}, modifiers={modifiers}, modal={_modal}, keyHeld={_pathCornerKeyDown}", "W", "ScenePath");
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift)
         {
             RefreshDrag(); // the snap / the Origin tool's point snapping changes with the key, even when the mouse stands still
             return false;
         }
+
+        // A G / S / R is running: its keys come first (Enter / Space confirm, Esc cancels, X / Y / Z pick the axis)
+        if (_modal != ModalKind.None && HandleModalKey(key, modifiers))
+            return true;
 
         // Undo / redo: the same history as the timeline (Ctrl + Z / Ctrl + Shift + Z). The scene viewer is an owned window, and the global ShortcutManager
         // skips owned windows, so these keys have to be handled here.
@@ -508,16 +723,57 @@ public sealed partial class SceneViewerPanelControl
             }
             return true;
         }
+        // Motion Path tool: B / W / E / Delete / Ctrl + A / Esc act on the path's points (never on the clips)
+        // (not while the right button is held: that is flying, and W / E must fly the camera, not toggle corners / path editing)
+        if (_pathMode && _mode != Mode.Look && HandlePathKey(key, modifiers))
+            return true;
+
         if (modifiers.HasFlag(KeyModifiers.Control) && key == Key.A)
         {
             SelectAll();
             return true;
         }
+        if (key == Key.L && modifiers == (KeyModifiers.Control | KeyModifiers.Shift)) // the log window (this viewer is its own window, so the editor's shortcut does not reach it)
+        {
+            SparkyLogger.ToggleWindow();
+            return true;
+        }
         if ((modifiers & (KeyModifiers.Control | KeyModifiers.Alt)) != 0)
             return false;
 
+        if (key == Key.F3) // show / hide the fps and shadow time counters
+        {
+            ToggleStats();
+            return true;
+        }
+
+        if (key == Key.F9) // shadow cost A/B probe: gives the logger's [ShadowCost] block its Off baseline (~3 s, camera still)
+        {
+            StartShadowAb();
+            return true;
+        }
+
+        if (key == Key.F8) // benchmark: detailed performance log in the "Benchmark" group of the SparkyLogger (F8 again cancels)
+        {
+            ToggleBenchmark();
+            return true;
+        }
+
+        // Blender's G / S / R: grab, scale, rotate the selection with the mouse (see SceneViewerPanelControl.Modal.cs). S stays "fly back" while the right button is held.
+        if (key is Key.G or Key.S or Key.R && !modifiers.HasFlag(KeyModifiers.Shift) && _mode != Mode.Look && _drag == null && !_textMode)
+        {
+            ModalKind kind = key == Key.G ? ModalKind.Grab : key == Key.S ? ModalKind.Scale : ModalKind.Rotate;
+            if (BeginModal(kind))
+                return true;
+            if (key != Key.S)
+                return true; // (nothing to transform: G and R do nothing; S still flies)
+        }
+
         switch (key)
         {
+            case Key.M: // the Motion Path tool (the camera viewer's K)
+                PathMode = !PathMode;
+                return true;
             // W A S D fly the camera (Q / E: down / up); the movement itself happens every display frame while the keys are held (see Fly)
             case Key.W:
             case Key.A:
@@ -535,7 +791,6 @@ public sealed partial class SceneViewerPanelControl
                 }
                 SetTool(key == Key.Q ? Tool.Move : Tool.Rotate);
                 return true;
-            case Key.R: SetTool(Tool.Scale); return true;
             case Key.Delete:
             case Key.Back:
                 // never rewrite the clips underneath a live preview (a gizmo drag, a marquee, an orbit)
@@ -555,10 +810,27 @@ public sealed partial class SceneViewerPanelControl
             case Key.O: SetTool(_tool == Tool.Origin ? Tool.Move : Tool.Origin); return true;
             case Key.P: TogglePivot(); return true;
             case Key.X: _local = !_local; return true;
+            case Key.T:
+                if (!_textMode)
+                    SetParticleMode(false);
+                SetTextMode(!_textMode);
+                return true;
+            case Key.J: SetParticleMode(!_particleMode); return true; // the Particle mode (the camera viewer's J)
+            case Key.H: SetPoseMode(!_poseMode); return true; // the Pose mode
             case Key.F: FocusSelection(); return true;
+            // L saves the camera pose, K goes back to it (to measure performance from exactly the same view after the camera was moved by accident)
+            case Key.L: SaveNavPose(); return true;
+            case Key.K: RestoreNavPose(); return true;
             case Key.Escape:
-                if (_drag != null)
+                if (_drag != null || _emitDrag != null || _poseDrag != null)
                     AbortDrag();
+                else if (_poseMode)
+                {
+                    if (!ClearPoseBone())
+                        SetPoseMode(false); // Esc: first the bone is deselected, then Pose mode is left
+                }
+                else if (_particleMode)
+                    SetParticleMode(false); // Esc leaves Particle mode first
                 else
                     SetSelection([]);
                 return true;
@@ -571,6 +843,8 @@ public sealed partial class SceneViewerPanelControl
     {
         SyncModifiers(key, modifiers, down: false);
         _fly.Remove(key);
+        if (key == Key.W)
+            _pathCornerKeyDown = false;
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift)
             RefreshDrag();
     }
@@ -579,6 +853,7 @@ public sealed partial class SceneViewerPanelControl
     public void ReleaseKeys()
     {
         _fly.Clear();
+        _pathCornerKeyDown = false;
         bool changed = _ctrlHeld || _shiftHeld;
         _ctrlHeld = _shiftHeld = false;
         if (changed)
@@ -668,8 +943,36 @@ public sealed partial class SceneViewerPanelControl
         return true;
     }
 
+    // The saved navigation pose (L / K) lives in SceneSettings (scene-settings.json): it survives closing the viewer and restarting the application.
+
+    private void SaveNavPose()
+    {
+        SceneSettings.SavePose(new ScenePose(_cam.Target.X, _cam.Target.Y, _cam.Target.Z, _cam.Yaw, _cam.Pitch, _cam.Distance));
+        SparkyLogger.Log("Scene viewer: camera pose saved (K goes back to it).", "perf", "Shadows");
+    }
+
+    private void RestoreNavPose()
+    {
+        if (SceneSettings.SavedPose is not { } pose)
+        {
+            SparkyLogger.Log("Scene viewer: no camera pose saved yet (press L first).", "perf", "Shadows");
+            return;
+        }
+        if (_drag != null)
+            return; // never move the camera under a gizmo drag
+        _cam.Target = new Vector3(pose.TargetX, pose.TargetY, pose.TargetZ);
+        _cam.Yaw = pose.Yaw;
+        _cam.Pitch = Math.Clamp(pose.Pitch, -1.55f, 1.55f);
+        _cam.Distance = Math.Clamp(pose.Distance, 0.15f, SceneCamera.MaxDistance);
+        _flyVel = Vector3.Zero; // stop any glide, or the camera would drift away from the pose again
+        _fly.Clear();
+        Frame(cameraOnly: true);
+    }
+
     private void FocusSelection()
     {
+        if (FocusCloud())
+            return; // a video clip with a solved camera: the camera of the video / the whole cloud (see SceneViewerPanelControl.Cloud.cs)
         List<Item> from = _sel.Count > 0 ? _sel : _items;
         List<Vector3> points = [];
         foreach (Item item in from)
@@ -702,7 +1005,7 @@ public sealed partial class SceneViewerPanelControl
     /// Starts a drag of <paramref name="tool"/>'s handle <paramref name="handle"/> (ids: see BuildGizmo). The Move tool with handle 3 is also how a selected clip is
     /// dragged by its body, whatever tool is active.
     /// </summary>
-    private bool BeginDrag(int handle, SurfacePointer pointer, Tool tool)
+    private bool BeginDrag(int handle, SurfacePointer pointer, Tool tool, bool modal = false)
     {
         EffectRef transform = EffectRegistry.Transform.Ref;
         (Vector3 o, Vector3 dir) = _cam.Ray(pointer.X, pointer.Y);
@@ -736,7 +1039,16 @@ public sealed partial class SceneViewerPanelControl
 
         // The Origin tool moves the Anchor Point AND the Position (so the picture stays where it is): it needs the Position of every clip as a companion
         bool companion = (tool is Tool.Rotate or Tool.Scale && _median && items.Count > 1) || tool == Tool.Origin;
-        Drag drag = new() { Tool = tool, Handle = handle, G = g, Items = items, Starts = starts, Companion = companion, StartMouse = new Vector2(pointer.X, pointer.Y) };
+        Drag drag = new() { Tool = tool, Handle = handle, G = g, Items = items, Starts = starts, Companion = companion, StartMouse = new Vector2(pointer.X, pointer.Y), Modal = modal };
+        if (modal)
+        {
+            // G / S / R: Rotate and Scale are measured round the gizmo on the SCREEN (like Blender), not along a ring or an arrow
+            Vector2 mouse0 = new(pointer.X, pointer.Y);
+            drag.ModalCenter = _cam.Project(g.Origin) ?? (mouse0 - new Vector2(120f, 0f));
+            Vector2 offset0 = mouse0 - drag.ModalCenter;
+            drag.ModalStartDistance = offset0.Length();
+            drag.ModalLastAngle = MathF.Atan2(offset0.Y, offset0.X);
+        }
         foreach (Item item in items)
         {
             drag.StartWorld[item.Clip.Id] = item.Pos;
@@ -757,6 +1069,8 @@ public sealed partial class SceneViewerPanelControl
         {
             case Tool.Move when handle < 3:
             case Tool.Scale when handle < 3:
+                if (modal && measure == Tool.Scale)
+                    break; // a G / S / R scales by the distance on the screen, there is no arrow to be measured against
                 ok = SceneMath.LineParam(g.Origin, g.Axes[handle], o, dir, out drag.T0);
                 if (measure == Tool.Scale)
                     ok &= MathF.Abs(drag.T0) > 0.02f;
@@ -777,7 +1091,7 @@ public sealed partial class SceneViewerPanelControl
             case Tool.Rotate:
                 ok = SceneMath.RayPlane(o, dir, g.Origin, _cam.Forward, out Vector3 rotStart);
                 drag.RotStart = rotStart - g.Origin;
-                if (ok && handle != 3)
+                if (ok && handle != 3 && !modal)
                     ok = PrepareRingDrag(drag, g, handle, new Vector2(pointer.X, pointer.Y));
                 break;
             case Tool.Pin:
@@ -959,6 +1273,8 @@ public sealed partial class SceneViewerPanelControl
     {
         if (_drag is not { } dr)
             return;
+        if (!dr.Moved && Vector2.Distance(new Vector2(pointer.X, pointer.Y), dr.StartMouse) > 2f)
+            dr.Moved = true;
         (Vector3 o, Vector3 dir) = _cam.Ray(pointer.X, pointer.Y);
         bool snap = _snap ^ _ctrlHeld; // Ctrl turns the snapping the other way round (_ctrlHeld follows the mouse messages and the key events)
         GizmoFrame g = dr.G;
@@ -1058,7 +1374,12 @@ public sealed partial class SceneViewerPanelControl
                     float speed = 20f / MathF.Max(1e-6f, Vector3.Distance(_cam.Eye, g.Origin));
                     Vector3 axis = Vector3.UnitY;
                     float angle = 0f;
-                    if (dr.Handle == 3)
+                    if (dr.Modal)
+                    {
+                        // R: the angle the mouse has gone round the object on the screen, about the view axis (or the axis X / Y / Z picked)
+                        ModalRotation(dr, pointer, out axis, out angle);
+                    }
+                    else if (dr.Handle == 3)
                     {
                         // free rotation: around the axis the mouse moves across
                         if (offset.LengthSquared() > 1e-12f)
@@ -1084,7 +1405,7 @@ public sealed partial class SceneViewerPanelControl
                         ParamValue start = dr.Starts[id];
                         if (item.ThreeD)
                         {
-                            (double ex, double ey, double ez) = SceneMath.EulerOf(dr.StartRot[id] * r);
+                            (double ex, double ey, double ez) = RotationParamsOf(item, dr.StartRot[id] * r);
                             if (snap)
                             {
                                 // snap the resulting angles to the WORLD grid (0, 15, 30 ...), not steps counted from where the object stood;
@@ -1120,7 +1441,11 @@ public sealed partial class SceneViewerPanelControl
             case Tool.Scale:
                 {
                     float f;
-                    if (dr.Handle < 3)
+                    if (dr.Modal)
+                    {
+                        f = ModalScaleFactor(dr, pointer); // S: how much farther from (or nearer to) the object the mouse is than when the key went down
+                    }
+                    else if (dr.Handle < 3)
                     {
                         if (!SceneMath.LineParam(g.Origin, g.Axes[dr.Handle], o, dir, out float t))
                             return;
@@ -1320,21 +1645,36 @@ public sealed partial class SceneViewerPanelControl
             _groupRot = Matrix4x4.CreateFromQuaternion(turned);
         }
         _dragRot = Matrix4x4.Identity;
-        Commands.EndScrub(commit);
+        if (commit && _pathMode && drag.Moved && drag.Tool is Tool.Move or Tool.Rotate or Tool.Scale)
+        {
+            // Motion Path tool: the placement keys the whole pose at the playhead (and the pose it had before, if this is its first move), in the same undo step
+            List<Clip> placed = [.. drag.Items.Select(i => i.Clip)];
+            PathPose.Commit(placed, _pathStartFrame, Commands.PlayheadFrame, _pathRound, () => Commands.EndScrub(true));
+            _needFull = true; // draw the scene again with the new keys
+        }
+        else
+        {
+            Commands.EndScrub(commit);
+        }
     }
 
     /// <summary>Cancels a drag in progress (Esc, a tool change, the window closing): nothing is written.</summary>
     private void AbortDrag()
     {
+        AbortEmitterDrag();
+        AbortPoseDrag();
         _dragRot = Matrix4x4.Identity;
         _originSnap = -1;
         _pressBody = false;
+        _modal = ModalKind.None; // (a G / S / R is a drag too: whatever ends the drag ends it)
+        _modalAxis = ModalAxis.None;
+        AbortPathInteraction();
         if (_drag != null)
         {
             _drag = null;
             Commands.EndScrub(false);
         }
-        if (_mode is Mode.Gizmo or Mode.Marquee or Mode.Pending or Mode.Dead or Mode.LeftOrbit or Mode.LeftPan)
+        if (_mode is Mode.Gizmo or Mode.Marquee or Mode.Pending or Mode.Dead or Mode.LeftOrbit or Mode.LeftPan or Mode.PathGrab or Mode.PathBand or Mode.PathModal)
         {
             _mode = Mode.None;
             _surface.EndCapture();

@@ -51,6 +51,8 @@ internal static class ProjectDeleter
                 full + SparkyFormat.BackupSuffix,
                 full + ".tmp",
                 full + SparkyFormat.AutosaveSuffix,
+                ProjectThumbnail.PathFor(full),
+                ProjectThumbnail.PathFor(full) + ".tmp",
             ];
 
             var problems = new List<string>();

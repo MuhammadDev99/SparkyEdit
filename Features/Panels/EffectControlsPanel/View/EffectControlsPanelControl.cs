@@ -52,6 +52,10 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
     private string _laneGeometry = string.Empty;
 
     private readonly List<EffectSectionView> _sections = [];
+    private Border? _textCard; // the Text card (the text, font, size, colours ... of a selected text clip): not an effect, so not in _sections; the lanes find the rows by position
+    private SparkyEdit.AssetPanel.TextAsset? _textCardAsset;
+    private Clip? _textCardClip; // the clip the card's form edits first: another first clip means another form
+    private SparkyEdit.AssetPanel.TextPropertiesPanel? _textCardForm;
     private readonly List<ScrubNumberField> _fieldOrder = [];
     private string _structureKey = string.Empty;
 
@@ -198,6 +202,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         _scroll.ScrollChanged += (_, _) => RefreshHover(); // so can the wheel
 
         _lanes.RowPressed += (fx, key) => ((IParamEditor)this).SetActive(fx, key);
+        // The lanes have their OWN zoom (A / D, Ctrl+wheel, \): it is independent of the clips timeline's zoom, so zooming here never zooms the timeline and vice versa
         // Everything the lanes report is CLIP-LOCAL time, shared by all selected clips (second 2 = second 2 of every clip)
         _lanes.PlayheadRequested += local =>
         {
@@ -216,7 +221,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         };
         _lanes.VerticalScrollRequested += notches =>
         {
-            // Shift+wheel over the lanes: the wheel itself pans them sideways, so the rows scroll from here
+            // Wheel over the lanes: the rows scroll (Shift+wheel pans the lanes sideways instead)
             double max = Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height);
             _scroll.Offset = new Vector(_scroll.Offset.X, Math.Clamp(_scroll.Offset.Y - (notches * 48), 0, max));
         };
@@ -255,6 +260,8 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
             if (_curveKeys.Count > 0 && FirstTarget() is { } clip && ReferenceEquals(clip, _curveClip) && WithTargets() is { } targets)
                 _commands.SetKeySpeedCurve(targets, _curveKeys, curve);
         };
+        _curveEditor.Previewing += curve => _lanes.SetCurvePreview(true, curve); // the lanes follow the handle while it is dragged
+        _curveEditor.PreviewEnded += () => _lanes.SetCurvePreview(false, null);
         _curveEditor.CloseRequested += () => _lanes.Focus();
 
         // The lane canvas floats over the right column of the viewport. Column 0 has no child, so the rows underneath still get the mouse.
@@ -294,7 +301,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         base.OnAttachedToVisualTree(e);
         PanelShortcuts.Register(_shortcuts);
         SyncManager.Instance.StateChangeApplied += OnStateChange;
-        SessionManager.Instance.Updated += OnSessionChanged;
+        SessionManager.Instance.Updated += OnSessionUpdated;
         SessionManager.Instance.Ended += OnSessionChanged;
         SessionManager.Instance.Cancelled += OnSessionCancelled;
         TimelineContext.Instance.ActiveTimelineChanged += QueueRefresh;
@@ -308,7 +315,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         PanelShortcuts.Unregister(_shortcuts);
         ClearCurveTargets();
         SyncManager.Instance.StateChangeApplied -= OnStateChange;
-        SessionManager.Instance.Updated -= OnSessionChanged;
+        SessionManager.Instance.Updated -= OnSessionUpdated;
         SessionManager.Instance.Ended -= OnSessionChanged;
         SessionManager.Instance.Cancelled -= OnSessionCancelled;
         TimelineContext.Instance.ActiveTimelineChanged -= QueueRefresh;
@@ -338,6 +345,43 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
             || change.UpdatedTimelines.Count > 0) // playhead moves: animated values and key markers follow it
             QueueRefresh();
     }
+
+    /// <summary>
+    /// A session was UPDATED (the mouse moved during a drag). This fires for every mouse event, up to ~1000 times a second, and every refresh rebuilds the whole panel model, re-reads every row and
+    /// redraws the lane canvas: that was hundreds of MB of garbage per second while a clip was dragged in the viewer (the viewer drag is an EffectScrubSession too), i.e. the GC storm.
+    /// The readout only needs to look live, so it is refreshed at most <see cref="ScrubRefreshMs"/> ms apart, and not at all while the panel is hidden. The Ended / Cancelled paths
+    /// are NOT throttled: the final values always arrive at once.
+    /// </summary>
+    private void OnSessionUpdated(ISession session)
+    {
+        if (session is not (EffectScrubSession or MarqueeDragSession))
+            return;
+        if (!IsVisible || VisualRoot == null)
+        {
+            _dirtyWhileHidden = true; // nothing to show, nothing to allocate: it catches up when the tab is shown again
+            return;
+        }
+
+        double sinceMs = System.Diagnostics.Stopwatch.GetElapsedTime(_lastRefreshAt).TotalMilliseconds;
+        if (sinceMs >= ScrubRefreshMs)
+        {
+            QueueRefresh();
+            return;
+        }
+        if (_trailingRefreshQueued)
+            return;
+        _trailingRefreshQueued = true; // one refresh after the pause, so the last position of a fast move is shown too
+        DispatcherTimer.RunOnce(_trailingRefresh ??= () =>
+        {
+            _trailingRefreshQueued = false;
+            QueueRefresh();
+        }, TimeSpan.FromMilliseconds(Math.Max(1.0, ScrubRefreshMs - sinceMs)));
+    }
+
+    private const double ScrubRefreshMs = 50.0; // 20 refreshes a second at most while a drag runs
+    private long _lastRefreshAt;
+    private bool _trailingRefreshQueued;
+    private Action? _trailingRefresh;
 
     private void OnSessionChanged(ISession session)
     {
@@ -374,14 +418,29 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         if (_refreshQueued)
             return;
         _refreshQueued = true;
-        Dispatcher.UIThread.Post(
-            () =>
-            {
-                _refreshQueued = false;
-                Refresh();
-            },
-            DispatcherPriority.Render
-        );
+        _queuedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        Dispatcher.UIThread.Post(_postedRefresh ??= RunPostedRefresh, DispatcherPriority.Render);
+    }
+
+    private Action? _postedRefresh;
+
+    private void RunPostedRefresh()
+    {
+        _refreshQueued = false;
+        using var selectLogRefresh = SelectLog.Begin("EffectControls.Refresh (posted)");
+        Refresh();
+    }
+
+    // Timing probe (Effect Controls latency): how long the refresh waited in the UI queue, and where the time of the refresh itself went. Logged to the Sparky logger only when slow.
+    private long _queuedAt;
+    private long _phaseAt;
+    private readonly StringBuilder _phases = new();
+
+    private void Phase(string name)
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        _phases.Append(name).Append('=').Append(System.Diagnostics.Stopwatch.GetElapsedTime(_phaseAt, now).TotalMilliseconds.ToString("F0")).Append("ms ");
+        _phaseAt = now;
     }
 
     private void Refresh()
@@ -393,10 +452,23 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         }
         _dirtyWhileHidden = false;
 
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        _lastRefreshAt = start;
+        double waited = _queuedAt == 0 ? 0 : System.Diagnostics.Stopwatch.GetElapsedTime(_queuedAt, start).TotalMilliseconds;
+        _phases.Clear();
+        _phaseAt = start;
+
         var scrub = SessionManager.Instance.Current as EffectScrubSession;
         bool hasProject = TimelineContext.Instance.ActiveTimeline != null;
         IReadOnlyList<Clip> targets = hasProject ? _commands.GetTargets() : [];
-        ApplyModel(ModelBuilder.Build(targets, _commands.PlayheadFrame, scrub, hasProject));
+        PanelModel built = ModelBuilder.Build(targets, _commands.PlayheadFrame, scrub, hasProject);
+        Phase("model");
+        ApplyModel(built);
+        Phase("apply(total)");
+
+        double total = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        if (total + waited > 40)
+            SparkyLogger.Log($"queue wait {waited:F0}ms, refresh {total:F0}ms: {_phases}", "EffectControls timing", "Perf");
     }
 
     // ---- showing a model ----
@@ -429,7 +501,6 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
             LaneStart,
             _globalTime
         );
-
         if (_model is not { Mode: PanelMode.Ready } model || _sections.Count != model.Sections.Count)
         {
             _laneGeometry = string.Empty;
@@ -544,6 +615,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
                 _ => ("No effects", model.Subtitle ?? string.Empty),
             };
             SetHasEffects(false);
+            UpdateTextCard();
             PushLanes(geometryChangeOnly: false);
             ClearCurveTargets();
             return;
@@ -552,9 +624,11 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         _emptyState.IsVisible = false;
         _scroll.IsVisible = true;
 
+        Phase("header");
         string key = StructureKeyOf(model);
         if (key != _structureKey)
             Rebuild(model, key);
+        Phase("rebuild");
 
         bool anyModified = false;
         for (int i = 0; i < _sections.Count && i < model.Sections.Count; i++)
@@ -562,9 +636,14 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
             _sections[i].Update(model.Sections[i], model.IsReadOnly);
             anyModified |= model.Sections[i].IsModified;
         }
+        Phase("update-rows");
         SetHasEffects(anyModified);
+        UpdateTextCard();
+        Phase("text-card");
         PushLanes(geometryChangeOnly: false);
+        Phase("push-lanes");
         RefreshCurveEditor();
+        Phase("curve-editor");
     }
 
     private static string StructureKeyOf(PanelModel model)
@@ -582,6 +661,9 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         _activeParam = null; // the rows are new
         _hoverRow = null;
         _sectionHost.Children.Clear();
+        _textCard = null; // cleared with the rest: UpdateTextCard puts it back on top
+        _textCardAsset = null;
+        _textCardClip = null;
         _sections.Clear();
         _fieldOrder.Clear();
 
@@ -601,6 +683,95 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Shows the Text card on top of the sections while a text clip is selected (the controls of its <see cref="SparkyEdit.AssetPanel.TextAsset"/>: text, font, size,
+    /// colours ...). The text belongs to the asset, so every clip that plays the asset changes with it. The box shows the first text of the selection, and what is typed goes into every selected Text clip.
+    /// </summary>
+    private void UpdateTextCard()
+    {
+        SparkyEdit.AssetPanel.TextAsset? asset = null;
+        Clip? textClip = null;
+        if (_model is { Mode: PanelMode.Ready } && !_model.IsReadOnly)
+        {
+            foreach (Clip clip in _commands.GetTargets())
+            {
+                if (clip.Asset is SparkyEdit.AssetPanel.TextAsset text)
+                {
+                    asset = text;
+                    textClip = clip;
+                    break;
+                }
+            }
+        }
+
+        // The card is giving its clip its own copy of a shared text while the user types: it is the same card, keep it (rebuilding it would take the focus out of the box)
+        if (asset != null && _textCard != null && _textCardForm != null
+            && (_textCardForm.IsReplacingAsset || (ReferenceEquals(asset, _textCardForm.Asset) && ReferenceEquals(textClip, _textCardClip))))
+        {
+            _textCardAsset = asset;
+            _textCardForm.Sync(); // the selection around the first text may have changed: the box shows "Mixed" or the one text they all say
+            return;
+        }
+
+        if (ReferenceEquals(asset, _textCardAsset) && ReferenceEquals(textClip, _textCardClip) && (asset == null) == (_textCard == null))
+        {
+            _textCardForm?.Sync();
+            return;
+        }
+
+        if (_textCard != null)
+            _sectionHost.Children.Remove(_textCard);
+        _textCard = null;
+        _textCardForm = null;
+        _textCardAsset = asset;
+        _textCardClip = textClip;
+        if (asset == null)
+            return;
+
+        var form = new SparkyEdit.AssetPanel.TextPropertiesPanel(asset, null, null, textClip, copy => _textCardAsset = copy, () => _commands.GetTargets()) { Margin = new Thickness(8, 8, 8, 8) };
+        _textCardForm = form;
+        var hint = new TextBlock
+        {
+            Text = "Double-click the text on the picture to type on it.",
+            FontSize = 10,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = ThemeColors.Neutral[9],
+            Margin = new Thickness(8, 8, 8, 0),
+        };
+        var header = new Border
+        {
+            Background = ThemeColors.Neutral[3],
+            BorderBrush = ThemeColors.Neutral[4],
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Height = EffectSectionView.HeaderHeight,
+            Child = new TextBlock
+            {
+                Text = "Text",
+                FontSize = 12,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = ThemeColors.Neutral[14],
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 0, 0),
+            },
+        };
+        var stack = new StackPanel();
+        stack.Children.Add(header);
+        stack.Children.Add(hint);
+        stack.Children.Add(form);
+
+        _textCard = new Border
+        {
+            Background = ThemeColors.Neutral[2],
+            BorderBrush = ThemeColors.Neutral[4],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Margin = new Thickness(8, 8, 8, 0),
+            ClipToBounds = true,
+            Child = stack,
+        };
+        _sectionHost.Children.Insert(0, _textCard);
     }
 
     private void SetHasEffects(bool value)
@@ -632,6 +803,9 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
 
     void IParamEditor.Commit(EffectRef fx, string key, ParamValue value, Components mask) =>
         _commands.SetParam(_commands.GetTargets(), fx, key, value, mask);
+
+    void IParamEditor.CommitMany(EffectRef fx, IReadOnlyList<(string Key, ParamValue Value, Components Mask)> values, string label) =>
+        _commands.SetParams(_commands.GetTargets(), fx, values, label);
 
     void IParamEditor.BeginScrub(EffectRef fx, string key) => _commands.BeginScrub(_commands.GetTargets(), fx, key);
 
@@ -1041,4 +1215,8 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
     }
 
     void IParamEditor.SetSectionEnabled(EffectRef fx, bool enabled) => _commands.SetEnabled(_commands.GetTargets(), fx, enabled);
+
+    void IParamEditor.RemoveEffect(EffectRef fx) => _commands.RemoveEffect(_commands.GetTargets(), fx);
+
+    void IParamEditor.MoveEffect(EffectRef fx, int delta) => _commands.MoveEffect(_commands.GetTargets(), fx, delta);
 }

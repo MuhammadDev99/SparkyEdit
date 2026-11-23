@@ -56,7 +56,8 @@ public partial class ClipOperations : IClipOperations
     /// cuts whose frame is not strictly inside the clip, are ignored. Nothing moves and no track ripples.
     ///
     /// A clip's link and group ids stay with its left piece; the right pieces of clips that shared an id share a
-    /// new one, so cutting a linked video / audio pair leaves two linked pairs rather than four clips in one link.
+    /// new one, and so do the clips of that link / group that lie wholly right of the cut (captions linked to a cut
+    /// audio clip), so the cut leaves a left set and a right set that are not linked to each other.
     /// </summary>
     public void Split(IReadOnlyList<SplitClip> splits)
     {
@@ -109,8 +110,12 @@ public partial class ClipOperations : IClipOperations
                 duration: clip.End - frame,
                 sourceIn: SourceInAfter(clip, frame - clip.Start)
             );
-            remap.Apply(right);
+            remap.Apply(right, frame);
             clip.Duration = frame - clip.Start;
+
+            // The selection moves to the right piece: the clone copied it, so without this both halves stay selected
+            if (clip.SelectType != ClipSelectType.None)
+                clip.SelectType = ClipSelectType.None;
 
             if (!rightPieces.TryGetValue(track, out List<Clip>? pieces))
             {
@@ -128,6 +133,51 @@ public partial class ClipOperations : IClipOperations
             track.Clips.AddRange(pieces);
             track.Clips.Sort(static (a, b) => a.Start.CompareTo(b.Start));
             UpdateTransitionsAfterRippleTrim(track, splitMaps[track]);
+        }
+
+        // Clips that were not cut but sit wholly right of the cut (e.g. caption clips linked to a cut audio clip) must
+        // follow the right side too, otherwise they stay linked / grouped to the left pieces and the cut is not clean
+        remap.MoveClipsRightOfCut(timeline);
+    }
+
+    /// <summary>
+    /// Called after a drop / move / import has carved existing clips in two (the dropped clip landed in the middle of
+    /// them). Each right-hand half is a clone of the clip it was cut from and so still shares its LinkId / GroupId
+    /// with the left half, which makes the two sides of the cut move together even though another clip now sits
+    /// between them. A cut separates: the right halves (and everything linked to them that starts at or after the
+    /// cut) move to one new id per cut, exactly like the Split command does.
+    /// </summary>
+    internal static void SeparateCarvedHalves(Timeline timeline, IEnumerable<Dictionary<Clip, Clip>?> splitMaps)
+    {
+        SortedDictionary<int, List<Clip>> rightsByCutFrame = [];
+        foreach (Dictionary<Clip, Clip>? map in splitMaps)
+        {
+            if (map == null)
+                continue;
+
+            foreach (Clip right in map.Values)
+            {
+                if (right.LinkId == null && right.GroupId == null)
+                    continue;
+
+                if (!rightsByCutFrame.TryGetValue(right.Start, out List<Clip>? list))
+                {
+                    list = [];
+                    rightsByCutFrame[right.Start] = list;
+                }
+                list.Add(right);
+            }
+        }
+
+        // Ascending cut frames, one remap per frame: a clip carved twice in one operation ends up with a different id
+        // in every piece instead of its later pieces sharing one new id.
+        foreach ((int cutFrame, List<Clip> rights) in rightsByCutFrame)
+        {
+            SplitIdRemap remap = new();
+            for (int i = 0; i < rights.Count; i++)
+                remap.Apply(rights[i], cutFrame);
+
+            remap.MoveClipsRightOfCut(timeline);
         }
     }
 
@@ -148,22 +198,99 @@ internal sealed class SplitIdRemap
 {
     private readonly Dictionary<int, int> _links = [];
     private readonly Dictionary<int, int> _groups = [];
+    private readonly Dictionary<int, int> _linkCutFrame = [];
+    private readonly Dictionary<int, int> _groupCutFrame = [];
 
+    /// <summary>Remaps the right piece's ids without recording a cut frame (used by ripple trim / excise, which keep their old behaviour).</summary>
     public void Apply(Clip rightPiece)
     {
         if (rightPiece.LinkId is int link)
-            rightPiece.LinkId = Map(_links, link);
+            rightPiece.LinkId = Map(_links, null, link, 0);
 
         if (rightPiece.GroupId is int group)
-            rightPiece.GroupId = Map(_groups, group);
+            rightPiece.GroupId = Map(_groups, null, group, 0);
     }
 
-    private static int Map(Dictionary<int, int> map, int oldId)
+    public void Apply(Clip rightPiece, int cutFrame)
+    {
+        if (rightPiece.LinkId is int link)
+            rightPiece.LinkId = Map(_links, _linkCutFrame, link, cutFrame);
+
+        if (rightPiece.GroupId is int group)
+            rightPiece.GroupId = Map(_groups, _groupCutFrame, group, cutFrame);
+    }
+
+    /// <summary>
+    /// Finishes the cut for the clips that were not cut themselves (captions sitting in the gaps next to the cut audio).
+    /// Everything that shares a link with a cut clip, or a group with such a clip, is split into a left set (keeps the
+    /// old ids) and a right set (starts at or after the cut: moves to one new id). A group that spans the cut without
+    /// any of its clips crossing it (caption clips are one group for the whole transcript, and the cut usually falls in
+    /// a gap between two captions) is split too, otherwise the two sides stay joined through the group.
+    /// </summary>
+    public void MoveClipsRightOfCut(Timeline timeline)
+    {
+        if (_linkCutFrame.Count == 0 && _groupCutFrame.Count == 0)
+            return;
+
+        List<Track> tracks = timeline.Tracks;
+
+        // 1. Groups of the clips that share a link with a cut clip are part of the cut as well (same frame as that link)
+        for (int t = 0; t < tracks.Count; t++)
+        {
+            List<Clip> clips = tracks[t].Clips;
+            for (int i = 0; i < clips.Count; i++)
+            {
+                Clip clip = clips[i];
+                if (clip.LinkId is int link && clip.GroupId is int group
+                    && _linkCutFrame.TryGetValue(link, out int frame))
+                    _groupCutFrame.TryAdd(group, frame);
+            }
+        }
+
+        // 2. A group is only split when something of it stays on the left
+        HashSet<int> groupHasLeft = [];
+        for (int t = 0; t < tracks.Count; t++)
+        {
+            List<Clip> clips = tracks[t].Clips;
+            for (int i = 0; i < clips.Count; i++)
+            {
+                if (clips[i].GroupId is int group
+                    && _groupCutFrame.TryGetValue(group, out int frame)
+                    && clips[i].Start < frame)
+                    groupHasLeft.Add(group);
+            }
+        }
+
+        // 3. Everything that starts at or after the cut moves to the new ids
+        for (int t = 0; t < tracks.Count; t++)
+        {
+            List<Clip> clips = tracks[t].Clips;
+            for (int i = 0; i < clips.Count; i++)
+            {
+                Clip clip = clips[i];
+
+                if (clip.LinkId is int link
+                    && _links.TryGetValue(link, out int newLink)
+                    && _linkCutFrame.TryGetValue(link, out int linkFrame)
+                    && clip.Start >= linkFrame)
+                    clip.LinkId = newLink;
+
+                if (clip.GroupId is int group
+                    && _groupCutFrame.TryGetValue(group, out int groupFrame)
+                    && clip.Start >= groupFrame
+                    && groupHasLeft.Contains(group))
+                    clip.GroupId = Map(_groups, _groupCutFrame, group, groupFrame);
+            }
+        }
+    }
+
+    private static int Map(Dictionary<int, int> map, Dictionary<int, int>? frames, int oldId, int cutFrame)
     {
         if (!map.TryGetValue(oldId, out int newId))
         {
             newId = Clip.GenerateNextId();
             map[oldId] = newId;
+            frames?.TryAdd(oldId, cutFrame);
         }
 
         return newId;

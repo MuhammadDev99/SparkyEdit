@@ -1,150 +1,77 @@
 namespace SparkyEdit.EffectControlsPanel;
 
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
-using Avalonia.Input;
-using Avalonia.Layout;
-using Avalonia.Media;
-using SparkyEdit.Themes;
 using System;
 
+/// <summary>The panels that can sit in the top-left cell. The order here is the order of the panels passed to <see cref="LeftPanelHost"/>.</summary>
+public enum LeftPanelTab
+{
+    Assets,
+    EffectsLibrary,
+    Effects,
+    Transitions,
+    TransitionControls,
+    TextStyle,
+    Particles,
+    Script,
+    Record,
+    Track,
+    Roto,
+    Tts,
+    Transcribe,
+    ImageGen,
+    Fonts,
+    Silence,
+    DepthGen,
+    VocalIsolator,
+}
+
 /// <summary>
-/// The top-left cell as a small tab host: [ Assets | Effect Controls ]. Both controls live on; a tab only switches visibility, so the
-/// asset panel keeps scroll, selection and thumbnails. Switching is manual (selecting a clip does not steal the tab). A dot on the
-/// Effect Controls tab shows that the selected clips have non-default effects. Everything stays in the left column: the viewer is a
-/// native window that covers any Avalonia control drawn over it.
+/// The top-left cell as a small panel host: Assets, Effects, Effect Controls, Transitions, Transition Controls, Text Style, Particles, Script, Record, Track, Roto,
+/// Text to Speech, Transcribe, Image Gen, Fonts, Trim Silence, Depth Generation and Vocal Isolator (the Transitions panel also holds the text animations, behind its Visual / Text / Audio switch). All controls live on;
+/// switching only changes visibility, so the asset panel keeps scroll, selection and thumbnails. Switching is manual (selecting a clip does not steal the panel).
+/// The host has no tab strip of its own: the icons that switch it live in the <c>TopBar</c> and call <see cref="ShowTab"/>.
+/// Everything stays in the left column: the viewer is a native window that covers any Avalonia control drawn over it.
 /// </summary>
 public sealed class LeftPanelHost : Grid
 {
-    private readonly Control _assets;
-    private readonly Control _effects;
-    private readonly TabButton _assetsTab;
-    private readonly TabButton _effectsTab;
+    private readonly Control[] _panels;
 
-    public LeftPanelHost(Control assets, EffectControlsPanelControl effects)
+    public LeftPanelHost(Control assets, Control effectsLibrary, EffectControlsPanelControl effects, Control transitions, Control transitionControls, Control textStyle, Control particles, Control script, Control record, Control track, Control roto, Control tts, Control transcribe, Control imageGen, Control fonts, Control silence, Control depthGen, Control vocalIsolator)
     {
-        _assets = assets;
-        _effects = effects;
+        Current = this;
 
-        RowDefinitions = new RowDefinitions("Auto,*");
+        // Same order as LeftPanelTab
+        _panels = new Control[] { assets, effectsLibrary, effects, transitions, transitionControls, textStyle, particles, script, record, track, roto, tts, transcribe, imageGen, fonts, silence, depthGen, vocalIsolator };
+        foreach (Control panel in _panels)
+            Children.Add(panel);
 
-        _assetsTab = new TabButton("Assets");
-        _effectsTab = new TabButton("Effect Controls");
-        _assetsTab.Click += () => Show(effectsTab: false);
-        _effectsTab.Click += () => Show(effectsTab: true);
-        effects.HasEffectsChanged += has => _effectsTab.ShowDot = has;
-
-        var strip = new StackPanel { Orientation = Orientation.Horizontal };
-        strip.Children.Add(_assetsTab);
-        strip.Children.Add(_effectsTab);
-
-        var stripBorder = new Border
-        {
-            Background = ThemeColors.Neutral[2],
-            BorderBrush = ThemeColors.Neutral[4],
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Child = strip,
-        };
-
-        SetRow(stripBorder, 0);
-        SetRow(_assets, 1);
-        SetRow(_effects, 1);
-        Children.Add(stripBorder);
-        Children.Add(_assets);
-        Children.Add(_effects);
-
-        Show(effectsTab: false);
+        ShowTab(LeftPanelTab.Assets);
     }
 
-    private void Show(bool effectsTab)
+    /// <summary>The tab host of the editor (set when it is made), so other code (the MCP server, a shortcut) can bring a tab to the front.</summary>
+    public static LeftPanelHost? Current { get; private set; }
+
+    /// <summary>The panel on screen.</summary>
+    public LeftPanelTab ActiveTab { get; private set; }
+
+    /// <summary>Raised after the panel on screen changed (the top bar follows it to mark the active icon).</summary>
+    public event Action<LeftPanelTab>? TabChanged;
+
+    /// <summary>Brings a panel to the front.</summary>
+    public void ShowTab(LeftPanelTab tab)
     {
-        _assets.IsVisible = !effectsTab;
-        _effects.IsVisible = effectsTab;
-        _assetsTab.IsActive = !effectsTab;
-        _effectsTab.IsActive = effectsTab;
+        for (int i = 0; i < _panels.Length; i++)
+            _panels[i].IsVisible = i == (int)tab;
+
+        global::SparkyEdit.AssetPanel.TextStyleTarget.Enabled = tab == LeftPanelTab.TextStyle; // a selected word stays marked only while this panel is on screen
+        ActiveTab = tab;
+        TabChanged?.Invoke(tab);
     }
 
-    private sealed class TabButton : Border
-    {
-        private readonly TextBlock _label;
-        private readonly Ellipse _dot;
-        private bool _active;
-        private bool _hovered;
+    /// <summary>Switches to the Fonts tab.</summary>
+    public void ShowFonts() => ShowTab(LeftPanelTab.Fonts);
 
-        public event Action? Click;
-
-        public TabButton(string text)
-        {
-            Height = 28;
-            Padding = new Thickness(12, 0);
-            Cursor = new Cursor(StandardCursorType.Hand);
-            BorderThickness = new Thickness(0, 0, 0, 2);
-
-            _label = new TextBlock { Text = text, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
-            _dot = new Ellipse
-            {
-                Width = 6,
-                Height = 6,
-                Fill = ThemeColors.Primary[8],
-                Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                IsVisible = false,
-            };
-
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(_label);
-            row.Children.Add(_dot);
-            Child = row;
-            Restyle();
-        }
-
-        public bool IsActive
-        {
-            get => _active;
-            set
-            {
-                _active = value;
-                Restyle();
-            }
-        }
-
-        public bool ShowDot
-        {
-            get => _dot.IsVisible;
-            set => _dot.IsVisible = value;
-        }
-
-        private void Restyle()
-        {
-            Background = _active ? ThemeColors.Neutral[1] : _hovered ? ThemeColors.Neutral[3] : Brushes.Transparent;
-            BorderBrush = _active ? ThemeColors.Primary[8] : Brushes.Transparent;
-            _label.Foreground = _active ? ThemeColors.Neutral[15] : ThemeColors.Neutral[10];
-            _label.FontWeight = _active ? FontWeight.SemiBold : FontWeight.Normal;
-        }
-
-        protected override void OnPointerEntered(PointerEventArgs e)
-        {
-            base.OnPointerEntered(e);
-            _hovered = true;
-            Restyle();
-        }
-
-        protected override void OnPointerExited(PointerEventArgs e)
-        {
-            base.OnPointerExited(e);
-            _hovered = false;
-            Restyle();
-        }
-
-        protected override void OnPointerPressed(PointerPressedEventArgs e)
-        {
-            base.OnPointerPressed(e);
-            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            {
-                Click?.Invoke();
-                e.Handled = true;
-            }
-        }
-    }
+    /// <summary>Switches to the Transcribe tab (an SRT card of the Assets panel opens its caption editor there).</summary>
+    public void ShowTranscribe() => ShowTab(LeftPanelTab.Transcribe);
 }

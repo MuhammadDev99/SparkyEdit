@@ -52,18 +52,45 @@ public static class TimelineSceneBuilder
         return found;
     }
 
-    /// <summary>Audio clips narrower than this (logical px, visible part only) get no waveform: unreadable and not worth a row.</summary>
+    /// <summary>Audio clips narrower than this (logical px, visible part only) that need a waveform row of their own get none: unreadable and not worth a row.</summary>
     public const float MinWaveformWidthLogical = 6.0f;
+
+    /// <summary>
+    /// Clips that share a source (the pieces left after cutting silences out of one recording) share one waveform row, so a clip costs nothing extra
+    /// and may be as narrow as this (logical px) and still show its sound.
+    /// </summary>
+    public const float MinSharedWaveformWidthLogical = 1.0f;
+
+    /// <summary>Columns of one waveform texture row (the renderer's atlas width).</summary>
+    private const int MaxWaveformColumns = 8192;
 
     private struct WaveCandidate
     {
         public int ClipIndex;
         public float VisibleWidthPx;
+        public int Group; // index into the frame's shared waveform rows, -1 = none (clip is not eligible to share, e.g. reversed)
+    }
+
+    /// <summary>
+    /// One waveform row shared by every visible clip of the same source at the same speed and zoom. Column k holds the peaks of the source
+    /// time [T0 + k*Step, +Step); a clip finds its part of it through its source-in (see the clip loop).
+    /// </summary>
+    private sealed class WaveGroup
+    {
+        public string Path = string.Empty;
+        public double Step;     // source seconds per physical pixel
+        public double T0, T1;   // source time range the visible clips cover
+        public int Row = -1;    // texture row, -1 = not available (peaks not loaded yet, or the range needs more columns than a row has)
+        public int Cols;
+        public int Channels = 1;
     }
 
     // Scratch buffers reused every frame (the scene is built on the render thread only)
     [ThreadStatic] private static WaveCandidate[]? _waveCandidates;
     [ThreadStatic] private static bool[]? _waveAllowed;
+    [ThreadStatic] private static int[]? _waveGroupOf;
+    [ThreadStatic] private static List<WaveGroup>? _waveGroups;
+    [ThreadStatic] private static Dictionary<(string, double), int>? _waveGroupIndex;
 
     // Widest first; stable tie-break on clip index so near-equal clips don't swap in and out between frames
     private static readonly Comparer<WaveCandidate> WaveWiderFirst = Comparer<WaveCandidate>.Create((a, b) =>
@@ -71,6 +98,52 @@ public static class TimelineSceneBuilder
         int byWidth = b.VisibleWidthPx.CompareTo(a.VisibleWidthPx);
         return byWidth != 0 ? byWidth : a.ClipIndex.CompareTo(b.ClipIndex);
     });
+
+    /// <summary>
+    /// Where a clip's waveform columns come from: <paramref name="step"/> source seconds per physical pixel, <paramref name="srcIn"/> the source second at the clip's
+    /// first pixel, and the clip-local columns [<paramref name="firstCol"/>, <paramref name="lastCol"/>) that are on screen. Same maths as the per-clip path in the clip loop
+    /// (forward clips only: a reversed clip reads its row backwards, so it cannot share one).
+    /// </summary>
+    private static bool TryWaveMap(
+        TimelineViewState state, ClipViewState cv, bool usePreview, int clipStart, int clipEnd, float zoom, float dpi, int fps,
+        out double step, out double srcIn, out int firstCol, out int lastCol)
+    {
+        step = 0.0;
+        srcIn = 0.0;
+        firstCol = 0;
+        lastCol = 0;
+
+        Clip c = cv.Model;
+        if (c.IsReversed)
+            return false;
+
+        double speed = usePreview && cv.SpeedPreview is double previewSpeed ? previewSpeed : c.Speed;
+        if (!(speed > 0.0) || double.IsInfinity(speed))
+            speed = 1.0;
+
+        // (a sequence's source runs at the nested timeline's rate; a project's like a video's, in THIS timeline's frames)
+        double srcFps = c.Asset is SparkyEdit.AssetPanel.SequenceAsset nested and not SparkyEdit.AssetPanel.ProjectAsset
+            ? SparkyEdit.PlaybackPipeline.AudioOutput.AudioPlanBuilder.Fps(nested.Timeline)
+            : fps;
+        if (!(srcFps > 0.0))
+            return false;
+
+        step = speed / ((double)zoom * dpi * srcFps);
+        if (!(step > 1e-12))
+            return false;
+
+        srcIn = (double)(usePreview ? cv.SourceInPreview : c.SourceIn) / srcFps;
+
+        float clipPixelWidth = (clipEnd - clipStart) * zoom * dpi;
+        double clipLeftPx = ((double)clipStart * zoom - state.ScrollOffsetX) * dpi;
+        double clipWidthPx = Math.Max(1.0, clipPixelWidth);
+        double viewportPx = Math.Max(1.0, state.ViewportWidth * dpi);
+
+        firstCol = Math.Max(0, (int)Math.Floor(-clipLeftPx) - 1);
+        lastCol = (int)Math.Ceiling(Math.Min(clipWidthPx, viewportPx - clipLeftPx)) + 1;
+        lastCol = Math.Min(lastCol, (int)Math.Ceiling(clipWidthPx));
+        return lastCol > firstCol;
+    }
 
     public static int BuildScene(
         TimelineViewState state,
@@ -157,13 +230,14 @@ public static class TimelineSceneBuilder
             // Zebra by track number (not by position), so a lane keeps its shade when tracks are added above it
             Vector4 previewColor =
                 (pg.Index % 2 == 0)
-                    ? new Vector4(0.082f, 0.082f, 0.098f, 1.0f)
-                    : new Vector4(0.068f, 0.068f, 0.084f, 1.0f);
+                    ? TimelinePalette.LaneEven
+                    : TimelinePalette.LaneOdd;
 
             targetBuffer[idx++] = new GpuItemInstance
             {
                 Bounds = new Vector4(0, topPx, 0, heightPx),
                 BodyColor = previewColor,
+                HeaderColor = TimelinePalette.LaneShading,
                 ItemState = new Vector4(0.0f, 0.0f, 33.0f, 0.0f),
                 Display = new Vector4(1.0f, 0, 0, 0),
             };
@@ -180,13 +254,14 @@ public static class TimelineSceneBuilder
 
             Vector4 baseColor =
                 (tr.Index % 2 == 0)
-                    ? new Vector4(0.082f, 0.082f, 0.098f, 1.0f)
-                    : new Vector4(0.068f, 0.068f, 0.084f, 1.0f);
+                    ? TimelinePalette.LaneEven
+                    : TimelinePalette.LaneOdd;
 
             targetBuffer[idx++] = new GpuItemInstance
             {
                 Bounds = new Vector4(0, topPx, 0, heightPx),
                 BodyColor = baseColor,
+                HeaderColor = TimelinePalette.LaneShading,
                 ItemState = new Vector4(
         tr.IsLocked ? 1.0f : 0.0f,
                !tr.IsEnabled ? 1.0f : 0.0f,
@@ -236,7 +311,7 @@ public static class TimelineSceneBuilder
             targetBuffer[idx++] = new GpuItemInstance
             {
                 Bounds = new Vector4(hoveredGap.Start, hTop, hoveredGap.End, hHeight),
-                BodyColor = new Vector4(1.0f, 1.0f, 1.0f, 0.16f),
+                BodyColor = TimelinePalette.GapHover,
                 ItemState = new Vector4(0, 0, 38.0f, 0),
                 Display = new Vector4(1.0f, 0, 0, 0),
             };
@@ -253,6 +328,10 @@ public static class TimelineSceneBuilder
         // clips remain than rows exist the widest (on screen) win.
         // ---------------------------------------------------------------------
         bool[]? waveAllowed = null;
+        int[]? waveGroupOf = null;
+        List<WaveGroup>? waveGroups = null;
+        Dictionary<SparkyEdit.AssetPanel.SequenceAsset, string?> sequenceWavePaths = _sequenceWavePaths ??= [];
+        sequenceWavePaths.Clear();
         if (resolveWaveform != null && waveformBudget > 0)
         {
             int clipCountAll = state.Clips.Count;
@@ -262,11 +341,21 @@ public static class TimelineSceneBuilder
                 _waveAllowed = new bool[Math.Max(clipCountAll, 1024)];
             else
                 Array.Clear(_waveAllowed, 0, clipCountAll);
+            if (_waveGroupOf == null || _waveGroupOf.Length < clipCountAll)
+                _waveGroupOf = new int[Math.Max(clipCountAll, 1024)];
+            Array.Fill(_waveGroupOf, -1, 0, clipCountAll);
+
+            waveGroups = _waveGroups ??= [];
+            waveGroups.Clear();
+            Dictionary<(string, double), int> groupIndex = _waveGroupIndex ??= [];
+            groupIndex.Clear();
 
             var candidates = _waveCandidates;
             waveAllowed = _waveAllowed;
+            waveGroupOf = _waveGroupOf;
 
             float minWavePx = MinWaveformWidthLogical * dpi;
+            float minSharedPx = MinSharedWaveformWidthLogical * dpi;
             float viewportPxW = state.ViewportWidth * dpi;
             float viewportPxH = state.ViewportHeight * dpi;
             int candCount = 0;
@@ -275,11 +364,12 @@ public static class TimelineSceneBuilder
             {
                 var cv = state.Clips[i];
                 var c = cv.Model;
-                if (c.Type != ClipType.Audio || string.IsNullOrEmpty(cv.PeakFilePath))
+                if (c.Asset is SparkyEdit.AssetPanel.SequenceAsset ? c.Type != ClipType.Audio : (c.Type != ClipType.Audio || string.IsNullOrEmpty(cv.PeakFilePath)))
                     continue;
 
-                int clipStart = (cv.IsPreview && !cv.IsDuplicatePreview) ? cv.StartFramePreview : c.Start;
-                int clipEnd = (cv.IsPreview && !cv.IsDuplicatePreview) ? cv.EndFramePreview : c.End;
+                bool candUsePreview = cv.IsPreview && !cv.IsDuplicatePreview;
+                int clipStart = candUsePreview ? cv.StartFramePreview : c.Start;
+                int clipEnd = candUsePreview ? cv.EndFramePreview : c.End;
                 if (clipEnd <= clipStart)
                     clipEnd = clipStart + 1;
                 if (clipEnd < minVisibleFrame || clipStart > maxVisibleFrame)
@@ -289,8 +379,11 @@ public static class TimelineSceneBuilder
                 float leftPx = (clipStart * zoom - state.ScrollOffsetX) * dpi;
                 float rightPx = (clipEnd * zoom - state.ScrollOffsetX) * dpi;
                 float visibleWidthPx = MathF.Min(rightPx, viewportPxW) - MathF.Max(leftPx, 0.0f);
-                if (visibleWidthPx < minWavePx)
+                if (visibleWidthPx < minSharedPx)
                     continue;
+                string? candWavePath = WavePathOf(cv, sequenceWavePaths);
+                if (c.Asset is SparkyEdit.AssetPanel.SequenceAsset && candWavePath == null)
+                    continue; // a sequence without audio inside
 
                 // Vertical on-screen test (same geometry as the clip loop below)
                 float slotTopY, slotHeight;
@@ -321,13 +414,71 @@ public static class TimelineSceneBuilder
                 if (!onScreen)
                     continue;
 
-                candidates[candCount++] = new WaveCandidate { ClipIndex = i, VisibleWidthPx = visibleWidthPx };
+                // Clips of the same source, speed and zoom all read the same peaks: collect the source range they cover, so one row can serve them all
+                int group = -1;
+                if (candWavePath != null
+                    && TryWaveMap(state, cv, candUsePreview, clipStart, clipEnd, zoom, dpi, fps, out double mapStep, out double mapSrcIn, out int mapFirst, out int mapLast))
+                {
+                    double t0 = mapSrcIn + (mapFirst * mapStep);
+                    double t1 = mapSrcIn + (mapLast * mapStep);
+                    if (!groupIndex.TryGetValue((candWavePath, mapStep), out group))
+                    {
+                        group = waveGroups.Count;
+                        groupIndex[(candWavePath, mapStep)] = group;
+                        waveGroups.Add(new WaveGroup { Path = candWavePath, Step = mapStep, T0 = t0, T1 = t1 });
+                    }
+                    else
+                    {
+                        WaveGroup known = waveGroups[group];
+                        known.T0 = Math.Min(known.T0, t0);
+                        known.T1 = Math.Max(known.T1, t1);
+                    }
+                }
+
+                candidates[candCount++] = new WaveCandidate { ClipIndex = i, VisibleWidthPx = visibleWidthPx, Group = group };
             }
 
-            if (candCount > waveformBudget)
+            // One row per group (the peaks of its whole visible source range, once). A group whose range needs more columns than a row has,
+            // or whose peaks are not loaded yet, is left out and its clips go through the per-clip rows below like before.
+            int rowsUsed = 0;
+            foreach (WaveGroup g in waveGroups)
+            {
+                if (rowsUsed >= waveformBudget)
+                    break;
+                int cols = (int)Math.Ceiling((g.T1 - g.T0) / g.Step) + 2;
+                if (cols < 1 || cols > MaxWaveformColumns)
+                    continue;
+                int row = resolveWaveform!(g.Path, g.T0, g.Step, 0, cols, out int groupChannels);
+                if (row < 0)
+                    continue;
+                g.Row = row;
+                g.Cols = cols;
+                g.Channels = groupChannels;
+                rowsUsed++;
+            }
+
+            // Clips of a resolved group are done. The rest compete for the remaining rows: too narrow to read = none, and when more clips remain than
+            // rows exist the widest (on screen) win.
+            int perClip = 0;
+            for (int k = 0; k < candCount; k++)
+            {
+                WaveCandidate cand = candidates[k];
+                if (cand.Group >= 0 && waveGroups[cand.Group].Row >= 0)
+                {
+                    waveGroupOf[cand.ClipIndex] = cand.Group;
+                    continue;
+                }
+                if (cand.VisibleWidthPx < minWavePx)
+                    continue;
+                candidates[perClip++] = cand;
+            }
+            candCount = perClip;
+
+            int remainingRows = Math.Max(0, waveformBudget - rowsUsed);
+            if (candCount > remainingRows)
                 Array.Sort(candidates, 0, candCount, WaveWiderFirst);
 
-            int granted = Math.Min(candCount, waveformBudget);
+            int granted = Math.Min(candCount, remainingRows);
             for (int k = 0; k < granted; k++)
                 waveAllowed[candidates[k].ClipIndex] = true;
         }
@@ -441,6 +592,7 @@ public static class TimelineSceneBuilder
             if (!trackEnabled) flags |= 16;
             if (trackLocked) flags |= 32;
             if (!c.FxEnabled) flags |= 64;
+            if (c.IsViewLocked) flags |= 1 << 22; // (bits 11..21 hold the filmstrip tile and the media slot, added below)
 
             bool canShowVisuals = clipPixelWidth >= (28.0f * dpi);
             int effectiveSourceIn = usePreview ? cv.SourceInPreview : c.SourceIn;
@@ -494,9 +646,35 @@ public static class TimelineSceneBuilder
             int mediaSlot = 0;
             float tileAspect = 0f; // 0 => shader falls back to 16:9
             float waveRow = 0f, waveFirstCol = 0f, waveCols = 0f;
-            if (c.Type == ClipType.Audio && !string.IsNullOrEmpty(cv.PeakFilePath))
+            string? wavePath = c.Type is ClipType.Audio or ClipType.Sequence ? WavePathOf(cv, sequenceWavePaths) : null;
+            if (wavePath != null)
             {
-                if (resolveWaveform != null && laneOnScreen && waveAllowed != null && waveAllowed[i])
+                // Shared row: this clip's part of its source's peaks, found through its source-in. Column of clip-local pixel j = j + off, and the shader
+                // reads (j - Media.z), so Media.z = -off. Anything that does not fit the group (an Alt-drag ghost that moved elsewhere in the source, say)
+                // falls through to the per-clip path.
+                bool sharedWave = false;
+                if (resolveWaveform != null && laneOnScreen && waveGroupOf != null && waveGroups != null && waveGroupOf[i] >= 0)
+                {
+                    WaveGroup shared = waveGroups[waveGroupOf[i]];
+                    if (shared.Row >= 0
+                        && shared.Path == wavePath
+                        && TryWaveMap(state, cv, usePreview, clipStart, clipEnd, zoom, dpi, fps, out double sStep, out double sSrcIn, out int sFirst, out int sLast)
+                        && sStep == shared.Step)
+                    {
+                        long off = (long)Math.Round((sSrcIn - shared.T0) / shared.Step);
+                        if (off + sFirst >= 0 && off + sLast <= shared.Cols)
+                        {
+                            flags |= 256;
+                            tileAspect = (shared.Channels == 2 && state.CombineWaveformChannels) ? 3f : shared.Channels;
+                            waveRow = shared.Row;
+                            waveFirstCol = -off;
+                            waveCols = shared.Cols;
+                            sharedWave = true;
+                        }
+                    }
+                }
+
+                if (!sharedWave && resolveWaveform != null && laneOnScreen && waveAllowed != null && waveAllowed[i])
                 {
                     // Only the on-screen part of the clip is evaluated, one peak pair per physical pixel column,
                     // so detail depends on zoom only - never on how long the audio is.
@@ -512,8 +690,12 @@ public static class TimelineSceneBuilder
                     if (colCount > 0)
                     {
                         double speed = effectiveSpeed > 0.0 ? effectiveSpeed : 1.0;
-                        double srcSecPerPx = speed / ((double)zoom * dpi * fps);
-                        double srcInSec = (double)effectiveSourceIn / fps;
+                        // A sequence clip's source is a range of frames of the nested timeline, so its source seconds run at THAT timeline's frame rate
+                        double srcFps = c.Asset is SparkyEdit.AssetPanel.SequenceAsset nested and not SparkyEdit.AssetPanel.ProjectAsset
+                            ? SparkyEdit.PlaybackPipeline.AudioOutput.AudioPlanBuilder.Fps(nested.Timeline)
+                            : fps;
+                        double srcSecPerPx = speed / ((double)zoom * dpi * srcFps);
+                        double srcInSec = (double)effectiveSourceIn / srcFps;
                         double srcStart = srcInSec;
                         if (c.IsReversed)
                         {
@@ -521,7 +703,7 @@ public static class TimelineSceneBuilder
                             srcSecPerPx = -srcSecPerPx;
                         }
 
-                        int row = resolveWaveform(cv.PeakFilePath, srcStart, srcSecPerPx, firstCol, colCount, out int waveChannels);
+                        int row = resolveWaveform(wavePath, srcStart, srcSecPerPx, firstCol, colCount, out int waveChannels);
                         if (row >= 0)
                         {
                             flags |= 256;
@@ -557,8 +739,19 @@ public static class TimelineSceneBuilder
             float packedEdgeVal = edgeVal + (framesPerTile * 10.0f);
 
             float speedPct = (float)Math.Round(effectiveSpeed * 100.0);
-            (Vector4 body, Vector4 head) = ResolveColors(c.Color, c.Type);
-            float titleSlot = (float)i;
+            // The audio clip of a sequence has the colour of a sequence clip (teal), the one of a project the colour of a project clip (indigo), not the green of other audio
+            (Vector4 body, Vector4 head) = ResolveColors(c.Color, c.Type == ClipType.Audio && c.Asset is SparkyEdit.AssetPanel.SequenceAsset audioOwner ? (audioOwner is SparkyEdit.AssetPanel.ProjectAsset ? ClipType.Project : ClipType.Sequence) : c.Type);
+            float titleSlot = cv.TitleSlot; // the atlas row of the name (set by TextAtlasManager.UpdateDynamicTitles); -1 draws "Unknown"
+
+            // An effect card is being dragged over the timeline: the clips that will get it are tinted green, the clip that cannot take it red
+            bool effectDropTarget = state.EffectDropTargets != null && state.EffectDropTargets.Contains(c);
+            bool effectDropBlocked = !effectDropTarget && state.EffectDropBlocked != null && ReferenceEquals(state.EffectDropBlocked, c);
+            Vector4 effectDropColor = effectDropTarget ? new Vector4(0.20f, 0.85f, 0.45f, 1.0f) : new Vector4(0.90f, 0.25f, 0.25f, 1.0f);
+            if (effectDropTarget || effectDropBlocked)
+            {
+                body = Vector4.Lerp(body, effectDropColor, 0.30f);
+                head = Vector4.Lerp(head, effectDropColor, 0.30f);
+            }
 
             if (usePreview && (cv.IsDragging || cv.IsResizing))
             {
@@ -610,6 +803,20 @@ public static class TimelineSceneBuilder
                 Display = new Vector4(1.0f, cv.TitleWidth, titleSlot, (float)flags),
                 Media = new Vector4(tileAspect, waveRow, waveFirstCol, waveCols),
             };
+
+            if (effectDropTarget || effectDropBlocked)
+            {
+                clipBorders ??= [];
+                clipBorders.Add(
+                    new GpuItemInstance
+                    {
+                        Bounds = new Vector4(clipStart, clipTopPx, clipEnd, clipHeightPx),
+                        BodyColor = effectDropColor,
+                        ItemState = new Vector4(0, 0, 40.0f, 0),
+                        Display = new Vector4(1.0f, 0, 0, trackEnabled ? 0.0f : 16.0f),
+                    }
+                );
+            }
 
             // Razor tool: the cut line where a click would split this clip (same thin-line item as the markers / guides)
             if (cv.RazorCutFrame is int razorFrame && idx < targetBuffer.Length)
@@ -775,9 +982,11 @@ public static class TimelineSceneBuilder
             };
 
             float statusVal =
-                (tr.IsSelected ? 1.0f : 0.0f)
+                (tr.IsSelected || tv.IsGhost ? 1.0f : 0.0f)
                 + (tv.Highlight == TransitionHighlight.Hotspot ? 2.0f : 0.0f);
-            Vector4 bodyColor = tr.IsSelected
+            Vector4 bodyColor = tv.IsGhost
+                ? new Vector4(0.36f, 0.62f, 1.0f, 0.55f) // drop preview
+                : tr.IsSelected
                 ? new Vector4(0.078f, 0.137f, 0.235f, 0.765f)
                 : (
                     edgeVal > 0 || tv.Highlight == TransitionHighlight.Hotspot
@@ -791,14 +1000,9 @@ public static class TimelineSceneBuilder
             if (transTrackLocked)
                 transFlags += 32f;
 
-            int titleIdx = 0;
-            string transName = tr.Asset?.Name ?? string.Empty;
-            if (transName.Contains("Black", StringComparison.OrdinalIgnoreCase))
-                titleIdx = 1;
-            else if (transName.Contains("White", StringComparison.OrdinalIgnoreCase))
-                titleIdx = 2;
-            else if (transName.Contains("Wipe", StringComparison.OrdinalIgnoreCase))
-                titleIdx = 3;
+            // The name of the transition (its .sptrans name) is drawn into the atlas slot it is given here
+            string? transName = tr.Asset?.Name;
+            int titleIdx = TextAtlasManager.GetTransitionSlot(string.IsNullOrWhiteSpace(transName) ? "Transition" : transName);
 
             var transInstance = new GpuItemInstance
             {
@@ -809,7 +1013,7 @@ public static class TimelineSceneBuilder
                 Display = new Vector4(1.0f, fullHeight ? 1.0f : 0.0f, (float)titleIdx, transFlags),
             };
 
-            if (tv.IsPreview && (tv.IsResizing || tv.IsDragging))
+            if (tv.IsGhost || (tv.IsPreview && (tv.IsResizing || tv.IsDragging)))
             {
                 deferredTransitions ??= [];
                 deferredTransitions.Add(transInstance);
@@ -894,7 +1098,7 @@ public static class TimelineSceneBuilder
             targetBuffer[idx++] = new GpuItemInstance
             {
                 Bounds = new Vector4(0, previewSepY, 0, divHPx),
-                BodyColor = new Vector4(0.18f, 0.18f, 0.22f, 1.0f),
+                BodyColor = TimelinePalette.LaneDivider,
                 ItemState = new Vector4(0, 0, 31.0f, 0),
                 Display = new Vector4(1.0f, 0, 0, 0),
             };
@@ -908,7 +1112,7 @@ public static class TimelineSceneBuilder
             targetBuffer[idx++] = new GpuItemInstance
             {
                 Bounds = new Vector4(0, sepY, 0, divHPx),
-                BodyColor = new Vector4(0.18f, 0.18f, 0.22f, 1.0f),
+                BodyColor = TimelinePalette.LaneDivider,
                 ItemState = new Vector4(0, 0, 31.0f, 0),
                 Display = new Vector4(1.0f, 0, 0, 0),
             };
@@ -963,7 +1167,7 @@ public static class TimelineSceneBuilder
             targetBuffer[idx++] = new GpuItemInstance
             {
                 Bounds = new Vector4(0, 0, 0, rulerHeightPx),
-                BodyColor = new Vector4(0.102f, 0.102f, 0.125f, 1.0f),
+                BodyColor = TimelinePalette.RulerBack,
                 ItemState = new Vector4(0, 0, 34.0f, 0),
                 Display = new Vector4(1.0f, 0, 0, 0),
             };
@@ -974,7 +1178,7 @@ public static class TimelineSceneBuilder
             targetBuffer[idx++] = new GpuItemInstance
             {
                 Bounds = new Vector4(0, rulerHeightPx - divHPx, 0, divHPx),
-                BodyColor = new Vector4(0.176f, 0.176f, 0.216f, 1.0f),
+                BodyColor = TimelinePalette.RulerDivider,
                 ItemState = new Vector4(0, 0, 31.0f, 0),
                 Display = new Vector4(1.0f, 0, 0, 0),
             };
@@ -1024,7 +1228,7 @@ public static class TimelineSceneBuilder
                     targetBuffer[idx++] = new GpuItemInstance
                     {
                         Bounds = new Vector4(f, majorTickTopY, f, majorTickHPx),
-                        BodyColor = new Vector4(0.392f, 0.392f, 0.471f, 1.0f),
+                        BodyColor = TimelinePalette.RulerMajorTick,
                         ItemState = new Vector4(1.0f, 0, 35.0f, 0),
                         Display = new Vector4(1.0f, 0, 0, 0),
                     };
@@ -1039,7 +1243,7 @@ public static class TimelineSceneBuilder
                     targetBuffer[idx++] = new GpuItemInstance
                     {
                         Bounds = new Vector4(f, labelTopY, f, labelHPx),
-                        BodyColor = new Vector4(0.627f, 0.627f, 0.706f, 1.0f),
+                        BodyColor = TimelinePalette.RulerLabel,
                         ItemState = new Vector4(f, fps, 36.0f, isOrigin ? 1.0f : 0.0f),
                         Display = new Vector4(1.0f, step, 0, 0), // y = ruler step in frames: decides whether a frame count is shown
                     };
@@ -1052,7 +1256,7 @@ public static class TimelineSceneBuilder
                     targetBuffer[idx++] = new GpuItemInstance
                     {
                         Bounds = new Vector4(f, minorTickTopY, f, minorTickHPx),
-                        BodyColor = new Vector4(0.235f, 0.235f, 0.294f, 1.0f),
+                        BodyColor = TimelinePalette.RulerMinorTick,
                         ItemState = new Vector4(0.0f, 0, 35.0f, 0),
                         Display = new Vector4(1.0f, 0, 0, 0),
                     };
@@ -1174,8 +1378,8 @@ public static class TimelineSceneBuilder
         return idx;
     }
 
-    // Soft blue-white: distinct from the cyan playhead, the amber snap guides and every clip / marker label colour.
-    private static readonly Vector4 WorkAreaColor = new(0.78f, 0.84f, 0.98f, 1.0f);
+    // Soft blue-white (stronger blue in the light theme): distinct from the cyan playhead, the amber snap guides and every clip / marker label colour.
+    private static Vector4 WorkAreaColor => TimelinePalette.WorkArea;
 
     /// <summary>Fixed distance (logical px) between the bottom of a timecode label and the top of the major tick under it.</summary>
     private const float LabelToTickGapLogical = 4.0f;
@@ -1293,6 +1497,29 @@ public static class TimelineSceneBuilder
     // Black overlay strength for the area outside a fully defined work area
     private const float WorkAreaDimAlpha = 0.28f;
 
+    [ThreadStatic] private static Dictionary<SparkyEdit.AssetPanel.SequenceAsset, string?>? _sequenceWavePaths;
+
+    /// <summary>The peak file behind a clip's waveform: an audio clip's own, or (a sequence clip) the key of the mixed peaks of the audio inside the sequence. Null = no waveform.</summary>
+    private static string? WavePathOf(ClipViewState cv, Dictionary<SparkyEdit.AssetPanel.SequenceAsset, string?> sequencePaths)
+    {
+        Clip c = cv.Model;
+        if (c.Type == ClipType.Audio && c.Asset is not SparkyEdit.AssetPanel.SequenceAsset)
+            return string.IsNullOrEmpty(cv.PeakFilePath) ? null : cv.PeakFilePath;
+
+        // A sequence clip, or the audio clip that carries a sequence's sound
+        if (c.Type is ClipType.Sequence or ClipType.Audio && c.Asset is SparkyEdit.AssetPanel.SequenceAsset sequence)
+        {
+            // A sequence clip is picture only (silent, linked or not): only the audio clip of a sequence shows a waveform
+            if (c.Type == ClipType.Sequence)
+                return null;
+
+            if (!sequencePaths.TryGetValue(sequence, out string? path))
+                sequencePaths[sequence] = path = SequenceWaveforms.PathFor(sequence);
+            return path;
+        }
+        return null;
+    }
+
     private static int GetAdaptiveStep(float zoom, int fps, float minLabelSpacing)
     {
         int[] steps =
@@ -1339,7 +1566,9 @@ public static class TimelineSceneBuilder
                 ClipType.ThreeD => LabelColor.Purple,
                 ClipType.Adjustment => LabelColor.Amber,
                 ClipType.Sequence => LabelColor.Teal,
+                ClipType.Project => LabelColor.Indigo,
                 ClipType.Vector => LabelColor.Lime,
+                ClipType.Particles => LabelColor.Emerald,
                 _ => LabelColor.Blue,
             };
 

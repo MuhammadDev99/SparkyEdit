@@ -273,8 +273,30 @@ public class ClipCommands : IClipCommands, ISingleton<ClipCommands>
         Run("Could not nest clips", "Nest Clips", () => TimelineEditor.Clips.Nest(selected));
     }
 
+    void IClipCommands.SaveToAssets()
+    {
+        IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
+        if (selected.Count == 0)
+            return;
+
+        Run("Could not save to assets", "Save to Assets", () =>
+        {
+            SparkyEdit.AssetPanel.EditedClipAsset saved = TimelineEditor.Clips.SaveToAssets(selected);
+            NotificationPortal.Instance.Show(new Notification
+            {
+                Type = NotificationType.Information,
+                Title = "Saved to Assets",
+                Content = $"{saved.Name} was added to the Assets panel.",
+                DurationMs = 2500,
+            });
+        });
+    }
+
     void IClipCommands.Paste()
     {
+        if (AssetPlacement.TryPasteCopied()) // assets copied (Ctrl+C) in the asset panel: laid at the playhead like Enter there
+            return;
+
         int playheadBefore = TimelineEditor.Timeline.GetActive().PlayheadPosition;
 
         Run("Could not paste clips", "Paste", TimelineEditor.Timeline.Paste);
@@ -299,6 +321,16 @@ public class ClipCommands : IClipCommands, ISingleton<ClipCommands>
         }
 
         TimelineCommands.Instance.RevealFrames(start, end);
+    }
+
+    bool IClipCommands.CanPasteAttributes() => TimelineEditor.Timeline.CanPasteAttributes();
+
+    void IClipCommands.PasteAttributes()
+    {
+        if (TimelineEditor.Clips.GetSelected().Count == 0)
+            return;
+
+        Run("Could not paste attributes", "Paste Attributes", TimelineEditor.Timeline.PasteAttributes);
     }
 
     void IClipCommands.Relink()
@@ -501,6 +533,15 @@ public class ClipCommands : IClipCommands, ISingleton<ClipCommands>
         Run("Could not toggle clips", "Enable Clips", () => TimelineEditor.Clips.ToggleEnableSelected(selected));
     }
 
+    void IClipCommands.ToggleViewLock()
+    {
+        IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
+        if (selected.Count == 0)
+            return;
+
+        Run("Could not lock clips", "Lock Clips in Viewers", () => TimelineEditor.Clips.ToggleViewLockSelected(selected));
+    }
+
     void IClipCommands.ToggleFx()
     {
         IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
@@ -566,7 +607,7 @@ public class ClipCommands : IClipCommands, ISingleton<ClipCommands>
         IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
         for (int i = 0; i < selected.Count; i++)
         {
-            if (selected[i].Type == ClipType.Sequence && selected[i].Asset is SparkyEdit.AssetPanel.SequenceAsset seq && !sequences.Contains(seq))
+            if (selected[i].Type is ClipType.Sequence or ClipType.Project && selected[i].Asset is SparkyEdit.AssetPanel.SequenceAsset seq && !sequences.Contains(seq))
                 sequences.Add(seq);
         }
 

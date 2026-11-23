@@ -26,6 +26,9 @@ internal static class StallWatch
     [DllImport("kernel32.dll")] private static extern bool GetThreadTimes(IntPtr thread, out long create, out long exit, out long kernel, out long user);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentProcessorNumber();
 
+    /// <summary>Off unless SPARKYEDIT_STALLWATCH=1: the watcher spins a core at above normal priority and posts a job to the UI thread every few ms, which is itself a cost while scrubbing.</summary>
+    private static readonly bool Enabled = Environment.GetEnvironmentVariable("SPARKYEDIT_STALLWATCH") == "1";
+
     private const string Group = "SceneViewer";
     private const double CanaryGapMs = 8.0, UiStallMs = 10.0;
 
@@ -45,6 +48,8 @@ internal static class StallWatch
     /// <summary>Call from the UI thread whenever the viewer is being used (a frame was drawn, the mouse did something). Cheap.</summary>
     public static void Touch()
     {
+        if (!Enabled)
+            return;
         long now = Stopwatch.GetTimestamp();
         Volatile.Write(ref _activeUntil, now + Stopwatch.Frequency);
         if (_thread != null)
@@ -138,10 +143,10 @@ internal static class StallWatch
                         : cpuMs < latency * 0.25
                             ? "the UI thread was BLOCKED, waiting (a lock, the GPU / the D3D11 driver, Present, the compositor, I/O)"
                             : "the UI thread was partly computing, partly waiting";
-                    SparkyLogger.Log(
+                    /*SparkyLogger.Log(
                         $"the UI thread needed {latency:0.0} ms to start a small job | UI thread CPU time in that period: {cpuMs:0.0} ms => {what} | " +
                         (canaryToo ? $"the canary thread stalled at the same time ({_canaryStallMs:0.0} ms): process-wide stall" : "the canary thread kept running: the stall is inside the UI thread"),
-                        "ui stall", Group);
+                        "ui stall", Group);*/
                 }
                 Volatile.Write(ref _probeState, 0);
                 state = 0;

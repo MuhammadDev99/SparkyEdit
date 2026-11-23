@@ -1,0 +1,37 @@
+{
+  "id": "splittone",
+  "name": "Split Tone",
+  "description": "Colours the shadows and the highlights differently. Each colour's alpha is its strength.",
+  "category": "Color",
+  "shader": "splittone.hlsl",
+  "params": [
+    {
+      "name": "Shadows",
+      "type": "color",
+      "default": [
+        0.1,
+        0.35,
+        0.55,
+        0.5
+      ]
+    },
+    {
+      "name": "Highlights",
+      "type": "color",
+      "default": [
+        1.0,
+        0.65,
+        0.3,
+        0.5
+      ]
+    },
+    {
+      "name": "Balance",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

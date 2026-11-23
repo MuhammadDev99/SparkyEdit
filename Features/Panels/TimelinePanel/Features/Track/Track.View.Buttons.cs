@@ -12,11 +12,16 @@ using System;
 /// <summary>Fixed-size icon button. Fires <see cref="Click"/> on left-button release.</summary>
 public class IconToggleButton : Control
 {
-    private static readonly IBrush HoverBrush = new SolidColorBrush(Color.FromArgb(25, 255, 255, 255));
-    private static readonly IBrush PressBrush = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255));
+    // A white wash on the dark header, a black one on the light header (white would not show there)
+    private static readonly IBrush HoverBrushDark = new SolidColorBrush(Color.FromArgb(25, 255, 255, 255));
+    private static readonly IBrush PressBrushDark = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255));
+    private static readonly IBrush HoverBrushLight = new SolidColorBrush(Color.FromArgb(22, 0, 0, 0));
+    private static readonly IBrush PressBrushLight = new SolidColorBrush(Color.FromArgb(44, 0, 0, 0));
+    private static IBrush HoverBrush => global::SparkyEdit.Themes.ThemeColors.IsLight ? HoverBrushLight : HoverBrushDark;
+    private static IBrush PressBrush => global::SparkyEdit.Themes.ThemeColors.IsLight ? PressBrushLight : PressBrushDark;
 
     private IconDrawAction? _iconDraw;
-    private IBrush _iconColor = Brushes.White;
+    private IBrush _iconColor = global::SparkyEdit.Themes.ThemeColors.Neutral[13];
     private bool _isHovered;
     private bool _isPressed;
 

@@ -18,8 +18,8 @@ public static class PrimitiveRasterizer
     public const int Size = 512;
 
     private const int Samples = 2;
-    private const float CubeHalf = 0.55f;
-    private const float SphereRadius = 0.72f;   // bigger than the cube's half size so the two look about equally large
+    private const float CubeHalf = (float)ScenePolicy.PrimitiveCubeFill;   // the picture spans -1..+1, so half the edge = the fill fraction (same size as the real mesh)
+    private const float SphereRadius = (float)ScenePolicy.PrimitiveSphereFill;   // bigger than the cube's half size so the two look about equally large
     private const float CameraPitch = 24f * MathF.PI / 180f;
     private const float CameraYaw = -32f * MathF.PI / 180f;
 
@@ -146,7 +146,7 @@ public static class PrimitiveRasterizer
         Vector3 albedo = Albedo * FaceTint[axis];
         for (int other = 0; other < 3; other++)
         {
-            if (other != axis && MathF.Abs(Get(h, other)) > CubeHalf - 0.022f)
+            if (other != axis && MathF.Abs(Get(h, other)) > CubeHalf * 0.96f)
             {
                 albedo *= 0.55f;   // dark edge line along the face border
                 break;

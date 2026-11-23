@@ -1,0 +1,17 @@
+{
+  "id": "lensblur",
+  "name": "Lens Blur",
+  "description": "A real lens blur: bright spots become round bokeh discs instead of a Gaussian smear. Radius is the blur size, Highlight Boost makes highlights bloom into discs. When the clip has depth (generate it in the Depth panel) the blur grows away from the Focus Depth for a rack-focus look on flat footage (Focus Range is the sharp zone); without depth the whole picture blurs. Use it for dreamy backgrounds, night city lights and soft focus.",
+  "category": "Blur",
+  "shader": "lensblur.hlsl",
+  "passes": [
+    { "name": "gather", "entry": "Gather", "scale": 0.5, "input": "source" },
+    { "name": "final",  "entry": "Final",  "scale": 1.0, "input": "source", "extra": ["gather"] }
+  ],
+  "params": [
+    { "name": "Radius",           "default": 3,  "min": 0, "max": 15,  "step": 0.1, "unit": "%", "decimals": 1 },
+    { "name": "Highlight Boost",  "default": 50, "min": 0, "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Focus Depth",      "default": 25, "min": 0, "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Focus Range",      "default": 20, "min": 0, "max": 100, "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

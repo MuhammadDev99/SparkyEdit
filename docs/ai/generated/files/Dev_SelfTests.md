@@ -1,0 +1,16 @@
+# Dev/SelfTests (generated file list)
+
+## Dev/SelfTests/
+- `BeatSelfTest.cs` (269) BeatSelfTest - SparkyEdit.exe --beat-test checks analyze_audio / Sparky.Audio.Beats without media files, a project or a GPU: the FFT, then the tempo, beat times, bar starts, loudness and section changes on synthetic music (kicks, hats,
+- `DecoderSelfTest.cs` (85) DecoderSelfTest - Command line check that VideoDecoder.dll (and the FFmpeg DLLs it needs) work, without opening the editor: SparkyEdit.exe --decoder-test "C:\videos\clip.mp4" [seconds] starts the GPU decoder through VideoDecoderService, o
+- `EasingSelfTest.cs` (137) EasingSelfTest - SparkyEdit.exe --easing-test checks the script API's easing without media files or a GPU: every name parses, the plain eases are copied by a speed curve closely enough, the overshooting ones really overshoot, errors name
+- `FrontSelfTest.cs` (135) FrontSelfTest - SparkyEdit.exe --fx-front-test checks VFX Unlock Stage 09 (the picture front shared by the Dissolve Front effect and the Picture particle emitter).
+- `MotionRecipesSelfTest.cs` (233) MotionRecipesSelfTest - SparkyEdit.exe --recipes-test checks the planning half of Sparky.Motion (MotionMath) without media files, a project or a GPU: which keys each move writes, that every move ends where it started, that errors say what to fi
+- `MotionSelfTest.cs` (169) MotionSelfTest - SparkyEdit.exe --motion-test checks the maths behind screenshot_strip and motion_report without media files, a project or a GPU: the filmstrip layout and label drawing, and every check of MotionAnalysis on hand-made clip
+- `PreviewSelfTest.cs` (120) PreviewSelfTest - SparkyEdit.exe --preview-test "C:\videos\clip.mp4" builds a small timeline in code (three clips with speed / reverse / source-in), prints which clip and source time are found at several frames, then decodes some of them 
+- `SceneSelfTest.cs` (1346) SceneSelfTest - SparkyEdit.exe --scene-test builds timelines in code (no media files needed) and checks that keyframed Transform / Opacity values turn into the expected world positions and opacities.
+- `SceneTransitionSelfTest.cs` (232) SceneTransitionSelfTest - SparkyEdit.exe --fx-scene-trans-test checks VFX Unlock Stage 11 (3D scene transitions: built-in templates, Voronoi shard geometry, sandbox security, compile error reporting, baked physics determinism, JSON round-trip, an
+- `SkySelfTest.cs` (131) SkySelfTest - SparkyEdit.exe --sky-test checks the Sky clip's maths without media files or a GPU: where the sun and moon are at every hour, the light and colours the sky bakes, lightning being a pure function of time, the packed layou
+- `TemporalSelfTest.cs` (158) TemporalSelfTest - SparkyEdit.exe --fx-temporal-test [video.mp4] checks VFX Unlock Stage 08 (temporal access, sparky:time ).
+- `TextureSelfTest.cs` (365) TextureSelfTest - SparkyEdit.exe --tex-test checks the texture features of VFX Unlock Stage 04 without a GPU or the editor: the folder rules of image sets (a path can never leave the effect's folder), the "textures" argument of the MCP to
+- `TransitionSfxSelfTest.cs` (278) TransitionSfxSelfTest - SparkyEdit.exe --sfx-test checks the transition sound effects without media files or a GPU: the catalog and dropdown mapping, how a chosen sound is stored (and that "None", the default, stores nothing), that every sound 

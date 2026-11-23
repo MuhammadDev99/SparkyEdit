@@ -1,0 +1,29 @@
+{
+  "id": "cumulus",
+  "name": "Cumulus",
+  "description": "Tall, lit white fair-weather clouds with soft grey undersides.",
+  "category": "Sky & Weather",
+  "order": 33,
+  "extends": "cloud",
+  "settings": {
+    "emitY": 0.28,
+    "emitWidth": 2.4,
+    "emitHeight": 0.18,
+    "emitDepth": 1.2,
+    "rate": 4.5,
+    "prewarm": 40,
+    "maxParticles": 520,
+    "lifetime": 18,
+    "sizeStart": 0.16,
+    "sizeEnd": 0.26,
+    "sizeVariation": 0.6,
+    "opacity": 0.6,
+    "softness": 0.6,
+    "wispiness": 1.0,
+    "turbulence": 0.05,
+    "turbulenceScale": 1.2,
+    "wind": 0.03,
+    "colorStart": "#FFFFFF",
+    "colorEnd": "#D6DEEC"
+  }
+}

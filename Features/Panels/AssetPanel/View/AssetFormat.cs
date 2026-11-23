@@ -26,7 +26,7 @@ internal static class AssetFormat
     }
 
     /// <summary>Readable type name, used in tooltips now that the type is shown as an icon.</summary>
-    public static string TypeName(AssetType t) => t == AssetType.ThreeD ? "3D" : t.ToString();
+    public static string TypeName(AssetType t) => t == AssetType.ThreeD ? "3D" : t == AssetType.AdjustmentLayer ? "Adjustment Layer" : t == AssetType.Caption ? "Captions (SRT)" : t == AssetType.EditedClip ? "Edited Clip" : t.ToString();
 
     public static IBrush TypeBrush(AssetType t) => t switch
     {
@@ -34,7 +34,16 @@ internal static class AssetFormat
         AssetType.Audio => ThemeColors.Success[8],
         AssetType.Image => ThemeColors.Warning[8],
         AssetType.Sequence => ThemeColors.Cyan[8],
+        AssetType.Project => ThemeColors.GetLabelRamp(SparkyEdit.TimelinePanel.Core.LabelColor.Indigo)[8],
+        AssetType.EditedClip => ThemeColors.Primary[6],
+        AssetType.Text => ThemeColors.Success[7],
+        AssetType.AdjustmentLayer => ThemeColors.GetLabelRamp(SparkyEdit.TimelinePanel.Core.LabelColor.Amber)[8],
         AssetType.ThreeD => ThemeColors.GetLabelRamp(SparkyEdit.TimelinePanel.Core.LabelColor.Purple)[8],
+        AssetType.Track => ThemeColors.GetLabelRamp(SparkyEdit.TimelinePanel.Core.LabelColor.Orange)[8],
+        AssetType.Roto => ThemeColors.GetLabelRamp(SparkyEdit.TimelinePanel.Core.LabelColor.Red)[8],
+        AssetType.Caption => ThemeColors.Cyan[6],
+        AssetType.Depth => ThemeColors.GetLabelRamp(SparkyEdit.TimelinePanel.Core.LabelColor.Purple)[7],
+        AssetType.Transition => ThemeColors.GetLabelRamp(SparkyEdit.TimelinePanel.Core.LabelColor.Indigo)[7],
         _ => ThemeColors.Neutral[8],
     };
 

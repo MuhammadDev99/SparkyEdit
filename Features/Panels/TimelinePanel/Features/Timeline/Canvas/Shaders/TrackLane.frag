@@ -95,15 +95,18 @@ void main() {
         bool isLocked = f_itemState.x > 0.5;
         bool isDimmed = f_itemState.y > 0.5;
 
+        // The CPU sets f_headerColor.a = 1 on a light-theme lane (rgb = the sunk colour); 0 = the original dark look.
+        bool lightLane = f_headerColor.a > 0.5;
+
         vec4 col = f_bodyColor;
         if (isDimmed) {
-            col.rgb *= 0.35;
+            col.rgb *= lightLane ? 0.78 : 0.35;
         }
 
         if (isLocked) {
-            // Calm, neutral "inactive" lane: slightly sunk, with a faint light hatch (no colour cast).
-            col.rgb = mix(col.rgb, vec3(0.055, 0.055, 0.068), 0.55);
-            col.rgb += LockHatch() * 0.05;
+            // Calm, neutral "inactive" lane: slightly sunk, with a faint hatch (light on dark lanes, dark on light lanes; no colour cast).
+            col.rgb = mix(col.rgb, lightLane ? f_headerColor.rgb : vec3(0.055, 0.055, 0.068), 0.55);
+            col.rgb += LockHatch() * (lightLane ? -0.06 : 0.05);
         }
 
         out_color = col;
@@ -313,6 +316,7 @@ void main() {
     bool hasWaveform   = (flags & 256) != 0;
     bool isContinuous  = (flags & 512) != 0;
     bool is8x8Grid     = (flags & 1024) != 0;
+    bool isViewLocked  = (flags & (1 << 22)) != 0;
     int baseTile       = (flags >> 11) & 63;
     int mediaSlot      = (flags >> 17) & 31;
 
@@ -385,6 +389,16 @@ void main() {
                 cursorX += iconStep;
             }
 
+            if (isViewLocked) {
+                if (curPixelX >= cursorX && curPixelX < cursorX + iconW) {
+                    int localX = (curPixelX - cursorX) + (4 * iconW);
+                    int ty = (21 * rowH) + curPixelY;
+                    float lockA = fetchAtlasA(ivec2(localX, ty));
+                    finalColor = mix(finalColor, vec4(1.0), lockA * 0.95);
+                }
+                cursorX += iconStep;
+            }
+
             cursorX += int(floor(4.0 * u_dpiScale));
             int row20Y = 20 * rowH;
 
@@ -451,46 +465,15 @@ void main() {
                     cursorX = cursorX + int(ceil(visibleTitleW));
                 }
             } else {
-                int clipSrcX  = int(floor(92.0 * u_dpiScale));
-                int clipTextW = int(floor(36.0 * u_dpiScale));
-                if (curPixelX >= cursorX && curPixelX < cursorX + clipTextW) {
-                    int localX = (curPixelX - cursorX) + clipSrcX;
-                    int ty = row20Y + curPixelY;
+                // No name row for this clip (titleSlot < 0, or beyond the atlas): the label "Unknown" (atlas row 19, x = 0, see TextAtlasManager)
+                int unknownW = int(floor(56.0 * u_dpiScale));
+                if (curPixelX >= cursorX && curPixelX < cursorX + unknownW) {
+                    int localX = curPixelX - cursorX;
+                    int ty = (19 * rowH) + curPixelY;
                     float textA = fetchAtlasA(ivec2(localX, ty));
                     finalColor = mix(finalColor, vec4(1.0), textA * 0.95);
                 }
-                cursorX += clipTextW;
-
-                int cid = -titleSlot;
-                int numDigits = 1;
-                if (cid >= 100000) numDigits = 6;
-                else if (cid >= 10000) numDigits = 5;
-                else if (cid >= 1000) numDigits = 4;
-                else if (cid >= 100) numDigits = 3;
-                else if (cid >= 10) numDigits = 2;
-
-                int idTotalW = numDigits * digitW;
-                if (cid > 0 && curPixelX >= cursorX && curPixelX < cursorX + idTotalW) {
-                    int digitPos = (curPixelX - cursorX) / digitW;
-                    if (digitPos >= 0 && digitPos < numDigits) {
-                        int pwr = numDigits - 1 - digitPos;
-                        int div = 1;
-                        if (pwr == 1) div = 10;
-                        else if (pwr == 2) div = 100;
-                        else if (pwr == 3) div = 1000;
-                        else if (pwr == 4) div = 10000;
-                        else if (pwr == 5) div = 100000;
-
-                        int digitVal = (cid / div) % 10;
-                        int inCharX = (curPixelX - cursorX) % digitW;
-                        int sampleX = (digitVal * digitW) + inCharX;
-                        int sampleY = row20Y + curPixelY;
-
-                        float digitA = fetchAtlasA(ivec2(sampleX, sampleY));
-                        finalColor = mix(finalColor, vec4(1.0), digitA * 0.95);
-                    }
-                }
-                cursorX += idTotalW;
+                cursorX += unknownW;
             }
 
             if (spd != 100) {
@@ -536,14 +519,14 @@ void main() {
             float bodyY = f_localCoord.y - headerH;
             float normY = clamp(bodyY / max(1.0, bodyH), 0.0, 1.0);
 
-            if (itemType == 1 && hasWaveform) {
+            if ((itemType == 1 || itemType == 6) && hasWaveform) {   // audio (1) and sequence (6) clips
                 // Volume graph: flat baseline, peaks go up only. Stereo = two lanes (L on top, R below), mono = one lane.
                 // The CPU supplies one exact peak pair per screen-pixel column of this clip
-                // (media.x = lane mode, media.y = texture row, media.z = first clip-local column stored, media.w = column count).
+                // (media.x = lane mode, media.y = texture row, media.z = first clip-local column stored (negative = offset into a row shared with other clips of the same source), media.w = column count).
                 const float WAVE_DB_FLOOR = -60.0;   // dBFS that maps to the baseline; 0 dBFS maps to the lane top
 
                 int waveRow = int(f_media.y + 0.5);
-                int waveCol = int(floor(f_localCoord.x)) - int(f_media.z + 0.5);
+                int waveCol = int(floor(f_localCoord.x)) - int(floor(f_media.z + 0.5));   // floor: media.z is negative for a clip that shares a row with other clips of its source
                 waveCol = clamp(waveCol, 0, max(0, int(f_media.w + 0.5) - 1));
                 vec2 amp = texelFetch(sampler2D(PeaksTex, PointSamp), ivec2(waveCol, waveRow), 0).rg;
                 bool stereo = f_media.x > 1.5 && f_media.x < 2.5;   // 2 = two lanes
@@ -812,7 +795,9 @@ void main() {
 
         if (f_size.y >= 20.0 * u_dpiScale) {
             int transTitleIdx = int(f_display.z + 0.5);
-            int transRow = 16 + clamp(transTitleIdx, 0, 3);
+            transTitleIdx = clamp(transTitleIdx, 0, 47);
+            int transRow = 152 + (transTitleIdx % 16);                                  // names: 3 columns x 16 rows after the clip titles (TextAtlasManager)
+            float transColX = floor(340.0 * u_dpiScale) * float(transTitleIdx / 16);
             int curPixX  = int(floor(f_localCoord.x));
             int curPixY  = int(floor(f_localCoord.y));
 
@@ -840,7 +825,7 @@ void main() {
                 int halfH  = int(floor(9.0 * u_dpiScale));
 
                 if (curPixX >= startX && curPixX < startX + int(curSlotW) && abs(curPixY - midY) <= halfH) {
-                    int sampleX = int(floor(slotAtlasX)) + (curPixX - startX);
+                    int sampleX = int(floor(slotAtlasX + transColX)) + (curPixX - startX);
                     int sampleY = (transRow * rowH) + (curPixY - midY + halfH);
                     float textA = fetchAtlasA(ivec2(sampleX, sampleY));
                     vec4 textCol = isSelected ? vec4(1.0) : vec4(0.85, 0.88, 0.95, 1.0);

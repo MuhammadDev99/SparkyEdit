@@ -1,0 +1,21 @@
+# Command-line self tests (generated)
+
+`SparkyEdit.exe <flag> [args]` runs a test without opening the editor (wired in `Program.cs`). Most need no media files and no GPU.
+
+| flag | class | file | Python reference compared against | what it checks (class summary) |
+|---|---|---|---|---|
+| `--beat-test` | `BeatSelfTest` | `Dev/SelfTests/BeatSelfTest.cs` | - | SparkyEdit.exe --beat-test checks analyze_audio / Sparky.Audio.Beats without media files, a project or a GPU: the FFT, then the tempo, beat times, bar starts, loudness and section changes on synthetic music (kicks, hats, |
+| `--decoder-test` | `DecoderSelfTest` | `Dev/SelfTests/DecoderSelfTest.cs` | - | Command line check that VideoDecoder.dll (and the FFmpeg DLLs it needs) work, without opening the editor: SparkyEdit.exe --decoder-test "C:\videos\clip.mp4" [seconds] starts the GPU decoder through VideoDecoderService, o |
+| `--easing-test` | `EasingSelfTest` | `Dev/SelfTests/EasingSelfTest.cs` | - | SparkyEdit.exe --easing-test checks the script API's easing without media files or a GPU: every name parses, the plain eases are copied by a speed curve closely enough, the overshooting ones really overshoot, errors name |
+| `--fx-front-test` | `FrontSelfTest` | `Dev/SelfTests/FrontSelfTest.cs` | `tests/test_pixel_particles.py` | SparkyEdit.exe --fx-front-test checks VFX Unlock Stage 09 (the picture front shared by the Dissolve Front effect and the Picture particle emitter). |
+| `--recipes-test` | `MotionRecipesSelfTest` | `Dev/SelfTests/MotionRecipesSelfTest.cs` | `Dev/Reference/motion_ref.py` | SparkyEdit.exe --recipes-test checks the planning half of Sparky.Motion (MotionMath) without media files, a project or a GPU: which keys each move writes, that every move ends where it started, that errors say what to fi |
+| `--motion-test` | `MotionSelfTest` | `Dev/SelfTests/MotionSelfTest.cs` | - | SparkyEdit.exe --motion-test checks the maths behind screenshot_strip and motion_report without media files, a project or a GPU: the filmstrip layout and label drawing, and every check of MotionAnalysis on hand-made clip |
+| `--preview-test` | `PreviewSelfTest` | `Dev/SelfTests/PreviewSelfTest.cs` | - | SparkyEdit.exe --preview-test "C:\videos\clip.mp4" builds a small timeline in code (three clips with speed / reverse / source-in), prints which clip and source time are found at several frames, then decodes some of them  |
+| `--scene-test` | `SceneSelfTest` | `Dev/SelfTests/SceneSelfTest.cs` | - | SparkyEdit.exe --scene-test builds timelines in code (no media files needed) and checks that keyframed Transform / Opacity values turn into the expected world positions and opacities. |
+| `--fx-scene-trans-test` | `SceneTransitionSelfTest` | `Dev/SelfTests/SceneTransitionSelfTest.cs` | - | SparkyEdit.exe --fx-scene-trans-test checks VFX Unlock Stage 11 (3D scene transitions: built-in templates, Voronoi shard geometry, sandbox security, compile error reporting, baked physics determinism, JSON round-trip, an |
+| `--sky-test` | `SkySelfTest` | `Dev/SelfTests/SkySelfTest.cs` | - | SparkyEdit.exe --sky-test checks the Sky clip's maths without media files or a GPU: where the sun and moon are at every hour, the light and colours the sky bakes, lightning being a pure function of time, the packed layou |
+| `--fx-temporal-test` | `TemporalSelfTest` | `Dev/SelfTests/TemporalSelfTest.cs` | - | SparkyEdit.exe --fx-temporal-test [video.mp4] checks VFX Unlock Stage 08 (temporal access, sparky:time ). |
+| `--tex-test` | `TextureSelfTest` | `Dev/SelfTests/TextureSelfTest.cs` | - | SparkyEdit.exe --tex-test checks the texture features of VFX Unlock Stage 04 without a GPU or the editor: the folder rules of image sets (a path can never leave the effect's folder), the "textures" argument of the MCP to |
+| `--sfx-test` | `TransitionSfxSelfTest` | `Dev/SelfTests/TransitionSfxSelfTest.cs` | - | SparkyEdit.exe --sfx-test checks the transition sound effects without media files or a GPU: the catalog and dropdown mapping, how a chosen sound is stored (and that "None", the default, stores nothing), that every sound  |
+
+Python-side tests and references live in `tests/` and `Dev/Reference/` (the C# motion code is checked against a Python reference). Native: `Dev/ChainPlannerTest.cpp`, `Dev/sampler_validation.cpp`, `Dev/TimelineCoreTest.cs`, `Dev/blend_test.py`.

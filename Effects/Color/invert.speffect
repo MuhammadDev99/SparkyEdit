@@ -1,0 +1,18 @@
+{
+  "id": "invert",
+  "name": "Invert",
+  "description": "Flips every colour to its opposite.",
+  "category": "Color",
+  "shader": "invert.hlsl",
+  "params": [
+    {
+      "name": "Amount",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

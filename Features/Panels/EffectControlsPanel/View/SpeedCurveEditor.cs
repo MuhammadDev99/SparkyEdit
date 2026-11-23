@@ -30,6 +30,11 @@ internal sealed class SpeedCurveEditor : Border
     /// <summary>The curve after a finished edit (null = constant speed).</summary>
     public event Action<SpeedCurve?>? Committed;
 
+    /// <summary>The working curve while a handle is being dragged (null = straight line); <see cref="PreviewEnded"/> follows when the drag is over.</summary>
+    public event Action<SpeedCurve?>? Previewing;
+
+    public event Action? PreviewEnded;
+
     public event Action? CloseRequested;
 
     public SpeedCurveEditor()
@@ -48,6 +53,8 @@ internal sealed class SpeedCurveEditor : Border
             presets.Children.Add(BuildChip(preset));
 
         _graph = new SpeedCurveGraph { MinHeight = 90, VerticalAlignment = VerticalAlignment.Stretch };
+        _graph.Previewing += curve => Previewing?.Invoke(curve);
+        _graph.PreviewEnded += () => PreviewEnded?.Invoke();
         _graph.Committed += curve =>
         {
             _shown = curve;
@@ -249,6 +256,12 @@ internal sealed class SpeedCurveGraph : Control
 
     public event Action<SpeedCurve?>? Committed;
 
+    /// <summary>The working curve after every move of a dragged handle (null = straight line).</summary>
+    public event Action<SpeedCurve?>? Previewing;
+
+    /// <summary>A drag is over (committed or abandoned): whoever showed the working curve goes back to the model's.</summary>
+    public event Action? PreviewEnded;
+
     /// <summary>The text under the graph; null = show the hint again.</summary>
     public event Action<string?>? ReadoutChanged;
 
@@ -307,6 +320,7 @@ internal sealed class SpeedCurveGraph : Control
         _drag = -1;
         _dragStart = null;
         _dragMoved = false;
+        PreviewEnded?.Invoke();
         InvalidateVisual();
         return true;
     }
@@ -449,6 +463,7 @@ internal sealed class SpeedCurveGraph : Control
             _handles[_drag] = new CurveHandle(Math.Clamp(u, loT, hiT), Math.Clamp(v, loP, hiP));
             _dragMoved = true;
             Rebuild();
+            Previewing?.Invoke(_curve.IsLinear ? null : _curve);
         }
         else
         {
@@ -477,6 +492,7 @@ internal sealed class SpeedCurveGraph : Control
         e.Pointer.Capture(null);
         if (moved)
             Commit();
+        PreviewEnded?.Invoke();
         InvalidateVisual();
     }
 

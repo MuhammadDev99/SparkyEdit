@@ -219,7 +219,7 @@ public sealed class ClipOptionsWindow : IClipOptionsWindowOperations, ISingleton
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = ThemeColors.Neutral[2],
             // The app is dark; without this the Fluent theme follows the OS and a light system gives black text
-            RequestedThemeVariant = ThemeVariant.Dark,
+            RequestedThemeVariant = global::SparkyEdit.Features.ThemeService.CurrentVariant,
         };
 
         void Confirm()

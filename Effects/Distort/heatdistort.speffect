@@ -1,0 +1,13 @@
+{
+  "id": "heatdistort",
+  "name": "Heat Distort",
+  "description": "Heat haze: the picture shimmers and swirls like air above a hot road, with a flowing curl-noise offset that drifts upwards. Amount is the strength, Scale the size of the swirls, Speed the drift, Rise how much stronger it is at the bottom of the picture than at the top.",
+  "category": "Distort",
+  "shader": "heatdistort.hlsl",
+  "params": [
+    { "name": "Amount", "default": 1.0, "min": 0, "max": 6, "unit": "%", "step": 0.1, "decimals": 1 },
+    { "name": "Scale", "default": 4, "min": 1, "max": 20, "step": 0.5, "decimals": 1 },
+    { "name": "Speed", "default": 0.6, "min": 0, "max": 4, "step": 0.1, "decimals": 1 },
+    { "name": "Rise", "default": 60, "min": 0, "max": 100, "unit": "%", "step": 1, "decimals": 0 }
+  ]
+}

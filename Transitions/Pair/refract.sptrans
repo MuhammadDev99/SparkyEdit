@@ -1,0 +1,13 @@
+{
+  "id": "refract",
+  "name": "Refract",
+  "description": "The next clip is seen through a sheet of glass that the current clip's edges and shapes bend: the picture warps and splits into colour fringes in the middle of the transition and settles clean at the end, with a bright rim along the edges. Strength is how much it bends, Dispersion the colour split, Shine the rim light.",
+  "category": "Pair",
+  "mode": "pair",
+  "shader": "refract.hlsl",
+  "params": [
+    { "name": "Strength", "default": 0.06, "min": 0.0, "max": 0.25 },
+    { "name": "Dispersion", "default": 0.35, "min": 0.0, "max": 1.0 },
+    { "name": "Shine", "default": 0.6, "min": 0.0, "max": 2.0 }
+  ]
+}

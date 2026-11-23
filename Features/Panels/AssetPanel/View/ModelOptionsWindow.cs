@@ -2,10 +2,12 @@ namespace SparkyEdit.AssetPanel;
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using SparkyEdit.Themes;
 using System;
 using System.Collections.Generic;
@@ -37,7 +39,7 @@ public static class ModelOptionsWindow
             ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = ThemeColors.Neutral[2],
-            RequestedThemeVariant = ThemeVariant.Dark,
+            RequestedThemeVariant = global::SparkyEdit.Features.ThemeService.CurrentVariant,
         };
 
         var content = new StackPanel { Margin = new Thickness(16), Spacing = 6 };

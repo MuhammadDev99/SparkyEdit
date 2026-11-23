@@ -1,0 +1,19 @@
+{
+  "id": "streak-sparks",
+  "name": "Streak Sparks",
+  "description": "Fast sparks stretched along their motion (Stretch), changing colour in three steps.",
+  "category": "Fire & Light",
+  "section": "sparks",
+  "order": 22,
+  "extends": "sparks",
+  "settings": {
+    "stretch": 6,
+    "alignToMotion": true,
+    "useColorMid": true,
+    "colorStart": "#FFFFFF",
+    "colorMid": "#FFC040",
+    "colorEnd": "#C02000",
+    "sizeStart": 0.012,
+    "sizeEnd": 0.008
+  }
+}

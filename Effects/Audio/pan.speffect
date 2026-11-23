@@ -1,0 +1,31 @@
+{
+  "id": "audio-pan",
+  "name": "Pan & Width",
+  "description": "Moves the sound left or right, and narrows it towards mono or widens it.",
+  "category": "Space",
+  "kind": "audio",
+  "audioMode": "pan",
+  "params": [
+    {
+      "name": "Pan",
+      "key": "pan",
+      "type": "slider",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Width",
+      "key": "width",
+      "type": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

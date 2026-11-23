@@ -19,7 +19,8 @@ public sealed record PreviewRequest(int Serial, int Frame, RenderScene Scene, IR
 /// <summary>What the worker put on screen (or why it could not), reported to the viewer for its info strip.</summary>
 /// <param name="Layers">Layers in the scene.</param>
 /// <param name="ShowMs">Decode + draw + present of the frame.</param>
-public sealed record PreviewOutcome(int Serial, int Frame, DecodeSummary Summary, int Layers, double ShowMs);
+/// <param name="HasSky">The frame has a Sky clip. A Sky paints the picture by itself with no layer to decode, so a frame of only a Sky is a drawn picture even though <see cref="DecodeSummary.Decoded"/> is 0.</param>
+public sealed record PreviewOutcome(int Serial, int Frame, DecodeSummary Summary, int Layers, double ShowMs, bool HasSky = false);
 
 /// <summary>
 /// Decodes and draws on its own thread while the viewer is NOT playing (scrubbing, stepping, a paused edit), so a slow seek never freezes
@@ -83,6 +84,7 @@ public sealed class PreviewWorker : IDisposable
     private void Run()
     {
         List<RenderItem> items = new(8);
+        TextRasterizer.AllowStaleOnThisThread = true; // scrubbing / editing: a text look that needs new glyph pictures is built in the background, the frame never waits for it
 
         while (true)
         {
@@ -90,6 +92,10 @@ public sealed class PreviewWorker : IDisposable
 
             while (true)
             {
+                // The previous frame was presented on the renderer's presenter thread (asyncPresent below). Wait for that Present HERE, before the render lock is asked for: the wait for the
+                // display then happens with the lock free, and the request taken just after is the newest one.
+                _surface.WaitPresentIdle();
+
                 PreviewRequest? request;
                 int epoch;
                 lock (_gate)
@@ -113,12 +119,12 @@ public sealed class PreviewWorker : IDisposable
                             VideoDecoderService.Instance.ForgetFailures();
 
                         long start = Stopwatch.GetTimestamp();
-                        bool drawn = _surface.DecodeAndPresent(request.Scene, request.Sources, items, () => epoch == Volatile.Read(ref _epoch), out DecodeSummary summary, request.Overlay);
+                        bool drawn = _surface.DecodeAndPresent(request.Scene, request.Sources, items, () => epoch == Volatile.Read(ref _epoch), out DecodeSummary summary, request.Overlay, asyncPresent: true);
                         double showMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 
                         // Not drawn: the surface went away / failed (the viewer asks again when its state changes) or a Cancel came in meanwhile
                         if (drawn)
-                            outcome = new PreviewOutcome(request.Serial, request.Frame, summary, request.Scene.Layers.Count, showMs);
+                            outcome = new PreviewOutcome(request.Serial, request.Frame, summary, request.Scene.Layers.Count, showMs, request.Scene.Environment.Sky != null);
                     }
                 }
 

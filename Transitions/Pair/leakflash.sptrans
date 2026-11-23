@@ -1,0 +1,17 @@
+{
+  "id": "leakflash",
+  "name": "Leak Flash",
+  "description": "A film light leak swells over the cut: a real leak plate of warm orange and magenta light grows across the frame, blows out to white at the peak, the shot changes inside the flash, and the light drains away off the new clip. Intensity is how much light, Whiteout how complete the white-out is, Slide how far the leak travels across the frame, Plate holds one of the six leak plates (0 = one per transition).",
+  "category": "Pair",
+  "mode": "pair",
+  "shader": "leakflash.hlsl",
+  "params": [
+    { "name": "Intensity", "default": 1.6, "min": 0.2, "max": 4.0 },
+    { "name": "Whiteout", "default": 0.8, "min": 0.0, "max": 1.0 },
+    { "name": "Slide", "default": 0.35, "min": 0.0, "max": 1.0 },
+    { "name": "Plate", "default": 0, "min": 0, "max": 6, "step": 1 }
+  ],
+  "textures": [
+    { "name": "leaks", "folder": "leaks", "kind": "hdr", "channels": 4, "gain": 4 }
+  ]
+}

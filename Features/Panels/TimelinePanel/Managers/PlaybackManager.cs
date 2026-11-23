@@ -6,6 +6,7 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 using SparkyEdit.PlaybackPipeline.AudioOutput;
+using SparkyEdit.PlaybackPipeline.SceneComposition;
 
 public sealed class PlaybackManager : ISingleton<PlaybackManager>
 {
@@ -23,6 +24,7 @@ public sealed class PlaybackManager : ISingleton<PlaybackManager>
         public required int StartFrame { get; init; }
         public required double StartSeconds { get; init; }
         public required double Fps { get; init; }
+        public required double Speed { get; init; }     // playback speed (1 = normal); anything else runs on the wall clock, without sound
         public required bool Audio { get; init; }       // audio is the master clock: the playhead follows what is being heard
         public required long StartTimestamp { get; init; } // Stopwatch timestamp of the start (wall clock, used when there is no audio or it stalls)
     }
@@ -53,7 +55,7 @@ public sealed class PlaybackManager : ISingleton<PlaybackManager>
             return false;
 
         double elapsedSeconds;
-        if (state.Audio && AudioEngine.Instance.TryGetClock(out double heard))
+        if (state.Audio && state.Speed == 1.0 && AudioEngine.Instance.TryGetClock(out double heard))
         {
             elapsedSeconds = Math.Max(0.0, heard - state.StartSeconds);
         }
@@ -68,6 +70,7 @@ public sealed class PlaybackManager : ISingleton<PlaybackManager>
                     StartFrame = (int)Math.Floor(last),
                     StartSeconds = 0.0,
                     Fps = state.Fps,
+                    Speed = state.Speed,
                     Audio = false,
                     StartTimestamp = Stopwatch.GetTimestamp(),
                 };
@@ -80,7 +83,7 @@ public sealed class PlaybackManager : ISingleton<PlaybackManager>
             elapsedSeconds = (Stopwatch.GetTimestamp() - state.StartTimestamp) / (double)Stopwatch.Frequency;
         }
 
-        frame = state.StartFrame + elapsedSeconds * state.Fps;
+        frame = state.StartFrame + elapsedSeconds * state.Fps * state.Speed;
         Volatile.Write(ref _lastClockFrame, frame);
         return true;
     }
@@ -97,12 +100,122 @@ public sealed class PlaybackManager : ISingleton<PlaybackManager>
         TimelineEditor.OnChange += change =>
         {
             if (change.AddedClips.Count + change.UpdatedClips.Count + change.DeletedClips.Count
-                + change.AddedTracks.Count + change.UpdatedTracks.Count + change.DeletedTracks.Count > 0)
+                + change.AddedTracks.Count + change.UpdatedTracks.Count + change.DeletedTracks.Count
+                + change.AddedTransitions.Count + change.UpdatedTransitions.Count + change.DeletedTransitions.Count > 0)
             {
                 _planDirty = true;
                 Interlocked.Increment(ref _editVersion);
             }
         };
+
+        // The 3D listener moved (Scene Viewer camera, with Settings > "Listener follows the Scene Viewer camera"): the speakers are heard from elsewhere.
+        // Only the audio plan is outdated, not the pictures, so _editVersion (the video frame cache key) stays.
+        SceneListener.Changed += () => _planDirty = true;
+    }
+
+    /// <summary>
+    /// The media behind clips changed without the clips being edited: a proxy or the conformed audio was made after the clips were placed
+    /// (they played the original until then). The audio plan is built again on the next tick and the picture plan is outdated too.
+    /// </summary>
+    public void NotifyMediaChanged()
+    {
+        _planDirty = true;
+        Interlocked.Increment(ref _editVersion);
+    }
+
+    // ---- playback speed ----
+
+    /// <summary>The speeds the faster / slower keys step through.</summary>
+    private static readonly double[] SpeedSteps = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
+
+    private SparkyEdit.Features.Notification? _speedToast;
+
+    /// <summary>How fast playback runs (1 = normal). Kept while stopped and used by the next start. Above or below 1x there is no sound.</summary>
+    public double PlaybackSpeed { get; private set; } = 1.0;
+
+    /// <summary>Fired when the playback speed changed.</summary>
+    public event Action<double>? PlaybackSpeedChanged;
+
+    public void FasterPlayback()
+    {
+        foreach (double step in SpeedSteps)
+        {
+            if (step > PlaybackSpeed + 1e-6)
+            {
+                SetPlaybackSpeed(step);
+                return;
+            }
+        }
+        SetPlaybackSpeed(SpeedSteps[^1]);
+    }
+
+    public void SlowerPlayback()
+    {
+        for (int i = SpeedSteps.Length - 1; i >= 0; i--)
+        {
+            if (SpeedSteps[i] < PlaybackSpeed - 1e-6)
+            {
+                SetPlaybackSpeed(SpeedSteps[i]);
+                return;
+            }
+        }
+        SetPlaybackSpeed(SpeedSteps[0]);
+    }
+
+    public void SetPlaybackSpeed(double speed)
+    {
+        speed = Math.Clamp(speed, SpeedSteps[0], SpeedSteps[^1]);
+        bool changed = Math.Abs(speed - PlaybackSpeed) > 1e-9;
+        if (changed)
+        {
+            // While playing, carry on from where the picture is NOW with the new speed (and the sound back on at 1x)
+            if (IsPlaying && TryGetClockFrame(out double now))
+            {
+                int frame = (int)Math.Floor(now);
+                PlaybackSpeed = speed;
+                double startSeconds = frame / _fps;
+                bool audioClock = false;
+                if (speed == 1.0)
+                {
+                    AudioEngine audio = AudioEngine.Instance;
+                    if (audio.EnsureOpen())
+                    {
+                        audio.SetPlan(AudioPlanBuilder.Build(TimelineEditor.Timeline.GetActive()!));
+                        _planDirty = false;
+                        audioClock = audio.Start(startSeconds);
+                    }
+                }
+                else
+                {
+                    AudioEngine.Instance.Stop();
+                }
+                PublishClock(frame, startSeconds, audioClock);
+            }
+            else
+            {
+                PlaybackSpeed = speed;
+            }
+            PlaybackSpeedChanged?.Invoke(speed);
+        }
+
+        ShowSpeed();
+    }
+
+    /// <summary>A short notice with the current speed; the one of the last key press is replaced, not stacked.</summary>
+    private void ShowSpeed()
+    {
+        if (_speedToast != null)
+            SparkyEdit.Features.NotificationPortal.Instance.Close(_speedToast);
+
+        string text = PlaybackSpeed == 1.0 ? "Normal speed" : $"{PlaybackSpeed:0.##}x" + (PlaybackSpeed > 1.0 ? " faster" : " slower") + " (no sound)";
+        _speedToast = new SparkyEdit.Features.Notification
+        {
+            Type = SparkyEdit.Features.NotificationType.Information,
+            Title = "Playback speed",
+            Content = text,
+            DurationMs = 1200,
+        };
+        SparkyEdit.Features.NotificationPortal.Instance.Show(_speedToast);
     }
 
     public void TogglePlayPause()
@@ -139,7 +252,7 @@ public sealed class PlaybackManager : ISingleton<PlaybackManager>
         bool audioClock = false;
         double startSeconds = startFrame / _fps;
         AudioEngine audio = AudioEngine.Instance;
-        if (audio.EnsureOpen())
+        if (PlaybackSpeed == 1.0 && audio.EnsureOpen())
         {
             audio.SetPlan(AudioPlanBuilder.Build(timeline));
             _planDirty = false;
@@ -250,7 +363,7 @@ public sealed class PlaybackManager : ISingleton<PlaybackManager>
         if (IsPlaying)
         {
             double startSeconds = frame / _fps;
-            bool audioClock = _state?.Audio == true && AudioEngine.Instance.Start(startSeconds);
+            bool audioClock = _state?.Audio == true && PlaybackSpeed == 1.0 && AudioEngine.Instance.Start(startSeconds);
             PublishClock(frame, startSeconds, audioClock);
         }
 
@@ -266,6 +379,7 @@ public sealed class PlaybackManager : ISingleton<PlaybackManager>
             StartFrame = startFrame,
             StartSeconds = startSeconds,
             Fps = _fps,
+            Speed = PlaybackSpeed,
             Audio = audio,
             StartTimestamp = Stopwatch.GetTimestamp(),
         });

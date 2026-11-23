@@ -1,0 +1,23 @@
+{
+  "id": "bloomhdr",
+  "name": "Bloom HDR",
+  "description": "Glow that looks like light: the highlights of the picture bloom wide, soft and coloured, computed in linear HDR over a multi pass blur pyramid (no flicker on moving highlights, no banding). Threshold picks what glows (lower = more of the picture), Knee softens the cut, Intensity is the strength of the glow, Spread makes the halo wider, Tint colours it. Use it on bright night scenes, lights, sparks and neon; for a flat soft haze use Gaussian Blur instead.",
+  "category": "Light",
+  "shader": "bloomhdr.hlsl",
+  "passes": [
+    { "name": "bright", "entry": "Bright", "scale": 0.5,    "input": "source" },
+    { "name": "down1",  "entry": "Down",   "scale": 0.25,   "input": "bright", "format": "r11g11b10f" },
+    { "name": "down2",  "entry": "Down",   "scale": 0.125,  "input": "down1",  "format": "r11g11b10f" },
+    { "name": "down3",  "entry": "Down",   "scale": 0.0625, "input": "down2",  "format": "r11g11b10f" },
+    { "name": "up2",    "entry": "Up",     "scale": 0.125,  "input": "down3",  "extra": ["down2"], "format": "r11g11b10f" },
+    { "name": "up1",    "entry": "Up",     "scale": 0.25,   "input": "up2",    "extra": ["down1"], "format": "r11g11b10f" },
+    { "name": "final",  "entry": "Final",  "scale": 1.0,    "input": "source", "extra": ["up1"] }
+  ],
+  "params": [
+    { "name": "Threshold", "default": 70,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Knee",      "default": 60,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity", "default": 80,  "min": 0,  "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Spread",    "default": 100, "min": 25, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Tint",      "type": "color", "default": [1.0, 0.92, 0.8, 1.0] }
+  ]
+}

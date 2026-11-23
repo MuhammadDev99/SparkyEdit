@@ -17,7 +17,7 @@ using System.Text.RegularExpressions;
 /// See-through materials (water, glass, ice) are found by every sign an exporter may leave (alphaMode BLEND, KHR_materials_transmission, a base colour alpha below 1, the
 /// material's name) and by the alpha channel of the texture. Each primitive is then split into a solid, a cut-out and a see-through part triangle by triangle, so a Minecraft
 /// world made of ONE texture atlas still gets see-through water next to cut-out leaves. All of it is plain C#: the renderer only needs a per draw opacity.
-/// What is NOT read: animations, skins, morph targets, cameras, lights, sparse accessors and any other material property.
+/// Skins ARE read (joints, weights, inverse bind matrices) so a rigged model can be posed, see ModelSkeleton. What is NOT read: animations, morph targets, cameras, lights, sparse accessors and any other material property.
 /// Draco / meshopt compressed files are refused with a clear message.
 /// Pure CPU code: no GPU, no UI, safe on any thread. Every problem with the file is an <see cref="InvalidDataException"/> whose message is fit for the user.
 /// </summary>
@@ -112,6 +112,11 @@ public static class GltfLoader
         private readonly Dictionary<ModelTexture, bool> _textureHasAlpha = [];
         private readonly Dictionary<string, long[]> _stats = [];   // material name -> triangles (solid, cut out, see-through)
 
+        // ---- skeleton (see BuildSkeleton) ----
+        private ModelSkeleton? _skeleton;
+        private readonly Dictionary<int, int> _skinBindingOf = [];     // glTF skin index -> index in ModelSkeleton.Skins
+        private Matrix4x4[][]? _restJoints;                            // per skin binding: the joint matrices of the rest pose
+
         /// <summary>What the file says about a material's transparency. <see cref="UsesAlpha"/>: the texture's alpha channel is meant to count (alphaMode is not OPAQUE, or another sign).</summary>
         private readonly record struct AlphaHint(bool Explicit, bool ByName, bool UsesAlpha, string Name);
 
@@ -133,6 +138,7 @@ public static class GltfLoader
 
             if (TryArray(_root, "nodes", out JsonElement nodes) && nodes.GetArrayLength() > 0)
             {
+                BuildSkeleton(nodes);
                 foreach (int rootNode in SceneRoots(nodes))
                     Visit(rootNode, Matrix4x4.Identity, 0, []);
             }
@@ -181,6 +187,7 @@ public static class GltfLoader
                 Radius = MathF.Sqrt(radiusSquared),
                 TriangleCount = (int)_triangles,
                 VertexCount = vertices,
+                Skeleton = _parts.Any(static part => part.Skin != null) ? _skeleton : null,
             };
         }
 
@@ -249,7 +256,10 @@ public static class GltfLoader
             Matrix4x4 world = LocalMatrix(node) * parent;   // row vectors: the child's matrix comes first
 
             if (node.TryGetProperty("mesh", out JsonElement mesh) && mesh.ValueKind == JsonValueKind.Number)
-                AddMesh(mesh.GetInt32(), world);
+            {
+                int skin = node.TryGetProperty("skin", out JsonElement skinIndex) && skinIndex.ValueKind == JsonValueKind.Number ? skinIndex.GetInt32() : -1;
+                AddMesh(mesh.GetInt32(), world, skin);
+            }
 
             if (TryArray(node, "children", out JsonElement children))
             {
@@ -288,7 +298,7 @@ public static class GltfLoader
 
         // ---- meshes ----
 
-        private void AddMesh(int meshIndex, Matrix4x4 world)
+        private void AddMesh(int meshIndex, Matrix4x4 world, int skin = -1)
         {
             if (!TryArray(_root, "meshes", out JsonElement meshes) || meshIndex < 0 || meshIndex >= meshes.GetArrayLength())
                 return;
@@ -346,6 +356,18 @@ public static class GltfLoader
                 if (_triangles > MaxTriangles)
                     throw new InvalidDataException($"This model has more than {MaxTriangles:N0} triangles, which is more than the editor can show. Try a lighter version of the model (many Sketchfab models offer one), or reduce its triangles in a 3D tool and import it again.");
 
+                // A skinned primitive: its node's own transform does NOT apply (glTF 3.7.3.3); the joints place the vertices. The part keeps the file's vertices and weights, and its
+                // positions / normals are the REST pose skinned once here, so a model that is never posed is drawn exactly like any other.
+                ModelPartSkin? partSkin = skin >= 0 ? ReadPartSkin(attributes, skin, positions, normals) : null;
+                if (partSkin != null)
+                {
+                    Vector3[] restPositions = new Vector3[positions.Length];
+                    Vector3[]? restNormals = normals != null ? new Vector3[normals.Length] : null;
+                    ModelSkinner.Skin(partSkin, _restJoints![partSkin.Skin], restPositions, restNormals);
+                    AddSplit(restPositions, restNormals, uvs, colors, triangles, GetMaterial(primitive), partSkin);
+                    continue;
+                }
+
                 Vector3[] movedPositions = new Vector3[positions.Length];
                 for (int i = 0; i < positions.Length; i++)
                     movedPositions[i] = Vector3.Transform(positions[i], world);
@@ -363,6 +385,261 @@ public static class GltfLoader
 
                 AddSplit(movedPositions, movedNormals, uvs, colors, triangles, GetMaterial(primitive));
             }
+        }
+
+        // ---- skeleton ----
+
+        /// <summary>
+        /// Reads the skins that a mesh node uses into a <see cref="ModelSkeleton"/>: every joint of those skins is a bone, sorted parents first; a bone's bind transform is local to
+        /// its parent bone (a root bone's carries the non-bone nodes above it, such as the Armature node of a Blender export). Does nothing for a file without skins.
+        /// </summary>
+        private void BuildSkeleton(JsonElement nodes)
+        {
+            if (!TryArray(_root, "skins", out JsonElement skins) || skins.GetArrayLength() == 0)
+                return;
+
+            int nodeCount = nodes.GetArrayLength();
+            SortedSet<int> usedSkins = [];
+            for (int i = 0; i < nodeCount; i++)
+            {
+                JsonElement node = nodes[i];
+                if (node.TryGetProperty("mesh", out JsonElement m) && m.ValueKind == JsonValueKind.Number
+                    && node.TryGetProperty("skin", out JsonElement sk) && sk.ValueKind == JsonValueKind.Number
+                    && sk.GetInt32() >= 0 && sk.GetInt32() < skins.GetArrayLength())
+                    usedSkins.Add(sk.GetInt32());
+            }
+            if (usedSkins.Count == 0)
+                return;
+
+            int[] parent = new int[nodeCount];
+            Array.Fill(parent, -1);
+            for (int i = 0; i < nodeCount; i++)
+            {
+                if (!TryArray(nodes[i], "children", out JsonElement children))
+                    continue;
+                foreach (JsonElement c in children.EnumerateArray())
+                {
+                    int child = c.GetInt32();
+                    if (child >= 0 && child < nodeCount)
+                        parent[child] = i;
+                }
+            }
+
+            Matrix4x4?[] worlds = new Matrix4x4?[nodeCount];
+            Matrix4x4 WorldOf(int n)
+            {
+                if (worlds[n] is { } known)
+                    return known;
+                Matrix4x4 w = LocalMatrix(nodes[n]);
+                int p = parent[n];
+                for (int guard = 0; p >= 0 && guard < MaxNodeDepth; guard++, p = parent[p])
+                    w *= LocalMatrix(nodes[p]);   // row vectors: the parent's matrix comes after the child's
+                worlds[n] = w;
+                return w;
+            }
+
+            HashSet<int> boneNodes = [];
+            foreach (int skinIndex in usedSkins)
+            {
+                if (!TryArray(skins[skinIndex], "joints", out JsonElement joints))
+                    continue;
+                foreach (JsonElement j in joints.EnumerateArray())
+                {
+                    int node = j.GetInt32();
+                    if (node >= 0 && node < nodeCount)
+                        boneNodes.Add(node);
+                }
+            }
+
+            // Pre-order walk of the scene: a parent bone is always met before its children, so it gets the lower index
+            List<int> order = [];
+            HashSet<int> seen = [];
+            void Walk(int n, int depth)
+            {
+                if (n < 0 || n >= nodeCount || depth > MaxNodeDepth || !seen.Add(n))
+                    return;
+                if (boneNodes.Contains(n))
+                    order.Add(n);
+                if (TryArray(nodes[n], "children", out JsonElement children))
+                {
+                    foreach (JsonElement c in children.EnumerateArray())
+                        Walk(c.GetInt32(), depth + 1);
+                }
+            }
+            foreach (int root in SceneRoots(nodes))
+                Walk(root, 0);
+
+            if (order.Count == 0)
+                return;
+
+            Dictionary<int, int> boneOfNode = [];
+            for (int i = 0; i < order.Count; i++)
+                boneOfNode[order[i]] = i;
+
+            string[] names = new string[order.Count];
+            int[] parents = new int[order.Count];
+            Vector3[] translations = new Vector3[order.Count];
+            Quaternion[] rotations = new Quaternion[order.Count];
+            Vector3[] scales = new Vector3[order.Count];
+            HashSet<string> usedNames = new(StringComparer.Ordinal);
+
+            for (int i = 0; i < order.Count; i++)
+            {
+                int node = order[i];
+                string name = nodes[node].TryGetProperty("name", out JsonElement nm) && nm.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(nm.GetString())
+                    ? nm.GetString()!.Trim()
+                    : "Bone " + i;
+                string unique = name;
+                for (int n = 2; !usedNames.Add(unique); n++)
+                    unique = name + " " + n;
+                names[i] = unique;
+
+                int parentNode = parent[node];
+                int guard = 0;
+                while (parentNode >= 0 && !boneOfNode.ContainsKey(parentNode) && guard++ < MaxNodeDepth)
+                    parentNode = parent[parentNode];
+                parents[i] = parentNode >= 0 && boneOfNode.TryGetValue(parentNode, out int pb) ? pb : -1;
+
+                // The node's own numbers when its parent in the file is the parent bone (the usual case: exact), otherwise the transform relative to the parent bone, decomposed
+                bool direct = parent[node] == (parents[i] >= 0 ? order[parents[i]] : -1);
+                if (direct && TryTrs(nodes[node], out Vector3 t, out Quaternion r, out Vector3 sc))
+                {
+                    translations[i] = t;
+                    rotations[i] = r;
+                    scales[i] = sc;
+                    continue;
+                }
+
+                Matrix4x4 relative = WorldOf(node);
+                if (parents[i] >= 0 && Matrix4x4.Invert(WorldOf(order[parents[i]]), out Matrix4x4 parentInverse))
+                    relative *= parentInverse;
+                if (Matrix4x4.Decompose(relative, out Vector3 ds, out Quaternion dr, out Vector3 dt))
+                {
+                    translations[i] = dt;
+                    rotations[i] = dr;
+                    scales[i] = ds;
+                }
+                else
+                {
+                    translations[i] = relative.Translation;
+                    rotations[i] = Quaternion.Identity;
+                    scales[i] = Vector3.One;
+                }
+            }
+
+            List<ModelSkinBinding> bindings = [];
+            foreach (int skinIndex in usedSkins)
+            {
+                JsonElement skin = skins[skinIndex];
+                if (!TryArray(skin, "joints", out JsonElement joints))
+                    continue;
+
+                int count = joints.GetArrayLength();
+                int[] jointBones = new int[count];
+                for (int j = 0; j < count; j++)
+                    jointBones[j] = boneOfNode.TryGetValue(joints[j].GetInt32(), out int b) ? b : -1;
+
+                Matrix4x4[] inverseBind = new Matrix4x4[count];
+                float[]? ibm = skin.TryGetProperty("inverseBindMatrices", out JsonElement ia) && ia.ValueKind == JsonValueKind.Number
+                    ? ReadFloats(GetAccessor(ia.GetInt32()), 16)
+                    : null;
+                for (int j = 0; j < count; j++)
+                {
+                    if (ibm == null || ibm.Length < (j + 1) * 16)
+                    {
+                        inverseBind[j] = Matrix4x4.Identity;
+                        continue;
+                    }
+                    int o = j * 16;   // column-major in the file, row vectors here: the same 16 numbers (see LocalMatrix)
+                    inverseBind[j] = new Matrix4x4(ibm[o], ibm[o + 1], ibm[o + 2], ibm[o + 3], ibm[o + 4], ibm[o + 5], ibm[o + 6], ibm[o + 7],
+                                                   ibm[o + 8], ibm[o + 9], ibm[o + 10], ibm[o + 11], ibm[o + 12], ibm[o + 13], ibm[o + 14], ibm[o + 15]);
+                }
+
+                _skinBindingOf[skinIndex] = bindings.Count;
+                bindings.Add(new ModelSkinBinding { JointBones = jointBones, InverseBind = inverseBind });
+            }
+
+            _skeleton = new ModelSkeleton
+            {
+                Names = names,
+                Parents = parents,
+                BindTranslation = translations,
+                BindRotation = rotations,
+                BindScale = scales,
+                Skins = [.. bindings],
+            };
+
+            Matrix4x4[] globals = new Matrix4x4[_skeleton.Count];
+            _skeleton.ComputeGlobals(null, globals);
+            _restJoints = new Matrix4x4[bindings.Count][];
+            for (int s = 0; s < bindings.Count; s++)
+            {
+                _restJoints[s] = new Matrix4x4[bindings[s].JointBones.Length];
+                _skeleton.ComputeJointMatrices(s, globals, _restJoints[s]);
+            }
+        }
+
+        /// <summary>The node's translation / rotation / scale as the file gives them. False when the node uses a matrix instead.</summary>
+        private static bool TryTrs(JsonElement node, out Vector3 translation, out Quaternion rotation, out Vector3 scale)
+        {
+            translation = Vector3.Zero;
+            rotation = Quaternion.Identity;
+            scale = Vector3.One;
+            if (node.TryGetProperty("matrix", out JsonElement m) && m.ValueKind == JsonValueKind.Array)
+                return false;
+
+            if (node.TryGetProperty("translation", out JsonElement t) && t.GetArrayLength() == 3)
+                translation = Vec3(t);
+            if (node.TryGetProperty("scale", out JsonElement s) && s.GetArrayLength() == 3)
+                scale = Vec3(s);
+            if (node.TryGetProperty("rotation", out JsonElement r) && r.GetArrayLength() == 4)
+            {
+                float[] q = Floats(r);
+                Quaternion raw = new(q[0], q[1], q[2], q[3]);
+                if (raw.LengthSquared() > 1e-12f)
+                    rotation = Quaternion.Normalize(raw);
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The joints and weights of a skinned primitive (JOINTS_0 / WEIGHTS_0, the first four influences of every vertex), or null when the primitive has none or its skin is unusable
+        /// (it is then drawn as a plain static mesh).
+        /// </summary>
+        private ModelPartSkin? ReadPartSkin(JsonElement attributes, int skin, Vector3[] positions, Vector3[]? normals)
+        {
+            if (_skeleton == null || !_skinBindingOf.TryGetValue(skin, out int binding))
+                return null;
+            if (!attributes.TryGetProperty("JOINTS_0", out JsonElement ji) || !attributes.TryGetProperty("WEIGHTS_0", out JsonElement wi))
+                return null;
+
+            float[] rawJoints = ReadFloats(GetAccessor(ji.GetInt32()), 4);
+            float[] weights = ReadFloats(GetAccessor(wi.GetInt32()), 4);
+            if (rawJoints.Length != positions.Length * 4 || weights.Length != positions.Length * 4)
+                return null;
+
+            int jointCount = _skeleton.Skins[binding].JointBones.Length;
+            ushort[] joints = new ushort[rawJoints.Length];
+            for (int i = 0; i < joints.Length; i++)
+            {
+                float j = rawJoints[i];
+                joints[i] = j >= 0f && j < jointCount ? (ushort)j : (ushort)0;
+                if (!(weights[i] > 0f) || !float.IsFinite(weights[i]))
+                    weights[i] = 0f;
+            }
+
+            // a vertex without any weight stays on joint 0
+            for (int v = 0; v < positions.Length; v++)
+            {
+                int o = v * 4;
+                if (weights[o] + weights[o + 1] + weights[o + 2] + weights[o + 3] <= 1e-6f)
+                {
+                    joints[o] = 0;
+                    weights[o] = 1f;
+                }
+            }
+
+            return new ModelPartSkin { Skin = binding, Positions = positions, Normals = normals, Joints = joints, Weights = weights };
         }
 
         /// <summary>Strips and fans become plain triangle lists; triangles that point at missing vertices or have a repeated one (strip restarts) are dropped.</summary>
@@ -647,11 +924,11 @@ public static class GltfLoader
         /// Adds a primitive as one part, or - when its material is (partly) see-through - as several: solid, cut-out (leaves, fences) and see-through (water, glass),
         /// decided triangle by triangle from the alpha of the texture where the triangle's UVs point (and from the material's own alpha / name).
         /// </summary>
-        private void AddSplit(Vector3[] positions, Vector3[]? normals, Vector2[]? uvs, Vector4[]? colors, int[] triangles, ModelMaterial material)
+        private void AddSplit(Vector3[] positions, Vector3[]? normals, Vector2[]? uvs, Vector4[]? colors, int[] triangles, ModelMaterial material, ModelPartSkin? skin = null)
         {
             if (!_hints.TryGetValue(material, out AlphaHint hint) || !hint.UsesAlpha)
             {
-                _parts.Add(new ModelPart { Positions = positions, Normals = normals, Uvs = uvs, Colors = colors, Indices = triangles, Material = material });
+                _parts.Add(new ModelPart { Positions = positions, Normals = normals, Uvs = uvs, Colors = colors, Indices = triangles, Material = material, Skin = skin });
                 return;
             }
 
@@ -725,7 +1002,7 @@ public static class GltfLoader
 
             if (groups.Count == 1 && groups.ContainsKey(0))
             {
-                _parts.Add(new ModelPart { Positions = positions, Normals = normals, Uvs = uvs, Colors = colors, Indices = triangles, Material = material });
+                _parts.Add(new ModelPart { Positions = positions, Normals = normals, Uvs = uvs, Colors = colors, Indices = triangles, Material = material, Skin = skin });
                 return;
             }
 
@@ -741,13 +1018,14 @@ public static class GltfLoader
                     SeeThrough = kind == 2,
                     Opacity = kind == 2 ? (g.Key % 100) / 20f : 1f,
                     Name = material.Name,
+                    Unlit = material.Unlit,
                 };
-                AddSubset(positions, normals, uvs, colors, triangles, g.Value, derived);
+                AddSubset(positions, normals, uvs, colors, triangles, g.Value, derived, skin);
             }
         }
 
         /// <summary>A part made of only the listed triangles, with just the vertices they use (so splitting a big primitive does not copy its whole vertex data into every piece).</summary>
-        private void AddSubset(Vector3[] positions, Vector3[]? normals, Vector2[]? uvs, Vector4[]? colors, int[] triangles, List<int> chosen, ModelMaterial material)
+        private void AddSubset(Vector3[] positions, Vector3[]? normals, Vector2[]? uvs, Vector4[]? colors, int[] triangles, List<int> chosen, ModelMaterial material, ModelPartSkin? skin = null)
         {
             int[] map = new int[positions.Length];
             Array.Fill(map, -1);
@@ -780,7 +1058,28 @@ public static class GltfLoader
                 if (cc != null) cc[i] = colors![v];
             }
 
-            _parts.Add(new ModelPart { Positions = p, Normals = nn, Uvs = uu, Colors = cc, Indices = indices, Material = material });
+            ModelPartSkin? subSkin = null;
+            if (skin != null)
+            {
+                Vector3[] sp = new Vector3[used.Count];
+                Vector3[]? sn = skin.Normals != null ? new Vector3[used.Count] : null;
+                ushort[] sj = new ushort[used.Count * 4];
+                float[] sw = new float[used.Count * 4];
+                for (int i = 0; i < used.Count; i++)
+                {
+                    int v = used[i];
+                    sp[i] = skin.Positions[v];
+                    if (sn != null) sn[i] = skin.Normals![v];
+                    for (int k = 0; k < 4; k++)
+                    {
+                        sj[(i * 4) + k] = skin.Joints[(v * 4) + k];
+                        sw[(i * 4) + k] = skin.Weights[(v * 4) + k];
+                    }
+                }
+                subSkin = new ModelPartSkin { Skin = skin.Skin, Positions = sp, Normals = sn, Joints = sj, Weights = sw };
+            }
+
+            _parts.Add(new ModelPart { Positions = p, Normals = nn, Uvs = uu, Colors = cc, Indices = indices, Material = material, Skin = subSkin });
         }
 
         private bool TextureHasAlpha(ModelTexture texture)
@@ -893,8 +1192,10 @@ public static class GltfLoader
                 string name = material.TryGetProperty("name", out JsonElement nameElement) && nameElement.ValueKind == JsonValueKind.String ? nameElement.GetString() ?? string.Empty : string.Empty;
                 bool byName = name.Length > 0 && SeeThroughName.IsMatch(name);
                 bool isExplicit = mode == "BLEND" || transmissive || color.W < 0.99f;
+                bool unlit = material.TryGetProperty("extensions", out JsonElement unlitExtensions) && unlitExtensions.ValueKind == JsonValueKind.Object
+                    && unlitExtensions.TryGetProperty("KHR_materials_unlit", out _);
 
-                result = new ModelMaterial { BaseColor = color, Texture = texture, AlphaTested = mode is "MASK" or "BLEND", AlphaCutoff = cutoff, Name = name };
+                result = new ModelMaterial { BaseColor = color, Texture = texture, AlphaTested = mode is "MASK" or "BLEND", AlphaCutoff = cutoff, Name = name, Unlit = unlit };
                 _hints[result] = new AlphaHint(isExplicit, byName, mode != "OPAQUE" || isExplicit || byName, name);
             }
 

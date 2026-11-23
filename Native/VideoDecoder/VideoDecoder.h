@@ -37,6 +37,16 @@
 //   VD_SHARED_OUTPUT                  the RGB textures are created shareable (NT handle) and a shared fence is signalled
 //                                     after each picture: use this when the renderer is on D3D12 or another device.
 //
+// D3D12 RENDERER (zero copy across APIs, same GPU) - the protocol, both directions:
+//   1. vd_create(NULL, gpu, VD_SHARED_OUTPUT). Give the renderer vd_adapter_luid() (it must use the same adapter) and
+//      vd_shared_fence_handle().
+//   2. Producer -> consumer: per picture the renderer opens rgb_shared_handle (cache it by rgb_id, NOT by the handle value: a closed
+//      handle number can be reused) and makes its queue Wait(fence, fence_value) before it reads the texture.
+//   3. Consumer -> producer: the renderer creates a SHARED fence of its own, hands its NT handle to vd_set_consumer_fence(), and
+//      signals it (increasing values) on its queue after every frame that read pictures. After submitting such a frame the host calls
+//      vd_consumer_submitted(value). Before the decoder overwrites a ring slot that may still be read it waits on that fence (GPU side, never
+//      blocks the CPU). Without step 3 the decoder would overwrite a picture the renderer is still sampling.
+//
 // LIFETIME OF A FRAME
 //   Every pointer in a VdFrame is BORROWED from the DLL. A frame stays valid until VD_FRAME_RING (4) newer pictures
 //   have been produced on the same clip, or until vd_close(clip). Asking again for the picture you already have
@@ -110,6 +120,9 @@ typedef struct VdFrame {
     // ---- cross-device synchronisation (VD_SHARED_OUTPUT only)
     // Make your queue wait for this value on the fence from vd_shared_fence_handle() before reading rgb_texture.
     unsigned long long fence_value;
+    // Identifies this texture for as long as it lives (a new texture, e.g. after a resolution change, gets a new id). VD_SHARED_OUTPUT hosts
+    // key their imported-texture cache on it. 0 when there is no RGB texture.
+    unsigned long long rgb_id;
 
     // ---- raw decoder output (always filled)
     int    yuv_format;                // VD_YUV_NV12 / VD_YUV_P010
@@ -135,6 +148,17 @@ VD_API const char *vd_gpu_name(VdDecoder *d);
 // HANDLE (NT) of the shared fence (an ID3D11Fence / ID3D12Fence once opened), or NULL without VD_SHARED_OUTPUT.
 VD_API void       *vd_shared_fence_handle(VdDecoder *d);
 
+// LUID of the adapter the decoder runs on: (HighPart << 32) | LowPart. A D3D12 renderer must be created on the same adapter.
+VD_API unsigned long long vd_adapter_luid(VdDecoder *d);
+
+// Consumer -> producer synchronisation (VD_SHARED_OUTPUT). `shared_fence_handle` is the NT handle of a fence the RENDERER created with
+// D3D12_FENCE_FLAG_SHARED. Returns 0 on success, -1 on failure (vd_last_error()). The handle is only used during the call.
+VD_API int         vd_set_consumer_fence(VdDecoder *d, void *shared_fence_handle);
+
+// The host has submitted a frame that reads pictures and will signal the consumer fence with `fence_value` when the GPU is done with it.
+// Lock free: safe from the UI thread while another thread is decoding. Call it right after the frame was submitted.
+VD_API void        vd_consumer_submitted(VdDecoder *d, unsigned long long fence_value);
+
 // Opens a video file (UTF-8 path). Returns NULL on failure; vd_last_error() says why.
 VD_API VdClip     *vd_open(VdDecoder *d, const char *path_utf8, VdClipInfo *info);
 VD_API void        vd_close(VdClip *c);
@@ -153,6 +177,14 @@ VD_API int         vd_get_frame(VdDecoder *d, VdClip *c, double seconds, VdFrame
 // Returns an ID3D11Texture2D* the CALLER owns (free it with vd_texture_release), or NULL on failure (vd_last_error()).
 VD_API void       *vd_texture_create(VdDecoder *d, int width, int height, int levels, const void *const *pixels, const int *row_pitches);
 VD_API void        vd_texture_release(void *texture);
+
+// LUMA WINDOW (tracking, analysis): decodes the picture at `seconds` exactly like vd_get_frame and copies a w x h window of its LUMA (brightness) plane,
+// top left at picture pixel (x, y), as 8-bit gray into `dst` (`dst_pitch` bytes per row, at least w). The window may reach outside the picture: the border
+// pixels repeat. Only the window travels from the GPU to the CPU (a small shader pass + a staging copy of w x h bytes), never the picture: a 150 x 150
+// window costs about the same as a 1 x 1 one. `pts_out` (may be NULL) gets the time of the picture. w and h: 1..2048.
+// Needs no flags: use a decoder of its own (vd_create(NULL, 0, 0)) for analysis, so it never shares a device context with the viewer.
+// Returns 0 on success, -1 on failure (vd_last_error()).
+VD_API int         vd_read_luma(VdDecoder *d, VdClip *c, double seconds, int x, int y, int w, int h, unsigned char *dst, int dst_pitch, double *pts_out);
 
 // Text of the last error on the calling thread (UTF-8). Valid until the next failing call on that thread.
 VD_API const char *vd_last_error(void);

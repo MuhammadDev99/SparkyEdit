@@ -22,5 +22,8 @@ public enum ViewerCursor
     SizeWe,
 
     /// <summary>A hand: over the rotate handle.</summary>
-    Rotate
+    Rotate,
+
+    /// <summary>A crosshair: drawing a motion path.</summary>
+    Cross
 }

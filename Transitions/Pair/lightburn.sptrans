@@ -1,0 +1,13 @@
+{
+  "id": "lightburn",
+  "name": "Light Burn",
+  "description": "A film-style light leak: both shots over-expose toward a warm, blown-out white, the picture changes at the brightest moment and the light burns back down onto the new clip. Burn is how far the exposure goes, Warmth the colour of the light in kelvin, Bloom how much the glow takes over the frame.",
+  "category": "Pair",
+  "mode": "pair",
+  "shader": "lightburn.hlsl",
+  "params": [
+    { "name": "Burn", "default": 2.5, "min": 0.0, "max": 6.0 },
+    { "name": "Warmth", "unit": "K", "step": 100, "default": 3200, "min": 1500, "max": 9000 },
+    { "name": "Bloom", "default": 0.6, "min": 0.0, "max": 1.0 }
+  ]
+}

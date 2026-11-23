@@ -1,0 +1,8 @@
+{
+  "id": "crossdissolve",
+  "name": "Cross Dissolve",
+  "description": "The next clip fades in over the one before it.",
+  "category": "Basic",
+  "shader": "crossdissolve.hlsl",
+  "params": []
+}

@@ -1,0 +1,15 @@
+{
+  "id": "shatter3d",
+  "name": "3D Shatter",
+  "category": "3D",
+  "mode": "scene",
+  "template": "shatter.cs",
+  "description": "Clip A shatters into extruded 3D Voronoi glass shards with gleaming beveled edges and deterministic baked rigid-body physics, tumbling away to reveal Clip B.",
+  "params": [
+    { "name": "Pieces", "type": "slider", "default": 48, "min": 8, "max": 160, "step": 1 },
+    { "name": "Blast", "type": "slider", "default": 1.0, "min": 0.1, "max": 2.5 },
+    { "name": "Gravity", "type": "slider", "default": 18.0, "min": 0.0, "max": 45.0 },
+    { "name": "Thickness", "type": "slider", "default": 0.14, "min": 0.02, "max": 0.5 },
+    { "name": "Spin", "type": "slider", "default": 1.0, "min": 0.0, "max": 2.5 }
+  ]
+}

@@ -230,6 +230,12 @@ public sealed class ViewerGizmo
             if (layer.Source.Parents is { Count: > 0 })
                 continue;
 
+            if (clip.IsViewLocked)
+                continue; // locked in the viewers: no controls, even when it is selected in the timeline
+
+            if (layer.Source.Asset is AdjustmentAsset)
+                continue; // an adjustment layer has no size or position of its own: it covers the whole picture
+
             if (RenderMode.IsThreeD(clip))
                 continue; // 3D objects are edited in the Scene Viewer; this viewer only has the 2D controls
 
@@ -317,8 +323,10 @@ public sealed class ViewerGizmo
         for (int i = scene.Layers.Count - 1; i >= 0; i--)
         {
             RenderLayer layer = scene.Layers[i];
-            if (layer.Source.Parents is { Count: > 0 } || RenderMode.IsThreeD(layer.Source.Clip))
-                continue;
+            if (layer.Source.Parents is { Count: > 0 } || RenderMode.IsThreeD(layer.Source.Clip) || layer.Source.Asset is AdjustmentAsset)
+                continue; // (an adjustment layer covers the whole picture: it would swallow every click)
+            if (layer.Source.Clip.IsViewLocked)
+                continue; // locked in the viewers: a click or a marquee goes through it
             if (TryBox(layer, scene, left, top, width, height, halfW, halfH, null, false) is { } member)
                 boxes.Add(member);
         }
@@ -326,7 +334,7 @@ public sealed class ViewerGizmo
     }
 
     /// <summary>
-    /// The unit quad of the renderer is +-0.5 with the picture's top at +Y. The model already holds the viewer's camera (SceneProjection), so what
+    /// The unit quad of the renderer is +-0.5 with the picture's top at +Y. The model already holds the camera clip's view and projection, so what
     /// the renderer does is: transform, then divide by W (1 for orthographic, 1 - z / distance for perspective). Same here. Null: behind the camera.
     /// </summary>
     private static GizmoMember? TryBox(RenderLayer layer, RenderScene scene, double left, double top, double width, double height, double halfW, double halfH,
@@ -393,8 +401,8 @@ public sealed class ViewerGizmo
             return null;
 
         double canvasW = halfW * 2.0, canvasH = halfH * 2.0;
-        ViewMap map = new(left, top, width, height, halfW, halfH, layer.PerspectiveCamera ? SceneProjection.CameraDistance : 0.0);
-        (double layerW, double layerH) = SceneBuilder.LayerWorldSize(layer.SourceWidth, layer.SourceHeight, scene.CanvasWidth, scene.CanvasHeight, canvasW, canvasH);
+        ViewMap map = new(left, top, width, height, halfW, halfH, layer.PerspectiveCamera ? (layer.PerspectiveDistance > 0.0 ? layer.PerspectiveDistance : SceneProjection.CameraDistance) : 0.0);
+        (double layerW, double layerH) = SceneBuilder.LayerWorldSizeOf(layer.Source.Asset, layer.SourceWidth, layer.SourceHeight, scene.CanvasWidth, scene.CanvasHeight, canvasW, canvasH);
 
         Vector2[]? box = null;
         Vector2 boxCenter = default;
@@ -508,6 +516,46 @@ public sealed class ViewerGizmo
     /// Where the renderer puts the canvas inside the window (SR blit pass): as big as fits, centred. Must stay in step with SRRenderer::Blit.
     /// </summary>
     public static (double Left, double Top, double Width, double Height) Letterbox(int windowW, int windowH, int canvasW, int canvasH)
+    {
+        (double left, double top, double w, double h) = Fit(windowW, windowH, canvasW, canvasH);
+        if (IgnoreView || (ViewZoom == 1.0 && ViewPanX == 0.0 && ViewPanY == 0.0))
+            return (left, top, w, h);
+        // The viewer's zoom (about the centre of the fitted canvas) and pan: the same maths as SRRenderer::Blit (Present.cpp)
+        double cx = left + (w * 0.5) + ViewPanX;
+        double cy = top + (h * 0.5) + ViewPanY;
+        double zw = Math.Max(1.0, Math.Round(w * ViewZoom, MidpointRounding.AwayFromZero));
+        double zh = Math.Max(1.0, Math.Round(h * ViewZoom, MidpointRounding.AwayFromZero));
+        return (Math.Round(cx - (zw * 0.5), MidpointRounding.AwayFromZero), Math.Round(cy - (zh * 0.5), MidpointRounding.AwayFromZero), zw, zh);
+    }
+
+    /// <summary>
+    /// Set on a thread (see <see cref="Unzoomed"/>) while it works with the canvas as it is rendered OFF screen (Smart Brush and Track captures): that picture is never zoomed or panned,
+    /// so the mapping between it and the clip must not include the viewer's view either.
+    /// </summary>
+    [ThreadStatic]
+    private static bool _ignoreView;
+
+    public static bool IgnoreView => _ignoreView;
+
+    /// <summary>Within the scope, <see cref="Letterbox"/> ignores the viewer's zoom and pan on this thread.</summary>
+    public static IDisposable Unzoomed() => new UnzoomedScope();
+
+    private sealed class UnzoomedScope : IDisposable
+    {
+        private readonly bool _before = _ignoreView;
+        public UnzoomedScope() => _ignoreView = true;
+        public void Dispose() => _ignoreView = _before;
+    }
+
+    /// <summary>The viewer's zoom (1 = the canvas fits the window) and pan (window pixels), set by the camera viewer and read by <see cref="Letterbox"/>.</summary>
+    public static double ViewZoom { get; set; } = 1.0;
+
+    public static double ViewPanX { get; set; }
+
+    public static double ViewPanY { get; set; }
+
+    /// <summary>The canvas as big as fits the window, centred (zoom 1, no pan).</summary>
+    public static (double Left, double Top, double Width, double Height) Fit(int windowW, int windowH, int canvasW, int canvasH)
     {
         float windowAspect = (float)windowW / windowH;
         float canvasAspect = (float)canvasW / canvasH;

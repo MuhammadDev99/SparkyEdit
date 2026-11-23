@@ -1,0 +1,15 @@
+{
+  "id": "vibrate",
+  "name": "Vibrate",
+  "description": "A fast, tight buzz, like a camera on a running engine.",
+  "category": "Motion",
+  "shader": "vibrate.hlsl",
+  "params": [
+    { "name": "Amount", "default": 0.4, "min": 0, "max": 5, "unit": "%", "step": 0.05, "decimals": 2 },
+    { "name": "Frequency", "default": 40, "min": 5, "max": 120, "unit": "Hz", "step": 1, "decimals": 0 },
+    { "name": "Direction", "type": "dropdown", "choices": [ "Any", "Horizontal", "Vertical" ], "default": 0 },
+    { "name": "Motion blur", "default": 25, "min": 0, "max": 100, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Seed", "default": 1, "min": 0, "max": 99, "step": 1, "decimals": 0 },
+    { "name": "Zoom to hide edges", "key": "hideedges", "type": "checkbox", "default": 1 }
+  ]
+}

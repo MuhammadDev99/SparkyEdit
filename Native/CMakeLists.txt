@@ -1,9 +1,10 @@
-# SparkyEdit native code: builds VideoDecoder.dll and SceneRenderer.dll.
+# SparkyEdit native code: builds VideoDecoder.dll and SceneRenderer.dll (and AudioRT.dll when the CUDA toolkit is installed).
 # Do not run CMake by hand: run  python BuildDlls.py  in the SparkyEdit folder (it configures, builds and copies the DLLs into lib\).
 #
 #   Native\
 #     SceneRenderer\   SceneRenderer.dll  - composites the layers with Diligent Engine (D3D11, shares the decoder's device)
 #     VideoDecoder\    VideoDecoder.dll   - GPU video decoding (FFmpeg + D3D11VA) and still-image textures
+#     AudioRT\         AudioRT.dll        - ray traced 3D speaker audio on the GPU (CUDA, NVIDIA). Optional: skipped when nvcc is not found
 #     ThirdParties\    DiligentEngine\ (only DiligentCore is built), ffmpeg-*-shared\ (headers, .def/.lib; the DLLs are shipped from here too)
 cmake_minimum_required(VERSION 3.16)
 
@@ -40,3 +41,14 @@ message(STATUS "FFmpeg: ${FFMPEG_DIR}")
 add_subdirectory("${DILIGENT_CORE_DIR}" DiligentCore)
 add_subdirectory(SceneRenderer)
 add_subdirectory(VideoDecoder)
+
+# ---- AudioRT: only with the CUDA toolkit (nvcc). Without it everything else builds as before and the 3D speaker plays its simple fallback.
+include(CheckLanguage)
+check_language(CUDA)
+if(CMAKE_CUDA_COMPILER)
+    enable_language(CUDA)
+    message(STATUS "CUDA: ${CMAKE_CUDA_COMPILER} - AudioRT.dll will be built")
+    add_subdirectory(AudioRT)
+else()
+    message(STATUS "CUDA toolkit not found - AudioRT.dll (ray traced 3D audio) is skipped")
+endif()

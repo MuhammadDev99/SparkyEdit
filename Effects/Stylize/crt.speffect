@@ -1,0 +1,45 @@
+{
+  "id": "crt",
+  "name": "CRT Monitor",
+  "description": "Curved glass, scanlines and a phosphor mask.",
+  "category": "Stylize",
+  "shader": "crt.hlsl",
+  "params": [
+    {
+      "name": "Curvature",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Scanlines",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mask",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Flicker",
+      "default": 10,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

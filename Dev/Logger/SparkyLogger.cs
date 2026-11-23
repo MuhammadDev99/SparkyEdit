@@ -16,8 +16,29 @@ public static class SparkyLogger
     /// <summary>The group used when none (or an empty one) is given.</summary>
     public const string DefaultGroup = "General";
 
+    private static readonly object FileLock = new();
+    private static string? s_crashLogPath;
+
+    /// <summary>Where the ShadowProxy group is also written, line by line, so the last line survives a native crash (the logger window dies with the process).</summary>
+    public static string CrashLogPath => s_crashLogPath ??= System.IO.Path.Combine(AppContext.BaseDirectory, "ShadowProxy.log");
+
+    private static void WriteCrashSafe(string line)
+    {
+        try
+        {
+            lock (FileLock)
+                System.IO.File.AppendAllText(CrashLogPath, line + Environment.NewLine); // opened and closed per line: flushed to disk at once
+        }
+        catch
+        {
+            // a log file must never break the app
+        }
+    }
+
     public static void Log(string message, string? title = null, string? group = null)
     {
+        if (string.Equals(group, "ShadowProxy", StringComparison.OrdinalIgnoreCase))
+            WriteCrashSafe($"{DateTime.Now:HH:mm:ss.fff} [T{Environment.CurrentManagedThreadId}] {(string.IsNullOrWhiteSpace(title) ? "" : title + ": ")}{message}");
         LogStore.Instance.Add(message, title, group);
         Debug.WriteLine(title is { Length: > 0 }
             ? $"[{(string.IsNullOrWhiteSpace(group) ? DefaultGroup : group)}] {title}: {message}"
@@ -63,6 +84,13 @@ public sealed class LogStore
     public const int MaxEntries = 20_000;
     private const int TrimBatch = 2_000;
 
+    /// <summary>
+    /// The entries also have a SIZE limit (characters of all messages). The performance reports are tens of KB each: 20 000 of them kept alive was hundreds of MB of strings that every
+    /// gen 2 collection had to walk (and that fragmented the heap). Past the limit the oldest entries go, whatever their number.
+    /// </summary>
+    private const long MaxChars = 4_000_000;
+    private long _chars;
+
     private readonly object _lock = new();
     private readonly List<LogEntry> _entries = new();
     private long _nextId = 1;
@@ -70,6 +98,9 @@ public sealed class LogStore
     private long _version;
 
     private LogStore() { }
+
+    /// <summary>Entries held right now (diagnostics).</summary>
+    public int Count { get { lock (_lock) return _entries.Count; } }
 
     /// <summary>Changes on every Add / Clear: a cheap "anything new?" check for the window's timer.</summary>
     public long Version => System.Threading.Volatile.Read(ref _version);
@@ -81,11 +112,28 @@ public sealed class LogStore
 
         lock (_lock)
         {
-            _entries.Add(new LogEntry(_nextId++, message ?? string.Empty, t, g));
+            var entry = new LogEntry(_nextId++, message ?? string.Empty, t, g);
+            _entries.Add(entry);
+            _chars += entry.Message.Length;
 
-            if (_entries.Count > MaxEntries)
+            if (_entries.Count > MaxEntries || _chars > MaxChars)
             {
-                _entries.RemoveRange(0, _entries.Count - (MaxEntries - TrimBatch));
+                int keep = Math.Min(_entries.Count, MaxEntries - TrimBatch);
+                // drop the oldest until the entries are few enough AND small enough (a quarter below the limit, so it does not trim again at once)
+                long chars = 0;
+                int start = _entries.Count;
+                while (start > 0 && _entries.Count - (start - 1) <= keep && chars + _entries[start - 1].Message.Length <= MaxChars * 3 / 4)
+                {
+                    start--;
+                    chars += _entries[start].Message.Length;
+                }
+                if (start == _entries.Count) // the newest entry alone is over the limit: it stays
+                {
+                    start--;
+                    chars = _entries[start].Message.Length;
+                }
+                _entries.RemoveRange(0, start);
+                _chars = chars;
                 _generation++; // the window reloads instead of patching its copy
             }
 
@@ -98,6 +146,7 @@ public sealed class LogStore
         lock (_lock)
         {
             _entries.Clear();
+            _chars = 0;
             _generation++;
             _version++;
         }

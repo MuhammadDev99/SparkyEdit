@@ -107,6 +107,62 @@ public sealed class SnapSession
     }
 
     /// <summary>
+    /// Snap session for scrubbing the playhead (hold Ctrl). Targets: frame 0, work-area in/out, markers and every clip edge
+    /// of every track. There are no "moving edges": the pointer's frame is looked up with <see cref="NearestTo"/>.
+    /// </summary>
+    public static SnapSession CreateForPlayhead(Timeline timeline)
+    {
+        var targets = new List<int>(1024) { 0 };
+        if (timeline.WorkAreaIn is int wIn)
+            targets.Add(wIn);
+        if (timeline.WorkAreaOut is int wOut)
+            targets.Add(wOut);
+
+        var markers = timeline.Markers;
+        for (int i = 0; i < markers.Count; i++)
+            targets.Add(markers[i].Start);
+
+        var tracks = CollectionsMarshal.AsSpan(timeline.Tracks);
+        for (int t = 0; t < tracks.Length; t++)
+        {
+            ReadOnlySpan<Clip> clips = CollectionsMarshal.AsSpan(tracks[t].Clips);
+            for (int i = 0; i < clips.Length; i++)
+            {
+                targets.Add(clips[i].Start);
+                targets.Add(clips[i].End);
+            }
+        }
+
+        return new SnapSession(SortedUnique(targets), []);
+    }
+
+    /// <summary>The target closest to the (fractional) frame, if it lies within <paramref name="thresholdFrames"/>; null otherwise.</summary>
+    public int? NearestTo(float frame, float thresholdFrames)
+    {
+        if (_targets.Length == 0)
+            return null;
+
+        int idx = Array.BinarySearch(_targets, (int)MathF.Floor(frame));
+        if (idx < 0)
+            idx = ~idx; // first target above the frame
+
+        int? best = null;
+        float bestDist = thresholdFrames;
+        int from = Math.Max(0, idx - 1);
+        int to = Math.Min(_targets.Length - 1, idx + 1);
+        for (int i = from; i <= to; i++)
+        {
+            float d = MathF.Abs(_targets[i] - frame);
+            if (d <= bestDist)
+            {
+                bestDist = d;
+                best = _targets[i];
+            }
+        }
+        return best;
+    }
+
+    /// <summary>
     /// Snap session for dragging markers. Targets: playhead, work-area points, every clip edge and every marker
     /// that is NOT moving. The moving markers' own positions are the "edges" that get pulled onto a target.
     /// </summary>

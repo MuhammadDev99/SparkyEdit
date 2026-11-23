@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.Versioning;
 using System.Threading;
+using SparkyEdit.PlaybackPipeline.GpuRendering;
 
 /// <summary>
 /// The application's one door to VideoDecoder.dll. A lazy singleton over <see cref="GpuVideoDecoder"/>:
@@ -34,7 +35,8 @@ public sealed class VideoDecoderService : IDisposable
     private static readonly object ConfigGate = new();
     private static IntPtr _cfgDevice;
     private static int _cfgGpuIndex;
-    private static GpuDecoderFlags _cfgFlags = GpuDecoderFlags.ConvertRgb;
+    // Shared handles + fence unless Direct3D 11 was forced: that is what lets the Direct3D 12 renderer sample the pictures with no copy (see RenderBackend)
+    private static GpuDecoderFlags _cfgFlags = RenderBackend.DecoderFlags;
     private static bool _created;
 
     private static readonly Lazy<VideoDecoderService> LazyInstance =
@@ -145,6 +147,33 @@ public sealed class VideoDecoderService : IDisposable
         get { lock (_lock) return EnsureDecoder()?.D3D11Device ?? IntPtr.Zero; }
     }
 
+    /// <summary>LUID of the GPU that decodes, (HighPart &lt;&lt; 32) | LowPart; 0 when the decoder could not start.</summary>
+    public ulong AdapterLuid
+    {
+        get { lock (_lock) return EnsureDecoder()?.AdapterLuid ?? 0; }
+    }
+
+    /// <summary>Gives the decoder the Direct3D 12 renderer's shared fence (see <see cref="GpuVideoDecoder.SetConsumerFence"/>).</summary>
+    public bool SetConsumerFence(IntPtr sharedFenceHandle)
+    {
+        GpuVideoDecoder? decoder;
+        lock (_lock)
+            decoder = EnsureDecoder();
+        if (decoder == null)
+            return false;
+        if (decoder.SetConsumerFence(sharedFenceHandle))
+            return true;
+        SetError(decoder.LastError ?? "The consumer fence could not be set.");
+        return false;
+    }
+
+    /// <summary>A renderer frame that reads decoder pictures was submitted (see <see cref="GpuVideoDecoder.NotifyConsumerSubmitted"/>). Never blocks.</summary>
+    public void NotifyConsumerSubmitted(ulong fenceValue)
+    {
+        GpuVideoDecoder? decoder = _decoder;   // no lock: the UI thread calls this every frame and a decode may hold the service busy
+        decoder?.NotifyConsumerSubmitted(fenceValue);
+    }
+
     /// <summary>NT HANDLE of the shared fence (zero without <see cref="GpuDecoderFlags.SharedOutput"/>).</summary>
     public IntPtr SharedFenceHandle
     {
@@ -161,6 +190,14 @@ public sealed class VideoDecoderService : IDisposable
     {
         if (string.IsNullOrWhiteSpace(path))
             return null;
+
+        // The one door to the native decoder (tracking, roto, captures all come through here): it handles hardware video formats only and
+        // CRASHES THE PROCESS on anything else. A GIF is decoded from the mp4 the cache job makes of it, never itself.
+        if (SparkyEdit.AssetPanel.GifMedia.IsGifPath(path))
+        {
+            SetError("A GIF is played from its converted video (not made yet).");
+            return null;
+        }
 
         string key = MakeKey(path, owner);
 
@@ -262,6 +299,30 @@ public sealed class VideoDecoderService : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// Reads a window of 8-bit luma of the picture at <paramref name="seconds"/> through the SAME decoder the viewer plays with (for analysis such as tracking).
+    /// Use a clip of an owner id of its own (see <see cref="GetClip"/>) so the read position never fights with playback. Skips the RGB conversion.
+    /// </summary>
+    public bool TryReadLuma(GpuVideoClip clip, double seconds, int x, int y, int w, int h, Span<byte> dst, int pitch, out double pts)
+    {
+        pts = 0;
+        GpuVideoDecoder? decoder;
+        lock (_lock)
+            decoder = _disposed ? null : _decoder;
+
+        if (decoder == null)
+        {
+            SetError("The video decoder service is not running.");
+            return false;
+        }
+
+        if (decoder.ReadLuma(clip, seconds, x, y, w, h, dst, pitch, out pts))
+            return true;
+
+        SetError(decoder.LastError ?? "The luma window could not be read.");
+        return false;
+    }
+
     // ---------------------------------------------------------------- still-image textures
 
     /// <summary>
@@ -279,7 +340,12 @@ public sealed class VideoDecoderService : IDisposable
         if (decoder == null)
             return false;
 
-        texture = decoder.CreateTexture(width, height, levelPixels, levelPitches, out string? error);
+        // Direct3D 12: the image becomes a texture of the renderer's own device (the decoder's D3D11 textures cannot be sampled by it unshared).
+        // Direct3D 11: a texture on the decoder's device, which the renderer shares.
+        string? error;
+        texture = RenderBackend.IsD3D12
+            ? RenderBackend.CreateTexture(width, height, levelPixels, levelPitches, out error)
+            : decoder.CreateTexture(width, height, levelPixels, levelPitches, out error);
         if (texture != IntPtr.Zero)
             return true;
 
@@ -288,7 +354,13 @@ public sealed class VideoDecoderService : IDisposable
     }
 
     /// <summary>Releases a texture from <see cref="TryCreateTexture"/>.</summary>
-    public static void ReleaseTexture(IntPtr texture) => GpuVideoDecoder.ReleaseTexture(texture);
+    public static void ReleaseTexture(IntPtr texture)
+    {
+        if (RenderBackend.IsD3D12Active)
+            RenderBackend.ReleaseTexture(texture);
+        else
+            GpuVideoDecoder.ReleaseTexture(texture);
+    }
 
     // ---------------------------------------------------------------- release
 

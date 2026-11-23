@@ -1,0 +1,20 @@
+{
+  "id": "anamorphic",
+  "name": "Anamorphic Streaks",
+  "description": "Horizontal blue streaks that run out of the bright spots of the picture, like the flare of an anamorphic cinema lens, plus a faint ghost on the opposite side. Threshold picks which highlights streak, Streak Length how far they reach, Intensity how strong, Ghost the mirrored echo, Tint the colour (blue by default). Use it on car lights, neon, sun glints and sparks for a cinematic look.",
+  "category": "Light",
+  "shader": "anamorphic.hlsl",
+  "passes": [
+    { "name": "bright",  "entry": "Bright", "scale": 0.5,  "input": "source", "format": "r11g11b10f" },
+    { "name": "streak1", "entry": "Streak", "scale": 0.25, "input": "bright",  "format": "r11g11b10f" },
+    { "name": "streak2", "entry": "Streak", "scale": 0.25, "input": "streak1", "format": "r11g11b10f" },
+    { "name": "final",   "entry": "Final",  "scale": 1.0,  "input": "source",  "extra": ["streak2"] }
+  ],
+  "params": [
+    { "name": "Threshold",     "default": 75,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Streak Length", "default": 40,  "min": 5,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity",     "default": 100, "min": 0,  "max": 400, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Ghost",         "default": 20,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Tint",          "type": "color", "default": [0.45, 0.65, 1.0, 1.0] }
+  ]
+}

@@ -12,7 +12,7 @@ using System.Runtime;
 /// While you navigate:
 ///   - "navigation started": the scene (items, model parts, triangles), the settings that cost frame time (shadows, resolution, cull distance, MSAA, present interval)
 ///   - "HITCH": for every frame that took clearly longer than usual (or a frame that came late while mouse events were waiting), WHY: where the time of
-///     that frame went (scene build / hashing, geometry, render lock, shadow pass, scene submit, hud, Present, GPU wait), GC, or the UI thread busy elsewhere
+///     that frame went (scene build / hashing, geometry, render lock, ray tracing setup, scene submit, hud, Present, GPU wait), GC, or the UI thread busy elsewhere
 ///   - once a second a summary: fps, mouse events, how many frames were drawn / skipped, the average time per stage, and a "DIAG" line that names the
 ///     biggest cost and what it means
 /// The "native" numbers need the rebuilt SceneRenderer.dll (python BuildDlls.py --only renderer). They are CPU times: the GPU runs behind, so a GPU that
@@ -207,8 +207,8 @@ public sealed partial class SceneViewerPanelControl
         string env(string name, string fallback) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : fallback;
         SparkyLogger.Log(
             $"navigation started ({_mode}) | surface {_surface.PixelSize.Width}x{_surface.PixelSize.Height} px | scene: {_renderItems.Count} items, {_navParts:N0} model parts, {_navTris:N0} triangles | " +
-            $"shadows {(SceneSettings.Shadows ? "ON" : "off")} ({SceneSettings.ShadowMapResolution} texels across the scene), cull distance {SceneSettings.CullDistance}, FOV {SceneSettings.FieldOfView} | " +
-            $"present interval {env("SPARKYEDIT_VIEW_PRESENT_INTERVAL", "1 (vsync, default)")}, MSAA {env("SPARKYEDIT_MSAA", "4 (default)")}, GPU wait {(env("SPARKYEDIT_GPU_WAIT", "0") == "0" ? "off" : "ON")} | " +
+            $"ray traced shadows {(SceneSettings.Shadows ? "ON" : "off")} (quality {(SceneSettings.TrueRayTracedShadows ? "True (no hacks)" : SceneSettings.RtShadowQualityNames[SceneSettings.RtShadowQuality])}), cull distance {SceneSettings.CullDistance}, FOV {SceneSettings.FieldOfView} | " +
+            $"present interval 0 (no vsync, set by the viewer every draw), MSAA {env("SPARKYEDIT_MSAA", "4 (default)")}, GPU wait {(env("SPARKYEDIT_GPU_WAIT", "0") == "0" ? "off" : "ON")} | " +
             $"GC: {(GCSettings.IsServerGC ? "server" : "workstation")}, latency mode {GCSettings.LatencyMode}",
             NavTitle, DbgGroup);
     }
@@ -241,9 +241,9 @@ public sealed partial class SceneViewerPanelControl
     {
         if (!has)
             return "n/a (rebuild SceneRenderer.dll: python BuildDlls.py --only renderer)";
-        return $"shadow pass {n.ShadowMs:0.00} ms, scene submit {Math.Max(0, n.CanvasMs - n.ShadowMs):0.00} ms, hud/geometry {n.OverlayMs:0.00} ms, Present {n.PresentMs:0.00} ms, " +
+        return $"ray tracing setup {n.ShadowMs:0.00} ms, scene submit {Math.Max(0, n.CanvasMs - n.ShadowMs):0.00} ms, hud/geometry {n.OverlayMs:0.00} ms, Present {n.PresentMs:0.00} ms, " +
                $"GPU wait {n.WaitMs:0.00} ms{(n.WaitMs == 0 ? " (off: SPARKYEDIT_GPU_WAIT=1 measures it)" : "")}, {n.Draws:N0} draws" +
-               (n.GpuState == 2 ? $", GPU: shadow {n.GpuShadowMs:0.00} ms, scene {n.GpuSceneMs:0.00} ms, blit/HUD {n.GpuBlitMs:0.00} ms (total {n.GpuTotalMs:0.00} ms)" : "");
+               (n.GpuState == 2 ? $", GPU: ray tracing setup {n.GpuShadowMs:0.00} ms, scene {n.GpuSceneMs:0.00} ms, blit/HUD {n.GpuBlitMs:0.00} ms (total {n.GpuTotalMs:0.00} ms)" : "");
     }
 
     private string NavHitchLine(double dur, double gap, double between, int inputsWaiting, double pauseDelta, int gc0, int gc1, int gc2, double lockT, double renderT, bool cameraOnly, bool slow, bool late)
@@ -256,7 +256,7 @@ public sealed partial class SceneViewerPanelControl
             ("view geometry (grid, gizmos, outlines)", _navGeo * 1000),
             ("render items", _navItems * 1000),
             ("render lock held by another thread (camera viewer decode / present)", lockT * 1000),
-            ("shadow pass", _navHasNative ? _navNative.ShadowMs : 0),
+            ("ray tracing setup", _navHasNative ? _navNative.ShadowMs : 0),
             ("scene submit (CPU side of the draw calls)", _navHasNative ? Math.Max(0, _navNative.CanvasMs - _navNative.ShadowMs) : 0),
             ("hud / geometry draw", _navHasNative ? _navNative.OverlayMs : 0),
             ("Present (waiting for vsync / for the GPU to catch up)", _navHasNative ? _navNative.PresentMs : 0),
@@ -296,7 +296,7 @@ public sealed partial class SceneViewerPanelControl
             $"{n / secs:0} fps ({_mode}) | frame avg {avgDur:0.0} ms (min {(_wMinDur == double.MaxValue ? 0 : _wMinDur * 1000):0.0}, max {_wMaxDur * 1000:0.0}), gap avg {avgGap:0.0} ms, max {_wMaxGap * 1000:0.0} ms | " +
             $"hitches {_wHitches}{(_wHitchesUnlisted > 0 ? $" ({_wHitchesUnlisted} not listed)" : "")} | mouse events {inputs / secs:0}/s, frames drawn {_wDraws} ({_wFull} full), skipped (nothing changed) {_wSkipped} costing avg {(_wSkipped > 0 ? _wSkipCost / _wSkipped * 1000 : 0):0.00} ms, max {_wMaxSkipCost * 1000:0.0} ms | " +
             $"avg per frame: build {build:0.00} ms, geometry {geo:0.00}, items {items:0.00}, lock wait {lockMs:0.00}" +
-            (_wNative > 0 ? $", shadow {shadow:0.00}, scene submit {submit:0.00}, hud {hud:0.00}, Present {present:0.00}, GPU wait {wait:0.00}" : ", native split n/a") +
+            (_wNative > 0 ? $", ray tracing setup {shadow:0.00}, scene submit {submit:0.00}, hud {hud:0.00}, Present {present:0.00}, GPU wait {wait:0.00}" : ", native split n/a") +
             $" | garbage {_wAlloc / n / 1024:0.0} KB/frame, GCs {GC.CollectionCount(0) - _wGc0}/{GC.CollectionCount(1) - _wGc1}/{GC.CollectionCount(2) - _wGc2} (gen0/1/2), pause {_wSumPause * 1000:0.0} ms",
             NavTitle, DbgGroup);
 
@@ -316,7 +316,7 @@ public sealed partial class SceneViewerPanelControl
         (string Name, double Ms)[] stages =
         [
             ("scene build + hashing", build), ("view geometry", geo), ("render items", items), ("render lock wait", lockMs),
-            ("shadow pass", shadow), ("scene submit", submit), ("hud / geometry draw", hud), ("Present", present), ("GPU wait", wait),
+            ("ray tracing setup", shadow), ("scene submit", submit), ("hud / geometry draw", hud), ("Present", present), ("GPU wait", wait),
         ];
         (string Name, double Ms) top = stages[0];
         foreach (var s in stages)
@@ -335,8 +335,8 @@ public sealed partial class SceneViewerPanelControl
                 return $"{common}. Present is waiting: either vsync (frame time ~ one refresh interval, min {_wMinDur * 1000:0.0} ms) or the GPU cannot finish the frame (scene: {_navTris:N0} triangles).";
             case "GPU wait":
                 return $"{common}. The GPU itself needs this long for one frame (scene: {_navTris:N0} triangles in {_navParts:N0} parts, shadows {(SceneSettings.Shadows ? "ON" : "off")}). Overdraw of cut-out / transparent triangles (leaves, grass, water) is the usual reason: try the cull distance, a smaller surface or shadows off to see which one moves it.";
-            case "shadow pass":
-                return $"{common}. The shadow map is redrawn while the camera moves (the cull distance changes the set of casters). Turn shadows off or lower the map resolution to compare.";
+            case "ray tracing setup":
+                return $"{common}. The ray tracing structures (TLAS) are updated while casters move or the cull distance changes the set of casters. Turn shadows off to compare.";
             case "scene submit":
                 return $"{common}. The CPU cost of submitting {_navNative.Draws:N0} draw calls ({_navParts:N0} model parts) every frame; fewer / merged parts or culling on the CPU would help.";
             case "scene build + hashing":

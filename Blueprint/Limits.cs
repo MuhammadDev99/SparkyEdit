@@ -17,7 +17,8 @@ public static class Media
         ".avi",
         ".webm",
         ".wmv",
-        ".m4v"
+        ".m4v",
+        ".gif"
     ];
 
     public static readonly string[] SupportedAudioExtensions =
@@ -39,7 +40,6 @@ public static class Media
         ".jpeg",
         ".webp",
         ".bmp",
-        ".gif",
         ".tiff"
     ];
 

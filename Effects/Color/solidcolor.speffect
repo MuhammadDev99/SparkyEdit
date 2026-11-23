@@ -1,0 +1,19 @@
+{
+  "id": "solidcolor",
+  "name": "Solid Color",
+  "description": "Paints every visible pixel in one solid colour. Transparent pixels stay transparent, soft edges stay soft. The colour's alpha is the strength.",
+  "category": "Color",
+  "shader": "solidcolor.hlsl",
+  "params": [
+    {
+      "name": "Color",
+      "type": "color",
+      "default": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ]
+}

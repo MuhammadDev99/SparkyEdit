@@ -40,6 +40,13 @@ public class VeldridTimelineCanvas : TimelineCanvas
         Invalidate();
     }
 
+    /// <summary>Temporary pictures (a drop's ghost clips) are gone: the renderer gives their thumbnail layers back.</summary>
+    public void ReleaseMedia(IEnumerable<string> paths)
+    {
+        _renderer?.ReleaseThumbs(paths);
+        Invalidate();
+    }
+
     public override TimelineCanvasHit HitTest(float localX, float localY) =>
         _layout.HitTest(localX, localY, State);
 
@@ -176,13 +183,20 @@ public class VeldridTimelineCanvas : TimelineCanvas
             CursorService.Instance.CursorChanged += OnServiceCursorChanged;
         }
 
+        // The timeline is drawn on the GPU (TimelinePalette): redraw in the new colours when the light / dark theme changes
+        global::SparkyEdit.Themes.ThemeColors.Changed += OnThemeChanged;
+
         // ⚡ Trigger first render immediately once the native HWND handle is created
         Dispatcher.UIThread.Post(() => Invalidate(), DispatcherPriority.Loaded);
         return handle;
     }
 
+    private void OnThemeChanged() => Invalidate();
+
     protected override void DestroyNativeControlCore(IPlatformHandle control)
     {
+        global::SparkyEdit.Themes.ThemeColors.Changed -= OnThemeChanged;
+
         if (OperatingSystem.IsWindows())
             CursorService.Instance.CursorChanged -= OnServiceCursorChanged;
 

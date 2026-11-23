@@ -1,0 +1,20 @@
+{
+  "id": "dark-smoke",
+  "name": "Dark Smoke",
+  "description": "Thick, dark smoke (a fire's smoke, an engine).",
+  "category": "Smoke & Steam",
+  "order": 11,
+  "extends": "smoke",
+  "settings": {
+    "emitY": 0.8,
+    "rate": 30,
+    "lifetime": 7,
+    "buoyancy": 0.32,
+    "sizeEnd": 0.42,
+    "opacity": 0.4,
+    "colorStart": "#121214",
+    "colorEnd": "#5E5E64",
+    "sizeStart": 0.06,
+    "turbulence": 0.13
+  }
+}

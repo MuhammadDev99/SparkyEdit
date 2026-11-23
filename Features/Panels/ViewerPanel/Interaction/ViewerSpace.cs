@@ -9,7 +9,7 @@ using SparkyEdit.PlaybackPipeline.SceneComposition;
 /// <summary>
 /// How world space (X right, Y up, Z toward the viewer, the canvas centred on the origin) maps onto window pixels for ONE layer.
 /// The same chain as the renderer: orthographic (<see cref="CameraDistance"/> = 0), or a perspective camera on +Z (clip W = 1 - z / distance),
-/// then the letterboxed canvas inside the window. A flat 2D layer always uses the orthographic map; a 3D layer uses the viewer's camera.
+/// then the letterboxed canvas inside the window. A flat 2D layer always uses the orthographic map; a 3D layer uses the camera clip's.
 /// </summary>
 public sealed class ViewMap
 {

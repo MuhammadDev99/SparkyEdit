@@ -167,6 +167,8 @@ public partial class ClipOperations : IClipOperations
             localResult => Interlocked.Add(ref totalPunchHoles, localResult)
         );
 
+        SeparateCarvedHalves(timeline, trackSplitMaps);
+
         UpdateTransitionsAfterAdd(timeline, activeKeysArray, activeCount, trackSplitMaps);
 
         long tEnd = Stopwatch.GetTimestamp();

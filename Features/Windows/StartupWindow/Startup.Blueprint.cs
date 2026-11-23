@@ -22,6 +22,7 @@ using System.Threading.Tasks;
 //   Features/StartupWindow/Startup.Recent.cs     RecentProjectsStore : IRecentProjectsOperations (recent.json)
 //   Features/StartupWindow/Startup.Scanner.cs    ProjectScanner : IProjectScanner (finds projects in the projects folder)
 //   Features/StartupWindow/Startup.Validate.cs   NewProjectValidator (name + folder -> NewProjectCheck)
+//   Features/StartupWindow/Startup.AiModels.cs   StartupAiModelsPage (AI tool install / repair / uninstall cards)
 //
 // ------------------------------------------------------------------------------------------
 // RULES THIS BLUEPRINT RELIES ON
@@ -89,6 +90,7 @@ public enum StartupPage
     Home,
     New,
     Edit,
+    AiModels,
 }
 
 
@@ -406,8 +408,11 @@ public sealed record ProjectPeek(string Name, string SavedAtUtc, int FormatVersi
 //      as the page in front of the editor. Not part of this implementation.
 //   E. New page fields: Name, Frame rate, Location only. The project model has no resolution / sample rate / template today;
 //      the page gets those fields when the model does (NewProjectOptions then grows, nothing else changes).
-//   F. Thumbnails: none in v1 (rows show a letter tile in the Primary color). Later: a small "<Name>.sparky.thumb.jpg"
-//      sidecar written at save time from the playhead frame; the scanner / list would read it.
+//   F. Thumbnails: DONE. Every successful save (throttled to one per 20 s, never while playing / exporting) renders the playhead frame
+//      (FrameCapture, the export path) and writes "<Name>.sparky.thumb.png" next to the project (ProjectThumbnail). The row shows it as a
+//      208 x 117 picture and falls back to the letter tile when there is none. Delete removes it, Edit (rename) moves it.
+//      Row buttons (Pin, Edit, Show in folder, Delete) are stacked vertically at the right edge.
+//      Row height: RowMinHeight = 140 px floor (the old row was 115 px, the real height is now about 150); the thumbnail, name (20), path / info (13) and buttons (13) are scaled up to fill it.
 //   G. Reopen the last project automatically (a setting): not now; it is one more branch in LAUNCH step 3 when wanted.
 //   H. Frame rate default on the New page: the last one used (chosen, stored in recent.json) vs. always 30 fps.
 // ------------------------------------------------------------------------------------------

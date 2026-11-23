@@ -5,10 +5,14 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using SparkyEdit.Helpers;
 using SparkyEdit.Themes;
 using SparkyEdit.TimelinePanel.Core;
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using SparkyEdit.AssetPanel;
 
 /// <summary>One effect of the selected clips: header (chevron collapses, switch = the effect's own enable, reset = all defaults) and one row per parameter.</summary>
 internal sealed class EffectSectionView : Border
@@ -24,10 +28,13 @@ internal sealed class EffectSectionView : Border
     private readonly TextBlock _title;
     private readonly PowerStateButton _toggle;
     private readonly ResetIconButton _reset;
+    private readonly RemoveIconButton? _remove;
     private readonly StackPanel _rows;
     private readonly Border _headerStrip;
     private readonly List<ParamRowView> _rowViews = [];
     private bool _updating;
+    private TextBlock? _textureName;
+    private Border? _textureClear;
 
     public IReadOnlyList<ParamRowView> Rows => _rowViews;
 
@@ -58,6 +65,35 @@ internal sealed class EffectSectionView : Border
         var titleBox = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
         titleBox.Children.Add(_chevron);
         titleBox.Children.Add(_title);
+        SparkyEdit.EffectsPanel.ShaderEffectDefinition? lib = def.Library;
+        bool needsDepth = lib?.NeedsDepth ?? false, needsMatte = lib?.NeedsMatte ?? false, needsBackdrop = lib?.NeedsBackdrop ?? false, needsTime = lib?.NeedsTime ?? false;
+        if (needsDepth || needsMatte)
+        {
+            // Stage 05: this effect reads depth / a matte of the clip
+            string what = needsDepth && needsMatte ? "depth + matte" : needsDepth ? "depth" : "matte";
+            var badge = new TextBlock { Text = "uses " + what, FontSize = 10, Foreground = ThemeColors.Neutral[13], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+            ToolTip.SetTip(badge, needsDepth
+                ? "This effect reads the depth of the clip. Generate depth in the Depth panel for this effect to work; without it the effect does nothing special."
+                : "This effect reads a subject matte: the alpha of the picture (a Rotoscope cut-out, keyed footage or a PNG cut-out).");
+            titleBox.Children.Add(badge);
+        }
+        if (needsBackdrop)
+        {
+            // Stage 07: this effect reads what is on the canvas under the layer
+            var badge = new TextBlock { Text = "uses backdrop", FontSize = 10, Foreground = ThemeColors.Neutral[13], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+            ToolTip.SetTip(badge, "This effect reads the picture UNDER the layer (the video, the 3D scene and the layers below it). Put it last in the layer's effect list: it only sees the backdrop in the layer's last pass. " +
+                "On an adjustment layer, inside a transition, on a layer with a blend mode and on a 3D object it shows the plain layer.");
+            titleBox.Children.Add(badge);
+        }
+        if (needsTime)
+        {
+            // Stage 08: this effect reads other frames of the clip (FetchAt): "uses frames -6...0"
+            (int tMin, int tMax) = lib?.TimeWindow ?? (0, 0);
+            var badge = new TextBlock { Text = $"uses frames {tMin}\u2026{tMax}".Replace("-", "\u2212"), FontSize = 10, Foreground = ThemeColors.Neutral[13], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+            ToolTip.SetTip(badge, "This effect reads other frames of the clip's own picture (the decoded source, NOT the result of the effects before it): from " + tMin + " to " + tMax + " frames around the current one. " +
+                "Put an effect that needs earlier effects at those times FIRST in the list. Every extra frame is decoded and kept on the GPU, so a wide window costs playback speed and memory. A still image or a project clip has no other frames: the effect shows the plain picture.");
+            titleBox.Children.Add(badge);
+        }
         titleBox.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(titleBox).Properties.IsLeftButtonPressed)
@@ -87,13 +123,36 @@ internal sealed class EffectSectionView : Border
                 _editor.ResetEffect(_fx);
         };
 
-        var headerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Margin = new Thickness(8, 0, 6, 0) };
+        var headerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto,Auto"), Margin = new Thickness(8, 0, 6, 0) };
         Grid.SetColumn(titleBox, 0);
         Grid.SetColumn(_toggle, 1);
         Grid.SetColumn(_reset, 2);
         headerGrid.Children.Add(titleBox);
         headerGrid.Children.Add(_toggle);
         headerGrid.Children.Add(_reset);
+
+        // An effect of the Effects panel sits only on the clips it was applied to: it can be taken off again (undo brings it back, with its values and keyframes)
+        if (def.IsApplied)
+        {
+            _remove = new RemoveIconButton("Remove " + def.Name + " from the selected clips");
+            _remove.Click += () => _editor.RemoveEffect(_fx);
+            Grid.SetColumn(_remove, 3);
+            headerGrid.Children.Add(_remove);
+
+            // The effects are drawn in the order they are listed in: the arrows move this one up (drawn sooner) or down (drawn later). Audio effects always run in the mixer's fixed order.
+            if (SparkyEdit.EffectsPanel.EffectLibrary.Find(def.Id) is { IsAudio: false })
+            {
+                var up = new MoveIconButton("Move " + def.Name + " up: it is drawn before the effects below it", true);
+                var down = new MoveIconButton("Move " + def.Name + " down: it is drawn after the effects above it", false);
+                up.Click += () => _editor.MoveEffect(_fx, -1);
+                down.Click += () => _editor.MoveEffect(_fx, 1);
+                var arrows = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+                arrows.Children.Add(up);
+                arrows.Children.Add(down);
+                Grid.SetColumn(arrows, 4);
+                headerGrid.Children.Add(arrows);
+            }
+        }
 
         _headerStrip = new Border
         {
@@ -107,10 +166,20 @@ internal sealed class EffectSectionView : Border
         _rows = new StackPanel { Margin = new Thickness(6, 6, 6, 6) };
         foreach (ParamDef param in def.Params)
         {
+            if (param.PanelHidden)
+                continue; // data, not a control: no row view (a roto outline has 128 points x a key per frame)
             var row = new ParamRowView(_fx, param, editor);
             _rowViews.Add(row);
             _rows.Children.Add(row);
         }
+
+        // The Particles effect starts with its picture: one click on the name picks an image, the cross goes back to the round puff
+        if (def.Id == "particles")
+            _rows.Children.Insert(0, BuildTextureRow());
+
+        // The Chroma Key can learn the screen from what is painted over it: Paint Background / Paint Subject buttons on top of the rows
+        if (def.Id == SparkyEdit.EffectsPanel.ShaderEffectDefinition.IdPrefix + "chromakey")
+            _rows.Children.Insert(0, new ChromaKeyPaintRow(_fx, editor));
 
         var stack = new StackPanel();
         stack.Children.Add(_headerStrip);
@@ -118,6 +187,106 @@ internal sealed class EffectSectionView : Border
         Child = stack;
 
         ApplyCollapsed();
+    }
+
+    // ---- the particle texture row ----
+
+    private Control BuildTextureRow()
+    {
+        _textureName = new TextBlock { FontSize = 11, Foreground = ThemeColors.Neutral[13], VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(6, 0) };
+        var pick = new Border
+        {
+            Height = 22,
+            CornerRadius = new CornerRadius(3),
+            Background = ThemeColors.Neutral[3],
+            BorderBrush = ThemeColors.Neutral[5],
+            BorderThickness = new Thickness(1),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = _textureName,
+        };
+        ToolTip.SetTip(pick, "Choose one of the project's images in a window for the particles (a name like smoke_4x4.png is a sprite sheet of 4 x 4)");
+        pick.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(pick).Properties.IsLeftButtonPressed)
+                ShowAssetMenu(pick);
+        };
+
+        _textureClear = new Border
+        {
+            Width = 22,
+            Height = 22,
+            Margin = new Thickness(4, 0, 0, 0),
+            CornerRadius = new CornerRadius(3),
+            Background = ThemeColors.Neutral[3],
+            BorderBrush = ThemeColors.Neutral[5],
+            BorderThickness = new Thickness(1),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = new TextBlock { Text = "\u2715", FontSize = 10, Foreground = ThemeColors.Neutral[13], HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        };
+        ToolTip.SetTip(_textureClear, "Back to the round puffs");
+        _textureClear.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(_textureClear).Properties.IsLeftButtonPressed)
+            {
+                ParticleStyling.SetTexture(TimelineEditor.Clips.GetSelected(), null);
+                RefreshTextureRow();
+            }
+        };
+
+        var grid = new Grid { Margin = new Thickness(0, 2, 0, 4), ColumnDefinitions = new ColumnDefinitions("110,*,Auto") };
+        var label = new TextBlock { Text = "Texture", FontSize = 12, Foreground = ThemeColors.Neutral[13], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(22, 0, 0, 0) };
+        Grid.SetColumn(pick, 1);
+        Grid.SetColumn(_textureClear, 2);
+        grid.Children.Add(label);
+        grid.Children.Add(pick);
+        grid.Children.Add(_textureClear);
+        RefreshTextureRow();
+        return grid;
+    }
+
+    /// <summary>Opens the picture window (the project's images as thumbnails to scroll through); the choice becomes the particles' texture.</summary>
+    private void ShowAssetMenu(Control anchor)
+    {
+        string? current = TimelineEditor.Clips.GetSelected().Where(ParticleStyling.IsParticleClip).Select(c => ParticleStyling.TextureOf(c.Asset as ImageAsset)).FirstOrDefault();
+        ParticleTexturePickerWindow.Show(TopLevel.GetTopLevel(this) as Window, current, path =>
+        {
+            ParticleStyling.SetTexture(TimelineEditor.Clips.GetSelected(), path);
+            RefreshTextureRow();
+        });
+    }
+
+    private async System.Threading.Tasks.Task PickTextureAsync()
+    {
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } provider)
+                return;
+            var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Particle texture (smoke_4x4.png = a sprite sheet of 4 x 4 pictures)",
+                AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("Pictures") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif"] }],
+            });
+            if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path)
+                return;
+            ParticleStyling.SetTexture(TimelineEditor.Clips.GetSelected(), path);
+            RefreshTextureRow();
+        }
+        catch (Exception ex)
+        {
+            SparkyLogger.Log("Could not set the particle texture: " + ex.Message, "Particles");
+        }
+    }
+
+    private void RefreshTextureRow()
+    {
+        if (_textureName == null || _textureClear == null)
+            return;
+        string? path = TimelineEditor.Clips.GetSelected().Where(ParticleStyling.IsParticleClip).Select(c => ParticleStyling.TextureOf(c.Asset as ImageAsset)).FirstOrDefault();
+        bool has = !string.IsNullOrWhiteSpace(path);
+        _textureName.Text = has ? System.IO.Path.GetFileName(path) : "None (round puffs) - choose an asset";
+        _textureName.Opacity = has ? 1.0 : 0.6;
+        _textureClear.IsVisible = has;
     }
 
     public void ApplyCollapsed()
@@ -158,6 +327,9 @@ internal sealed class EffectSectionView : Border
             _updating = false;
         }
 
+        if (_remove != null)
+            _remove.IsActive = !readOnly;
+        RefreshTextureRow();
         _reset.CanReset = section.IsModified && !readOnly;
         _reset.CanDelete = section.HasKeys && !readOnly;
         bool effectOn = section.Enabled != ToggleState.Off;

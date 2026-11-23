@@ -1,0 +1,13 @@
+{
+  "id": "subjectglow",
+  "name": "Subject Glow",
+  "description": "A soft rim of light around the subject, glowing outward into the background. It finds the subject from the picture's own alpha: put it after a Rotoscope cut-out, on keyed footage or on a PNG cut-out (on a picture with no transparency there is no subject to find and it does nothing). Radius is how far the light reaches, Intensity how bright it is, Falloff how quickly it fades.",
+  "category": "Depth",
+  "shader": "subjectglow.hlsl",
+  "params": [
+    { "name": "Glow Colour", "type": "color", "default": [0.45, 0.8, 1.0, 1.0] },
+    { "name": "Radius", "default": 4, "min": 0.2, "max": 15, "step": 0.1, "unit": "%", "decimals": 1 },
+    { "name": "Intensity", "default": 100, "min": 0, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Falloff", "default": 1.2, "min": 0.3, "max": 3, "step": 0.1, "decimals": 1 }
+  ]
+}

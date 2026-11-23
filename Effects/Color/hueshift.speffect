@@ -1,0 +1,18 @@
+{
+  "id": "hueshift",
+  "name": "Hue Shift",
+  "description": "Rotates every colour around the colour wheel.",
+  "category": "Color",
+  "shader": "hueshift.hlsl",
+  "params": [
+    {
+      "name": "Hue",
+      "default": 90,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "°",
+      "decimals": 0
+    }
+  ]
+}

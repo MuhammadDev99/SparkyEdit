@@ -1,0 +1,25 @@
+{
+  "id": "temperature",
+  "name": "Temperature & Tint",
+  "description": "White balance: warmer or cooler, greener or more magenta.",
+  "category": "Color",
+  "shader": "temperature.hlsl",
+  "params": [
+    {
+      "name": "Temperature",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Tint",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

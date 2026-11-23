@@ -18,7 +18,7 @@ using TimelineViewState = SparkyEdit.TimelinePanel.Features.TimelineViewState;
 /// it enforces the invariants the engine normally guarantees (sorted, non-overlapping clips per track, valid ids,
 /// valid references) and repairs or drops what breaks them, reporting every drop as a <see cref="LoadWarning"/>.
 /// </summary>
-internal static class SparkyMapper
+internal static partial class SparkyMapper
 {
     // =========================================================================
     // SNAPSHOT  (live model -> DTOs)
@@ -28,7 +28,9 @@ internal static class SparkyMapper
     public static SparkyFile Snapshot(string projectName, string writtenBy, string targetPath)
     {
         string? baseDir = Path.GetDirectoryName(Path.GetFullPath(targetPath));
-        IReadOnlyList<Timeline> timelines = TimelineEditor.Timeline.GetAll();
+        // The timeline of a linked project lives in its own file: it is not written here (only the path is, see ProjectAsset.LinkedFile)
+        HashSet<Timeline> linkedTimelines = [.. AssetCore.Instance.GetProjectItems().Sequences.OfType<ProjectAsset>().Where(p => p.LinkedFile != null).Select(p => p.Timeline), .. ClipOperations.RetiredLinkedTimelines];
+        IReadOnlyList<Timeline> timelines = [.. TimelineEditor.Timeline.GetAll().Where(t => !linkedTimelines.Contains(t))];
 
         // Every asset that matters: the pool, plus everything a clip / transition points at (transition assets and
         // embedded audio are not in the pool), plus the embedded audio of videos.
@@ -47,8 +49,12 @@ internal static class SparkyMapper
         }
 
         AssetsResult items = AssetCore.Instance.GetProjectItems();
-        foreach (Asset a in items.Videos.Cast<Asset>().Concat(items.Audios).Concat(items.Images).Concat(items.Sequences).Concat(items.Primitives).Concat(items.Models))
+        foreach (Asset a in items.Videos.Cast<Asset>().Concat(items.Audios).Concat(items.Images).Concat(items.Sequences).Concat(items.Primitives).Concat(items.Texts).Concat(items.Adjustments).Concat(items.Models))
         {
+            // A particle emitter belongs to the clips that play it, never to the pool: the ones no clip uses any more are left out of the file (they were never shown), the used ones are collected through their clips below.
+            if (a is ImageAsset { ParticleJson: not null })
+                continue;
+
             pool.Add(a.Id);
             Collect(a);
         }
@@ -58,7 +64,11 @@ internal static class SparkyMapper
             foreach (Clip clip in timeline.Clips)
                 Collect(clip.Asset);
             foreach (Transition transition in timeline.Transitions)
+            {
                 Collect(transition.Asset);
+                if (SparkyEdit.TransitionsPanel.TransitionSfx.TryParseAssetId(transition.Settings?.Sound, out int soundAssetId))
+                    Collect(AssetCore.Instance.FindById(soundAssetId));
+            }
         }
 
         TimelineViewState? view = TimelineContext.Instance.ActiveState;
@@ -74,7 +84,117 @@ internal static class SparkyMapper
             },
             Assets = [.. assets.Values.Select(a => ToDto(a, pool.Contains(a.Id), baseDir))],
             Timelines = [.. timelines.Select(t => ToDto(t, view != null && ReferenceEquals(view.Timeline, t) ? view : null))],
+            TrackAssets = [.. SparkyEdit.Tracking.TrackLibrary.Items.Select(t => ToDto(t))],
+            RotoAssets = [.. SparkyEdit.RotoPanel.RotoLibrary.Items.Select(r => ToDto(r))],
+            AssetFolders = [.. SparkyEdit.AssetPanel.AssetFolders.Snapshot(id => assets.ContainsKey(id)).Select(f => new AssetFolderDto { Path = f.Path, Assets = f.Assets })],
+            CustomEffects = SparkyEdit.EffectsPanel.EffectLibrary.CustomEmbeddedJson(),
+            CustomTransitions = SparkyEdit.TransitionsPanel.TransitionLibrary.CustomEmbeddedJson(),
         };
+    }
+
+    // =========================================================================
+    // LINKED PROJECTS  (edits made in the tab of a linked project go back into its own file)
+    // =========================================================================
+
+    private static void CollectAsset(SortedDictionary<int, Asset> assets, Asset? asset)
+    {
+        if (asset == null || !assets.TryAdd(asset.Id, asset))
+            return;
+        if (asset is VideoAsset v)
+        {
+            foreach (AudioAsset audio in v.AudioProjectItems)
+                CollectAsset(assets, audio);
+        }
+    }
+
+    /// <summary>
+    /// Must run on the UI thread. One entry for every linked project whose timeline was edited since the last save: its timeline and the assets its clips use,
+    /// copied as DTOs (paths relative to the linked file). <see cref="WriteLinked"/> merges them into that file.
+    /// </summary>
+    internal static List<LinkedWrite> SnapshotLinkedWrites(string targetPath)
+    {
+        var result = new List<LinkedWrite>();
+        HashSet<Timeline> registered = [.. TimelineEditor.Timeline.GetAll()];
+        string? ownDir = Path.GetDirectoryName(Path.GetFullPath(ProjectContext.Instance.Path ?? targetPath));
+
+        foreach (ProjectAsset project in AssetCore.Instance.GetProjectItems().Sequences.OfType<ProjectAsset>())
+        {
+            Timeline timeline = project.Timeline;
+            if (string.IsNullOrEmpty(project.LinkedFile)
+                || !registered.Contains(timeline)
+                || ClipOperations.RetiredLinkedTimelines.Contains(timeline)
+                || !TimelineEditor.History.IsDirty(timeline))
+                continue;
+
+            string full = Path.IsPathRooted(project.LinkedFile) || ownDir == null ? project.LinkedFile : Path.GetFullPath(Path.Combine(ownDir, project.LinkedFile));
+            string? otherDir = Path.GetDirectoryName(Path.GetFullPath(full));
+
+            var assets = new SortedDictionary<int, Asset>();
+            foreach (Clip clip in timeline.Clips)
+                CollectAsset(assets, clip.Asset);
+            foreach (Transition transition in timeline.Transitions)
+            {
+                CollectAsset(assets, transition.Asset);
+                if (SparkyEdit.TransitionsPanel.TransitionSfx.TryParseAssetId(transition.Settings?.Sound, out int soundAssetId))
+                    CollectAsset(assets, AssetCore.Instance.FindById(soundAssetId));
+            }
+
+            result.Add(new LinkedWrite(project, full, ToDto(timeline, null), [.. assets.Values.Select(a => ToDto(a, false, otherDir))]));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Writes an edited linked project back: the other file is read again, its timeline and the assets that timeline uses are replaced, everything else in it is kept.
+    /// Any thread. Throws <see cref="IOException"/> (with a message for the user) when that cannot be done safely.
+    /// </summary>
+    internal static void WriteLinked(LinkedWrite write)
+    {
+        if (!File.Exists(write.FullPath))
+            throw new IOException($"the file {write.FullPath} was not found.");
+
+        long stamp = File.GetLastWriteTimeUtc(write.FullPath).Ticks;
+        if (write.Project.LinkedStamp != 0 && stamp != write.Project.LinkedStamp)
+            throw new IOException("its file was changed outside SparkyEdit after it was loaded. Nothing was written; use Reload Linked Project (this drops the edits) or copy your clips out first.");
+
+        SparkyFile other = SparkyIo.Read(write.FullPath);
+
+        var assets = other.Assets.ToList();
+        foreach (AssetDto dto in write.Assets)
+        {
+            bool ownTimeline = dto.Kind is AssetType.Sequence or AssetType.Project or AssetType.EditedClip && string.IsNullOrEmpty(dto.LinkedFile);
+            int at = assets.FindIndex(a => a.Id == dto.Id);
+            if (at < 0)
+            {
+                if (ownTimeline)
+                    throw new IOException($"'{dto.Name}' is a sequence made inside this project; a linked project cannot get new sequences from here.");
+                assets.Add(dto);
+                continue;
+            }
+
+            AssetDto old = assets[at];
+            if (old.Kind != dto.Kind || !string.Equals(old.Name, dto.Name, StringComparison.Ordinal))
+                throw new IOException($"asset #{dto.Id} ('{dto.Name}') clashes with a different asset of that file. Nothing was written.");
+            if (ownTimeline)
+                continue; // the timeline of a sequence inside it stays as it is in that file
+            assets[at] = dto with { InPool = old.InPool };
+        }
+
+        var timelines = other.Timelines.ToList();
+        int index = timelines.FindIndex(t => t.Id == write.Timeline.Id);
+        if (index < 0 && other.Project.ActiveTimelineId is int activeId)
+            index = timelines.FindIndex(t => t.Id == activeId);
+        if (index < 0)
+            index = 0;
+
+        if (timelines.Count == 0)
+            timelines.Add(write.Timeline);
+        else
+            timelines[index] = write.Timeline with { Id = timelines[index].Id, Name = timelines[index].Name, View = timelines[index].View };
+
+        SparkyIo.Write(write.FullPath, other with { Assets = assets, Timelines = timelines, SavedAtUtc = DateTime.UtcNow.ToString("O") });
+        write.Project.LinkedStamp = File.GetLastWriteTimeUtc(write.FullPath).Ticks;
     }
 
     private static AssetDto ToDto(Asset asset, bool inPool, string? baseDir)
@@ -131,6 +251,7 @@ internal static class SparkyMapper
                 AudioProxy = SaveCachePaths.ToRelative(a.ProxyMetadata),
                 Thumbnail = SaveCachePaths.ToRelative(a.ThumbnailMetadata),
                 PeaksPath = SparkyPaths.ToCacheRelativePath(a.PeaksPath),
+                IgnoreInVocalIsolator = a.IgnoreInVocalIsolator,
             },
             ImageAsset i => new AssetDto
             {
@@ -142,6 +263,24 @@ internal static class SparkyMapper
                 Image = i.Metadata,
                 ImageProxy = SaveCachePaths.ToRelative(i.ProxyMetadata),
                 Thumbnail = SaveCachePaths.ToRelative(i.ThumbnailMetadata),
+                ParticleJson = i.ParticleJson,
+            },
+            ProjectAsset pj => new AssetDto   // (before SequenceAsset: a project is one)
+            {
+                Id = pj.Id,
+                Kind = AssetType.Project,
+                Name = pj.Name,
+                InPool = inPool,
+                TimelineId = pj.LinkedFile == null ? pj.Timeline.Id : null,
+                LinkedFile = pj.LinkedFile,
+            },
+            EditedClipAsset ec => new AssetDto   // (before SequenceAsset: an edited clip is one; its snapshot is saved as a timeline like a sequence's)
+            {
+                Id = ec.Id,
+                Kind = AssetType.EditedClip,
+                Name = ec.Name,
+                InPool = inPool,
+                TimelineId = ec.Timeline.Id,
             },
             SequenceAsset s => new AssetDto
             {
@@ -167,6 +306,51 @@ internal static class SparkyMapper
                 Name = pr.Name,
                 InPool = inPool,
                 Shape = pr.Shape,
+            },
+            TextAsset tx => new AssetDto
+            {
+                Id = tx.Id,
+                Kind = AssetType.Text,
+                Name = tx.Name,
+                InPool = inPool,
+                Text = new TextDto
+                {
+                    Text = tx.Text,
+                    FontFamily = tx.FontFamily,
+                    FontSize = tx.FontSize,
+                    Bold = tx.Bold,
+                    Italic = tx.Italic,
+                    Align = (int)tx.Align,
+                    LineSpacing = tx.LineSpacing,
+                    Color = tx.Color,
+                    OutlineWidth = tx.OutlineWidth,
+                    OutlineColor = tx.OutlineColor,
+                    Shadow = tx.Shadow,
+                    Spans = [.. tx.Spans.Select(s => new TextSpanDto
+                    {
+                        Start = s.Start,
+                        End = s.End,
+                        Size = s.Style.Size,
+                        Bold = s.Style.Bold,
+                        Italic = s.Style.Italic,
+                        FontFamily = s.Style.FontFamily,
+                        Color = s.Style.Color,
+                        OutlineWidth = s.Style.OutlineWidth,
+                        OutlineColor = s.Style.OutlineColor,
+                    })],
+                    WordTimes = [.. tx.WordTimes.Select(w => new WordTimeDto { Start = w.StartSec, End = w.EndSec })],
+                },
+            },
+            TransitionAsset tr => new AssetDto
+            {
+                Id = tr.Id,
+                Kind = AssetType.Transition,
+                Name = tr.Name,
+                InPool = inPool,
+                Style = tr.Kind,
+                TransitionId = tr.DefinitionId,
+                TextPresetId = tr.TextPresetId,
+                TransitionDefinition = (SparkyEdit.TransitionsPanel.TransitionLibrary.ShaderFor(tr) ?? SparkyEdit.TransitionsPanel.TransitionLibrary.AudioFor(tr))?.ToEmbeddedJson(),
             },
             _ => new AssetDto
             {
@@ -228,6 +412,7 @@ internal static class SparkyMapper
                     Speed = c.Speed,
                     IsReversed = c.IsReversed,
                     IsEnabled = c.IsEnabled,
+                    IsViewLocked = c.IsViewLocked,
                     FxEnabled = c.FxEnabled,
                     Color = c.Color,
                     LinkId = c.LinkId,
@@ -246,9 +431,72 @@ internal static class SparkyMapper
                     ClipRightId = t.ClipRight?.Id,
                     LeftDuration = t.LeftDuration,
                     RightDuration = t.RightDuration,
+                    Params = TransitionParamsToDto(t),
+                    Curve = t.Settings?.Curve is { IsLinear: false } curve ? CurveToDto(curve) : null,
+                    Sound = t.Settings?.Sound,
+                    SoundVolume = t.Settings is { } ts && ts.SoundVolume != TransitionSettings.DefaultSoundVolume ? ts.SoundVolume : null,
+                    SoundStretch = t.Settings is { SoundStretch: true } ? true : null,
+                    BakedScene = t.BakedSceneJson,
                 }),
             ],
         };
+
+    /// <summary>The parameters of a transition that differ from its look's defaults, by the name the .sptrans file gives them. Null when none do.</summary>
+    private static Dictionary<string, double>? TransitionParamsToDto(Transition t)
+    {
+        if (t.Settings == null)
+            return null;
+
+        SparkyEdit.TransitionsPanel.TransitionDefinition? def = SparkyEdit.TransitionControlsPanel.TransitionSettingsMath.DefinitionOf(t);
+        TransitionSettings defaults = SparkyEdit.TransitionControlsPanel.TransitionSettingsMath.Effective(def, null);
+        Dictionary<string, double>? result = null;
+        for (int i = 0; i < TransitionSettings.MaxPairParams; i++)
+        {
+            if (t.Settings[i] == defaults[i])
+                continue;
+            string name = def != null && i < def.Params.Count ? def.Params[i].Name : "#" + i;
+            (result ??= new Dictionary<string, double>())[name] = t.Settings[i];
+        }
+        return result;
+    }
+
+    /// <summary>The settings a saved transition stands for: the saved values by name on top of the look's defaults (clamped to its ranges), plus the speed curve. Null = defaults.</summary>
+    private static TransitionSettings? TransitionSettingsFromDto(TransitionDto t, Asset asset)
+    {
+        SparkyEdit.TransitionsPanel.TransitionDefinition? def = asset is SparkyEdit.AssetPanel.TransitionAsset ta ? SparkyEdit.TransitionsPanel.TransitionLibrary.Resolve(ta) : null;
+        TransitionSettings settings = SparkyEdit.TransitionControlsPanel.TransitionSettingsMath.Effective(def, null);
+
+        if (t.Params != null)
+        {
+            foreach ((string name, double value) in t.Params)
+            {
+                int index = -1;
+                if (def != null)
+                {
+                    for (int i = 0; i < def.Params.Count; i++)
+                    {
+                        if (string.Equals(def.Params[i].Name, name, StringComparison.Ordinal))
+                        {
+                            index = i;
+                            break;
+                        }
+                    }
+                }
+                else if (name.Length == 2 && name[0] == '#' && name[1] >= '0' && name[1] < '0' + Math.Min(10, TransitionSettings.MaxPairParams))
+                {
+                    index = name[1] - '0';
+                }
+
+                if (index < 0)
+                    continue; // a parameter this version of the look no longer has
+                float v = def != null && index < def.Params.Count ? SparkyEdit.TransitionControlsPanel.TransitionSettingsMath.Clamp(def.Params[index], value) : (float)value;
+                settings = settings.WithParam(index, double.IsFinite(v) ? v : 0f);
+            }
+        }
+
+        SpeedCurve? curve = CurveFromDto(t.Curve, out _); // malformed data = constant speed, like a key
+        return SparkyEdit.TransitionControlsPanel.TransitionSettingsMath.Normalize(def, settings with { Curve = curve, Sound = t.Sound == "none" ? null : t.Sound, SoundVolume = t.SoundVolume is { } sv ? SparkyEdit.TransitionControlsPanel.TransitionSettingsMath.ClampVolume(sv) : TransitionSettings.DefaultSoundVolume, SoundStretch = t.SoundStretch == true });
+    }
 
     // =========================================================================
     // BUILD  (DTOs -> detached live model)
@@ -258,6 +506,57 @@ internal static class SparkyMapper
     /// Builds the whole project in memory. Safe on a background thread. Nothing is registered anywhere: the caller swaps
     /// the result in (or throws it away). Repairable problems go to <paramref name="warnings"/>.
     /// </summary>
+    [ThreadStatic] private static int s_linkDepth;
+
+    /// <summary>How many linked projects may be read through each other (a linked file that itself links another ...). Deeper ones are left empty.</summary>
+    private const int MaxLinkDepth = 4;
+
+    /// <summary>
+    /// Reads the timeline a linked project plays from its own file (its active timeline). Null, with a warning, when the file is missing, damaged, is this very file or is nested too deep:
+    /// the project is then empty (the path is kept, so it works again when the file is back).
+    /// </summary>
+    internal static Timeline? LoadLinkedTimeline(ProjectAsset project, string path, string? baseDir, string? ownPath, List<LoadWarning> warnings, int assetId)
+    {
+        project.LinkedFile = path;
+        string full = Path.IsPathRooted(path) || baseDir == null ? path : Path.GetFullPath(Path.Combine(baseDir, path));
+
+        if (ownPath != null && string.Equals(Path.GetFullPath(ownPath), Path.GetFullPath(full), StringComparison.OrdinalIgnoreCase))
+        {
+            warnings.Add(new(LoadWarningKind.DanglingAssetRef, $"Project '{project.Name}' links to the project file it is in; it is empty.", assetId));
+            return null;
+        }
+        if (s_linkDepth >= MaxLinkDepth)
+        {
+            warnings.Add(new(LoadWarningKind.DanglingAssetRef, $"Project '{project.Name}' is linked too deep (projects linking projects); it is empty.", assetId));
+            return null;
+        }
+        if (!File.Exists(full))
+        {
+            warnings.Add(new(LoadWarningKind.DanglingAssetRef, $"The file of linked project '{project.Name}' was not found: {full}", assetId));
+            return null;
+        }
+
+        s_linkDepth++;
+        try
+        {
+            SparkyFile other = SparkyIo.Read(full);
+            LoadedProject loaded = Build(other, full, []);
+            project.LinkedStamp = File.GetLastWriteTimeUtc(full).Ticks;
+            Timeline timeline = loaded.Active;
+            timeline.Name = project.Name;
+            return timeline;
+        }
+        catch (Exception ex) when (ex is SparkyFileException or IOException or UnauthorizedAccessException)
+        {
+            warnings.Add(new(LoadWarningKind.DanglingAssetRef, $"The file of linked project '{project.Name}' could not be read: {ex.Message}", assetId));
+            return null;
+        }
+        finally
+        {
+            s_linkDepth--;
+        }
+    }
+
     public static LoadedProject Build(SparkyFile file, string? sparkyPath, List<LoadWarning> warnings)
     {
         string? baseDir = sparkyPath == null ? null : Path.GetDirectoryName(Path.GetFullPath(sparkyPath));
@@ -281,7 +580,7 @@ internal static class SparkyMapper
                 continue;
 
             byId[dto.Id] = asset;
-            if (dto.InPool && dto.Kind is AssetType.Video or AssetType.Audio or AssetType.Image or AssetType.Sequence or AssetType.ThreeD)
+            if (dto.InPool && dto.Kind is AssetType.Video or AssetType.Audio or AssetType.Image or AssetType.Sequence or AssetType.Project or AssetType.EditedClip or AssetType.ThreeD or AssetType.Text or AssetType.AdjustmentLayer)
                 poolAssets.Add(asset);
         }
 
@@ -337,13 +636,15 @@ internal static class SparkyMapper
         if (timelines.Count == 0)
             timelines.Add(new Timeline { Name = "Main Sequence" });
 
-        // Sequence assets play the timeline their dto names
+        // Sequence assets (and projects) play the timeline their dto names; a linked project plays the one in its own file
         foreach (AssetDto dto in file.Assets)
         {
-            if (dto.Kind != AssetType.Sequence || !byId.TryGetValue(dto.Id, out Asset? a) || a is not SequenceAsset sequence)
+            if (dto.Kind is not (AssetType.Sequence or AssetType.Project or AssetType.EditedClip) || !byId.TryGetValue(dto.Id, out Asset? a) || a is not SequenceAsset sequence)
                 continue;
 
-            Timeline? target = dto.TimelineId is int timelineId ? timelines.FirstOrDefault(t => t.Id == timelineId) : null;
+            Timeline? target = a is ProjectAsset linkedProject && !string.IsNullOrEmpty(dto.LinkedFile)
+                ? LoadLinkedTimeline(linkedProject, dto.LinkedFile, baseDir, sparkyPath, warnings, dto.Id)
+                : (dto.TimelineId is int timelineId ? timelines.FirstOrDefault(t => t.Id == timelineId) : null);
             if (target == null)
             {
                 warnings.Add(new(LoadWarningKind.DanglingAssetRef, $"Sequence '{sequence.Name}' lost its timeline; it is empty now.", dto.Id));
@@ -368,10 +669,242 @@ internal static class SparkyMapper
             Active = active,
             Views = views,
             CacheMissingAssets = cacheMissing,
+            TrackAssets = [.. (file.TrackAssets ?? []).Select(t => FromDto(t, warnings)).OfType<SparkyEdit.Tracking.TrackAsset>()],
+            RotoAssets = [.. (file.RotoAssets ?? []).Select(r => FromDto(r, warnings)).OfType<SparkyEdit.RotoPanel.RotoAsset>()],
+            AssetFolders = [.. (file.AssetFolders ?? []).Where(f => !string.IsNullOrWhiteSpace(f.Path))],
+            CustomEffects = [.. (file.CustomEffects ?? []).Where(t => !string.IsNullOrWhiteSpace(t))],
+            CustomTransitions = [.. (file.CustomTransitions ?? []).Where(t => !string.IsNullOrWhiteSpace(t))],
         };
     }
 
+    // ---- tracks (Track panel) ----
+
+    private static TrackAssetDto ToDto(SparkyEdit.Tracking.TrackAsset track)
+    {
+        static string Floats(float[] values)
+        {
+            var bytes = new byte[values.Length * sizeof(float)];
+            Buffer.BlockCopy(values, 0, bytes, 0, bytes.Length);
+            return Convert.ToBase64String(bytes);
+        }
+
+        var states = new byte[track.State.Length];
+        for (int i = 0; i < states.Length; i++)
+            states[i] = (byte)track.State[i];
+
+        return new TrackAssetDto
+        {
+            Id = track.Id,
+            Name = track.Name,
+            SourceClipId = track.SourceClipId,
+            SourceWidth = track.SourceWidth,
+            SourceHeight = track.SourceHeight,
+            PatchSize = track.PatchSize,
+            X = Floats(track.X),
+            Y = Floats(track.Y),
+            X2 = track.X2 != null ? Floats(track.X2) : null,
+            Y2 = track.Y2 != null ? Floats(track.Y2) : null,
+            State = Convert.ToBase64String(states),
+            SourceAssetId = track.Footage?.AssetId,
+            MediaStartSeconds = track.Footage?.StartSeconds,
+            MediaSecondsPerFrame = track.Footage?.SecondsPerFrame,
+            FrameRate = track.Footage?.FrameRate,
+            CamFov = track.Camera?.VerticalFovDegrees,
+            CamHeight = track.Camera?.CameraHeight,
+            CamRms = track.Camera?.Rms,
+            CamGround = track.Camera?.HasGround,
+            CamR = track.Camera != null ? Floats(Array.ConvertAll(track.Camera.R, v => (float)v)) : null,
+            CamT = track.Camera != null ? Floats(Array.ConvertAll(track.Camera.T, v => (float)v)) : null,
+            CamPts = track.Camera is { PointCount: > 0 } ? Floats(track.Camera.Points) : null,
+            CamShade = track.Camera is { PointCount: > 0, Shades.Length: > 0 } ? Floats(track.Camera.Shades) : null,
+            CamGroundTex = track.Camera?.Ground is { } groundTex ? Convert.ToBase64String(groundTex.Luma) : null,
+            CamGroundInfo = track.Camera?.Ground is { } groundInfo ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{groundInfo.MinX};{groundInfo.MinZ};{groundInfo.Cell};{groundInfo.Width};{groundInfo.Height}") : null,
+        };
+    }
+
+    /// <summary>A damaged track is dropped with a warning (the clips that used it keep their keyframes).</summary>
+    private static SparkyEdit.Tracking.TrackAsset? FromDto(TrackAssetDto dto, List<LoadWarning> warnings)
+    {
+        try
+        {
+            static float[] Floats(string text)
+            {
+                byte[] bytes = Convert.FromBase64String(text);
+                var values = new float[bytes.Length / sizeof(float)];
+                Buffer.BlockCopy(bytes, 0, values, 0, values.Length * sizeof(float));
+                return values;
+            }
+
+            float[] x = Floats(dto.X);
+            float[] y = Floats(dto.Y);
+            byte[] raw = Convert.FromBase64String(dto.State);
+            if (x.Length != y.Length || x.Length != raw.Length)
+                throw new FormatException("The samples of the track do not match.");
+
+            // the second point of a two point track (missing in a track of one point)
+            float[]? x2 = null, y2 = null;
+            if (!string.IsNullOrEmpty(dto.X2) && !string.IsNullOrEmpty(dto.Y2))
+            {
+                x2 = Floats(dto.X2);
+                y2 = Floats(dto.Y2);
+                if (x2.Length != x.Length || y2.Length != x.Length)
+                    throw new FormatException("The second point of the track does not match.");
+            }
+
+            var states = new SparkyEdit.Tracking.SampleState[raw.Length];
+            for (int i = 0; i < raw.Length; i++)
+                states[i] = raw[i] is 1 or 2 ? (SparkyEdit.Tracking.SampleState)raw[i] : SparkyEdit.Tracking.SampleState.None;
+
+            SparkyEdit.Tracking.TrackFootageInfo? footage = null;
+            if (dto.SourceAssetId is { } assetId && dto.MediaStartSeconds is { } start && dto.MediaSecondsPerFrame is { } perFrame && double.IsFinite(start) && double.IsFinite(perFrame))
+                footage = new SparkyEdit.Tracking.TrackFootageInfo(assetId, start, perFrame, dto.FrameRate is > 0.0 ? dto.FrameRate.Value : 30.0);
+
+            // the solved camera of a camera track (missing in a track of a point)
+            SparkyEdit.Tracking.CameraPath? camera = null;
+            if (!string.IsNullOrEmpty(dto.CamR) && !string.IsNullOrEmpty(dto.CamT) && dto.CamFov is { } fov && double.IsFinite(fov))
+            {
+                double[] r = Array.ConvertAll(Floats(dto.CamR), v => (double)v);
+                double[] t = Array.ConvertAll(Floats(dto.CamT), v => (double)v);
+                float[]? points = !string.IsNullOrEmpty(dto.CamPts) ? Floats(dto.CamPts) : null;
+                float[]? shades = !string.IsNullOrEmpty(dto.CamShade) ? Floats(dto.CamShade) : null;
+                SparkyEdit.Tracking.GroundTexture? ground = null;
+                if (!string.IsNullOrEmpty(dto.CamGroundTex) && !string.IsNullOrEmpty(dto.CamGroundInfo))
+                {
+                    string[] parts = dto.CamGroundInfo.Split(';');
+                    if (parts.Length == 5
+                        && float.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float gMinX)
+                        && float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float gMinZ)
+                        && float.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float gCell)
+                        && int.TryParse(parts[3], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int gW)
+                        && int.TryParse(parts[4], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int gH))
+                    {
+                        byte[] gLuma = Convert.FromBase64String(dto.CamGroundTex);
+                        if (gW > 0 && gH > 0 && gCell > 0f && gLuma.Length == gW * gH)
+                            ground = new SparkyEdit.Tracking.GroundTexture(gMinX, gMinZ, gCell, gW, gH, gLuma);
+                    }
+                }
+                camera = new SparkyEdit.Tracking.CameraPath(fov, dto.SourceWidth, dto.SourceHeight, dto.CamHeight ?? 1.5, dto.CamGround ?? false, dto.CamRms ?? 0.0, r, t, points, null, shades, ground);
+            }
+
+            return new SparkyEdit.Tracking.TrackAsset(dto.Id, string.IsNullOrWhiteSpace(dto.Name) ? "Track" : dto.Name, dto.SourceClipId, dto.SourceWidth, dto.SourceHeight, dto.PatchSize, x, y, states, footage, x2, y2, camera);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or OverflowException)
+        {
+            warnings.Add(new(LoadWarningKind.InvalidEffect, $"Track '{dto.Name}' could not be read and was left out.", dto.Id));
+            return null;
+        }
+    }
+
+    // ---- roto effects (Assets panel) ----
+
+    private static RotoAssetDto ToDto(SparkyEdit.RotoPanel.RotoAsset roto)
+    {
+        int frames = roto.Contours.Length;
+        var counts = new byte[frames * sizeof(ushort)];
+        int total = 0;
+        for (int i = 0; i < frames; i++)
+        {
+            int n = roto.Contours[i]?.Length ?? 0;
+            BitConverter.TryWriteBytes(counts.AsSpan(i * sizeof(ushort), sizeof(ushort)), (ushort)Math.Min(n, ushort.MaxValue));
+            total += n;
+        }
+
+        var points = new byte[total * 2 * sizeof(float)];
+        int at = 0;
+        for (int i = 0; i < frames; i++)
+        {
+            if (roto.Contours[i] is not { } contour)
+                continue;
+            foreach (System.Numerics.Vector2 p in contour)
+            {
+                BitConverter.TryWriteBytes(points.AsSpan(at, sizeof(float)), p.X);
+                BitConverter.TryWriteBytes(points.AsSpan(at + sizeof(float), sizeof(float)), p.Y);
+                at += 2 * sizeof(float);
+            }
+        }
+
+        return new RotoAssetDto
+        {
+            Id = roto.Id,
+            Name = roto.Name,
+            SourceAssetId = roto.SourceAssetId,
+            SourceClipId = roto.SourceClipId,
+            SourceWidth = roto.SourceWidth,
+            SourceHeight = roto.SourceHeight,
+            GridFps = roto.GridFps,
+            FirstFrame = roto.FirstFrame,
+            Counts = Convert.ToBase64String(counts),
+            Points = Convert.ToBase64String(points),
+            Feather = roto.Matte.Feather,
+            Expansion = roto.Matte.Expansion,
+            Opacity = roto.Matte.Opacity,
+            Invert = roto.Matte.Invert,
+            Smooth = roto.Matte.Smooth,
+        };
+    }
+
+    /// <summary>A damaged roto effect is dropped with a warning (the clips that carry its cutout keep their keyframes).</summary>
+    private static SparkyEdit.RotoPanel.RotoAsset? FromDto(RotoAssetDto dto, List<LoadWarning> warnings)
+    {
+        try
+        {
+            byte[] counts = Convert.FromBase64String(dto.Counts);
+            byte[] points = Convert.FromBase64String(dto.Points);
+            if (counts.Length % sizeof(ushort) != 0 || points.Length % (2 * sizeof(float)) != 0)
+                throw new FormatException("The outlines of the roto effect do not match.");
+
+            int frames = counts.Length / sizeof(ushort);
+            var contours = new System.Numerics.Vector2[frames][];
+            int at = 0;
+            for (int i = 0; i < frames; i++)
+            {
+                int n = BitConverter.ToUInt16(counts, i * sizeof(ushort));
+                if (n == 0)
+                    continue;
+                if (at + n * 2 * sizeof(float) > points.Length)
+                    throw new FormatException("The outlines of the roto effect are cut short.");
+
+                var contour = new System.Numerics.Vector2[n];
+                for (int p = 0; p < n; p++)
+                {
+                    float u = BitConverter.ToSingle(points, at);
+                    float v = BitConverter.ToSingle(points, at + sizeof(float));
+                    if (!float.IsFinite(u) || !float.IsFinite(v))
+                        throw new FormatException("An outline of the roto effect holds a bad number.");
+                    contour[p] = new System.Numerics.Vector2(u, v);
+                    at += 2 * sizeof(float);
+                }
+                contours[i] = contour;
+            }
+
+            var matte = new SparkyEdit.RotoPanel.RotoMatte(dto.Feather, dto.Expansion, dto.Opacity, dto.Invert, dto.Smooth);
+            return new SparkyEdit.RotoPanel.RotoAsset(dto.Id, string.IsNullOrWhiteSpace(dto.Name) ? "Roto" : dto.Name, dto.SourceAssetId, dto.SourceClipId, dto.SourceWidth, dto.SourceHeight, dto.GridFps, dto.FirstFrame, contours, matte);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or OverflowException)
+        {
+            warnings.Add(new(LoadWarningKind.InvalidEffect, $"Roto effect '{dto.Name}' could not be read and was left out.", dto.Id));
+            return null;
+        }
+    }
+
     // ---- assets ----
+
+    /// <summary>A Quad's white picture is made by the program (see <c>QuadCarrier</c>), not by the user: when its file is gone (the folder was cleaned, another machine) it is written again instead of the quad going offline.</summary>
+    private static void RestoreQuadCarrier(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                return;
+            string? dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (dir != null && string.Equals(Path.TrimEndingDirectorySeparator(dir), Path.TrimEndingDirectorySeparator(SparkyEdit.AssetPanel.QuadCarrier.Folder), StringComparison.OrdinalIgnoreCase))
+                SparkyEdit.AssetPanel.QuadCarrier.Ensure(Path.GetFileName(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // the asset then simply reports its media as missing, like any other file
+        }
+    }
 
     private static Asset? BuildAsset(
         AssetDto dto,
@@ -387,6 +920,9 @@ internal static class SparkyMapper
 
         if (needsMedia && path.Length > 0)
         {
+            if (dto.Kind == AssetType.Image)
+                RestoreQuadCarrier(path);
+
             string? found = null;
             if (File.Exists(path))
                 found = path;
@@ -451,6 +987,7 @@ internal static class SparkyMapper
                     ProxyMetadata = SaveCachePaths.ToAbsolute(dto.AudioProxy),
                     ThumbnailMetadata = SaveCachePaths.ToAbsolute(dto.Thumbnail),
                     PeaksPath = SparkyPaths.ResolveCachePath(dto.PeaksPath),
+                    IgnoreInVocalIsolator = dto.IgnoreInVocalIsolator,
                 };
                 break;
 
@@ -467,6 +1004,7 @@ internal static class SparkyMapper
                     Metadata = dto.Image ?? new ImageMetadata { FilePath = path, FileName = name },
                     ProxyMetadata = SaveCachePaths.ToAbsolute(dto.ImageProxy),
                     ThumbnailMetadata = SaveCachePaths.ToAbsolute(dto.Thumbnail),
+                    ParticleJson = string.IsNullOrEmpty(dto.ParticleJson) ? null : dto.ParticleJson,
                 };
                 break;
 
@@ -490,12 +1028,66 @@ internal static class SparkyMapper
                 }
                 return new PrimitiveAsset { Id = dto.Id, Name = name, Shape = dto.Shape ?? PrimitiveShape.Cube };
 
+            case AssetType.Text:
+                {
+                    TextDto t = dto.Text ?? new TextDto();
+                    return new TextAsset
+                    {
+                        Id = dto.Id,
+                        Name = name,
+                        Text = t.Text,
+                        FontFamily = t.FontFamily,
+                        FontSize = t.FontSize,
+                        Bold = t.Bold,
+                        Italic = t.Italic,
+                        Align = (SparkyEdit.AssetPanel.TextAlign)t.Align,
+                        LineSpacing = t.LineSpacing,
+                        Color = t.Color,
+                        OutlineWidth = t.OutlineWidth,
+                        OutlineColor = t.OutlineColor,
+                        Shadow = t.Shadow,
+                        // (after Text: the spans are cut to the length of the text)
+                        Spans = [.. t.Spans.Select(s => new SparkyEdit.AssetPanel.TextSpan(s.Start, s.End, new SparkyEdit.AssetPanel.TextSpanStyle
+                        {
+                            Size = s.Size,
+                            Bold = s.Bold,
+                            Italic = s.Italic,
+                            FontFamily = s.FontFamily,
+                            Color = s.Color,
+                            OutlineWidth = s.OutlineWidth,
+                            OutlineColor = s.OutlineColor,
+                        }))],
+                        WordTimes = [.. t.WordTimes.Select(w => new SparkyEdit.AssetPanel.WordTime(w.Start, w.End))],
+                    };
+                }
+
             case AssetType.Transition:
-                return new TransitionAsset { Id = dto.Id, Name = name };
+                // A shader transition that this machine does not have comes with the project (see TransitionLibrary.RegisterEmbedded)
+                if (!string.IsNullOrEmpty(dto.TransitionDefinition))
+                    SparkyEdit.TransitionsPanel.TransitionLibrary.RegisterEmbedded(dto.TransitionDefinition);
+                return new TransitionAsset
+                {
+                    Id = dto.Id,
+                    Name = name,
+                    Kind = dto.Style is TransitionKind style && Enum.IsDefined(style) ? style : TransitionKind.CrossDissolve,
+                    DefinitionId = string.IsNullOrEmpty(dto.TransitionId) ? null : dto.TransitionId,
+                    TextPresetId = string.IsNullOrEmpty(dto.TextPresetId) ? null : dto.TextPresetId,
+                };
+
+            case AssetType.AdjustmentLayer:
+                return new AdjustmentAsset { Id = dto.Id, Name = name };
 
             case AssetType.Sequence:
                 // The timeline is attached once every timeline is built (LinkSequences)
                 return new SequenceAsset { Id = dto.Id, Name = name };
+
+            case AssetType.EditedClip:
+                // Same: the snapshot of the clips is the timeline the dto names, attached later
+                return new EditedClipAsset { Id = dto.Id, Name = name };
+
+            case AssetType.Project:
+                // Same: the timeline is attached later (embedded: the one the dto names; linked: read from the other file)
+                return new ProjectAsset { Id = dto.Id, Name = name, LinkedFile = string.IsNullOrEmpty(dto.LinkedFile) ? null : dto.LinkedFile };
 
             default:
                 warnings.Add(new(LoadWarningKind.UnsupportedAsset, $"'{dto.Name}' ({dto.Kind}) cannot be restored by this version.", dto.Id));
@@ -518,7 +1110,10 @@ internal static class SparkyMapper
         // Cache paths are stored relative to the cache root (older files hold absolute ones): resolve before looking.
         static bool Gone(string? p) => !string.IsNullOrEmpty(p) && !File.Exists(SparkyPaths.ResolveCachePath(p));
 
-        return Gone(dto.Thumbnail?.FilePath)
+        // A video that was saved before its cache was made (it could be placed as soon as it was read) has no proxy at all:
+        // that is "missing" too, otherwise it would stay without proxy, thumbnails and (silent) audio forever.
+        return (dto.Kind == AssetType.Video && dto.VideoProxy == null)
+            || Gone(dto.Thumbnail?.FilePath)
             || Gone(dto.PeaksPath)
             || Gone(dto.VideoProxy?.FilePath)
             || Gone(dto.AudioProxy?.FilePath)
@@ -652,10 +1247,13 @@ internal static class SparkyMapper
             if (c.GroupId is int group)
                 IdGenerator<Clip>.Track(group);
 
+            // Particle clips saved while an emitter was still a picture clip (Image + an emitter asset) become Particles clips
+            ClipType clipType = c.Type == ClipType.Image && asset is ImageAsset { ParticleJson: not null } ? ClipType.Particles : c.Type;
+
             var clip = new Clip
             {
                 Id = c.Id,
-                Type = c.Type,
+                Type = clipType,
                 Track = track,
                 Asset = asset,
                 Start = c.Start,
@@ -664,13 +1262,20 @@ internal static class SparkyMapper
                 Speed = c.Speed,
                 IsReversed = c.IsReversed,
                 IsEnabled = c.IsEnabled,
+                IsViewLocked = c.IsViewLocked,
                 FxEnabled = c.FxEnabled,
                 Color = c.Color,
                 LinkId = c.LinkId,
                 GroupId = c.GroupId,
-                Effects = EffectsFromDto(c.Effects, c.Type, c.Id, warnings),
+                Effects = EffectsFromDto(c.Effects, clipType, c.Id, warnings),
                 SelectType = ClipSelectType.None,
             };
+            // A text clip's look is its Text effect: texts saved before the effect existed take their asset's look
+            if (clip.Type == ClipType.Text && clip.Asset is TextAsset styled)
+                clip.Effects = TextStyling.Seed(styled, clip.Effects);
+            // Likewise a particle clip's look is its Particles effect: clips saved before it existed take the look of their emitter
+            if (clip.Type == ClipType.Particles && clip.Asset is ImageAsset { ParticleJson: not null } emitter)
+                clip.Effects = ParticleStyling.SeedLoaded(emitter, clip.Effects);
             accepted.Add(clip);
             clipsById[clip.Id] = clip;
         }
@@ -715,7 +1320,14 @@ internal static class SparkyMapper
                 parameters.Add(new ParamDto { Key = entry.Key, Value = ValueToArray(entry.Static, count), Keys = KeysToDto(entry.Track, count), KeysOff = entry.Track != null && !entry.KeysOn });
             }
 
-            result.Add(new EffectDto { Id = inst.Ref.DefId, Instance = inst.Ref.Instance, Enabled = inst.Enabled, Params = parameters });
+            result.Add(new EffectDto
+            {
+                Id = inst.Ref.DefId,
+                Instance = inst.Ref.Instance,
+                Enabled = inst.Enabled,
+                Params = parameters,
+                Definition = SparkyEdit.EffectsPanel.EffectLibrary.Find(inst.Ref.DefId)?.EmbeddedJson, // an effect of the Effects panel comes with the project
+            });
         }
         return result;
     }
@@ -727,18 +1339,22 @@ internal static class SparkyMapper
 
         var keys = new List<KeyframeDto>(track.Keys.Count);
         foreach (Keyframe k in track.Keys)
-            keys.Add(new KeyframeDto { Frame = k.Frame, Value = ValueToArray(k.Value, count), Out = k.Out, Curve = CurveToDto(k) });
+            keys.Add(new KeyframeDto { Frame = k.Frame, Value = ValueToArray(k.Value, count), Out = k.Out, Curve = CurveToDto(k), Handle = k.Out == Interpolation.Smooth && k.Handle is { } h ? ValueToArray(h, count) : null, HandleIn = k.Out == Interpolation.Smooth && k.HandleIn is { } hi ? ValueToArray(hi, count) : null });
         return keys;
     }
 
     /// <summary>[t, p, t, p ...] of the key's speed curve; null when it has none (a Hold key never has one).</summary>
     private static IReadOnlyList<double>? CurveToDto(Keyframe k)
     {
-        if (k.Curve == null || k.Out != Interpolation.Linear)
+        if (k.Curve == null || k.Out == Interpolation.Hold)
             return null;
+        return CurveToDto(k.Curve);
+    }
 
-        var flat = new List<double>(k.Curve.Handles.Count * 2);
-        foreach (CurveHandle h in k.Curve.Handles)
+    private static IReadOnlyList<double> CurveToDto(SpeedCurve curve)
+    {
+        var flat = new List<double>(curve.Handles.Count * 2);
+        foreach (CurveHandle h in curve.Handles)
         {
             flat.Add(h.T);
             flat.Add(h.P);
@@ -813,6 +1429,10 @@ internal static class SparkyMapper
         var seen = new HashSet<(string, int)>();
         foreach (EffectDto dto in dtos)
         {
+            // An effect of the Effects panel that this machine does not have comes with the project (see EffectLibrary.RegisterEmbedded)
+            if (dto.Definition != null)
+                SparkyEdit.EffectsPanel.EffectLibrary.RegisterEmbedded(dto.Definition);
+
             EffectDef? def = dto.Id == null ? null : EffectRegistry.Find(dto.Id);
             if (def == null || !def.AppliesToType(clipType))
             {
@@ -854,12 +1474,18 @@ internal static class SparkyMapper
                         }
                         Interpolation interp = param.IsInterpolable ? k.Out : Interpolation.Hold;
                         SpeedCurve? curve = null;
-                        if (interp == Interpolation.Linear)
+                        if (interp != Interpolation.Hold)
                         {
                             curve = CurveFromDto(k.Curve, out bool curveOk);
                             badCurve |= !curveOk;
                         }
-                        byFrame[k.Frame] = new Keyframe(k.Frame, keyValue, interp, curve);
+                        ParamValue? handle = null;
+                        if (interp == Interpolation.Smooth && k.Handle is { Count: > 0 } && TryReadValue(k.Handle, param, out ParamValue handleValue))
+                            handle = handleValue;
+                        ParamValue? handleIn = null;
+                        if (interp == Interpolation.Smooth && k.HandleIn is { Count: > 0 } && TryReadValue(k.HandleIn, param, out ParamValue handleInValue))
+                            handleIn = handleInValue;
+                        byFrame[k.Frame] = new Keyframe(k.Frame, keyValue, interp, curve, handle, handleIn);
                     }
                     if (badCurve)
                         warnings.Add(new(LoadWarningKind.InvalidEffect, $"Clip {clipId}: '{def.Name} / {param.Label}' had an invalid speed curve; it now moves at constant speed.", clipId));
@@ -936,7 +1562,12 @@ internal static class SparkyMapper
                 ClipRight = right,
                 LeftDuration = t.LeftDuration,
                 RightDuration = t.RightDuration,
+                Settings = TransitionSettingsFromDto(t, asset),
+                BakedSceneJson = t.BakedScene,
             });
         }
     }
 }
+
+/// <summary>An edited linked project and what goes back into its file (see <see cref="SparkyMapper.WriteLinked"/>).</summary>
+internal sealed record LinkedWrite(ProjectAsset Project, string FullPath, TimelineDto Timeline, IReadOnlyList<AssetDto> Assets);

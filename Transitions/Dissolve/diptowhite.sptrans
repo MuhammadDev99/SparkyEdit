@@ -1,0 +1,10 @@
+{
+  "id": "diptowhite",
+  "name": "Dip to White",
+  "description": "The picture fades to white, then the next clip fades up out of the white.",
+  "category": "Dissolve",
+  "shader": "diptowhite.hlsl",
+  "params": [
+    { "name": "Hold", "default": 0.15, "min": 0.0, "max": 0.8 }
+  ]
+}

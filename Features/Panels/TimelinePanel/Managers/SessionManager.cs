@@ -32,8 +32,8 @@ public sealed class SessionManager
         Current = session;
         StartedAt = DateTime.UtcNow;
 
-        Started?.Invoke(session);
-        Changed?.Invoke(session);
+        SelectLog.Invoke("Session.Started", Started, session);
+        SelectLog.Invoke("Session.Changed", Changed, (ISession?)session);
     }
 
     /// <summary>Replaces the active session with a newer snapshot (sessions are immutable records) without cancelling it.</summary>
@@ -47,15 +47,15 @@ public sealed class SessionManager
         }
 
         Current = session;
-        Updated?.Invoke(session);
-        Changed?.Invoke(session);
+        SelectLog.Invoke("Session.Updated", Updated, session);
+        SelectLog.Invoke("Session.Changed", Changed, (ISession?)session);
     }
 
     public void NotifyUpdate()
     {
         if (Current == null) return;
-        Updated?.Invoke(Current);
-        Changed?.Invoke(Current);
+        SelectLog.Invoke("Session.Updated", Updated, Current);
+        SelectLog.Invoke("Session.Changed", Changed, (ISession?)Current);
     }
 
     public void End()
@@ -66,8 +66,8 @@ public sealed class SessionManager
         Current = null;
         StartedAt = null;
 
-        Ended?.Invoke(endingSession);
-        Changed?.Invoke(null);
+        SelectLog.Invoke("Session.Ended", Ended, endingSession);
+        SelectLog.Invoke("Session.Changed", Changed, (ISession?)null);
     }
 
     public void Cancel()
@@ -78,8 +78,8 @@ public sealed class SessionManager
         Current = null;
         StartedAt = null;
 
-        Cancelled?.Invoke(cancellingSession);
-        Changed?.Invoke(null);
+        SelectLog.Invoke("Session.Cancelled", Cancelled, cancellingSession);
+        SelectLog.Invoke("Session.Changed", Changed, (ISession?)null);
     }
 
 }

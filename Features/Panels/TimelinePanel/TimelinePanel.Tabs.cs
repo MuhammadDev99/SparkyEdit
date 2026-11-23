@@ -63,7 +63,9 @@ public partial class TimelinePanelControl
     /// <summary>Shows <paramref name="timeline"/> in its tab (opens one when it has none).</summary>
     private void OpenTab(Timeline timeline)
     {
-        if (!TimelineEditor.Timeline.GetAll().Contains(timeline))
+        // A linked project's timeline is not registered until its tab is opened (it lives in another file, see ProjectAsset.LinkedFile)
+        if (!TimelineEditor.Timeline.GetAll().Contains(timeline)
+            && !AssetCore.Instance.GetProjectItems().Sequences.Any(s => ReferenceEquals(s.Timeline, timeline)))
             return;
 
         bool isNew = !_tabs.Contains(timeline);

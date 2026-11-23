@@ -1,0 +1,26 @@
+{
+  "id": "posterize",
+  "name": "Posterize",
+  "description": "Cuts the picture down to a few flat tones per channel.",
+  "category": "Color",
+  "shader": "posterize.hlsl",
+  "params": [
+    {
+      "name": "Levels",
+      "default": 5,
+      "min": 2,
+      "max": 32,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

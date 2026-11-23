@@ -1,0 +1,12 @@
+{
+  "id": "barndoors",
+  "name": "Barn Doors",
+  "description": "The picture opens like a pair of doors from the middle and shows the next clip.",
+  "category": "Wipe",
+  "shader": "barndoors.hlsl",
+  "params": [
+    { "name": "Softness", "default": 0.02, "min": 0.0, "max": 0.5 },
+    { "name": "Vertical", "type": "checkbox", "default": 0.0, "min": 0.0, "max": 1.0 },
+    { "name": "Close in", "type": "checkbox", "default": 0.0, "min": 0.0, "max": 1.0 }
+  ]
+}

@@ -11,6 +11,16 @@ public enum AppPanel
     Assets,
     Effects,
     Viewport,
+    TransitionControls,
+    Record,
+    Track,
+    Roto,
+    Tts,
+    Transcribe,
+    ImageGen,
+    Silence,
+    DepthGen,
+    VocalIsolator,
 }
 
 /// <summary>What was copied most recently (clips and markers have separate clipboards, but Ctrl+V is shared).</summary>

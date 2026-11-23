@@ -1,0 +1,53 @@
+{
+  "id": "audio-echo",
+  "name": "Echo",
+  "description": "Repeats of the sound. Ping-pong bounces them from side to side.",
+  "category": "Space",
+  "kind": "audio",
+  "audioMode": "echo",
+  "params": [
+    {
+      "name": "Time",
+      "key": "time",
+      "type": "slider",
+      "default": 350,
+      "min": 20,
+      "max": 1000,
+      "unit": "ms",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Feedback",
+      "key": "feedback",
+      "type": "slider",
+      "default": 40,
+      "min": 0,
+      "max": 90,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "key": "mix",
+      "type": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Mode",
+      "key": "mode",
+      "type": "dropdown",
+      "default": 0,
+      "choices": [
+        "Normal",
+        "Ping-pong"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "id": "glasscard",
+  "name": "Glass Card",
+  "description": "A pane of frosted glass over what is UNDER the layer (the video, the 3D scene and the layers below it): blurred, tinted, bent at the rim, with a fine frost grain and a light edge. The layer's own shape is the pane: a rounded Solid Color, a text box or a PNG is glass wherever it is opaque. Move, scale, rotate or tilt the layer and the glass stays aligned. Blur is the frost in % of the frame height, Tint and Tint Amount colour the glass, Edge Bend how much the rim bends the picture behind it, Edge Width how wide the rim is, Rim Light the bright edge, Frost Grain the fine texture. Put it LAST in the layer's effect list. On an adjustment layer, inside a transition or on a layer with a blend mode there is no backdrop and the layer shows plain.",
+  "category": "Backdrop",
+  "shader": "glasscard.hlsl",
+  "params": [
+    {
+      "name": "Tint",
+      "type": "color",
+      "default": [
+        0.92,
+        0.96,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Blur",
+      "default": 2.2,
+      "min": 0,
+      "max": 10,
+      "step": 0.1,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Tint Amount",
+      "default": 22,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Edge Bend",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Edge Width",
+      "default": 1.6,
+      "min": 0.2,
+      "max": 8,
+      "step": 0.1,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Rim Light",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Frost Grain",
+      "default": 18,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

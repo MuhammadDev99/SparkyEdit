@@ -18,7 +18,7 @@ using System.Threading.Tasks;
 internal static class CacheGenerator
 {
     public static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".mp4", ".mov", ".mkv", ".avi", ".webm", ".mxf", ".ts", ".m4v" };
+        { ".mp4", ".mov", ".mkv", ".avi", ".webm", ".mxf", ".ts", ".m4v", ".gif" };
 
     public static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".mp3", ".wav", ".aac", ".flac", ".ogg", ".opus", ".m4a", ".wma", ".aiff" };
@@ -191,6 +191,28 @@ internal static class CacheGenerator
             {
                 var jobs = groupOrder.Select(h =>
                     new CacheJob(groups[h][0], groups[h].Skip(1).ToList(), h, cacheRoot, options.Overwrite, Emit, ct)).ToList();
+
+                // Every file is read first (a quick ffprobe each, several at once), so the editor knows the length of ALL of them and can
+                // already use their originals long before the first proxy is done. Without this, files beyond the first few would only be
+                // read when an earlier file's proxy has finished. A file that cannot be read keeps its failure: its own job reports it below.
+                await Parallel.ForEachAsync(
+                    jobs,
+                    new ParallelOptions { MaxDegreeOfParallelism = Math.Max(concurrency, 8), CancellationToken = ct },
+                    async (job, _) =>
+                    {
+                        try
+                        {
+                            await job.ProbeAsync();
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            throw;
+                        }
+                        catch (Exception)
+                        {
+                            // reported as an error event by job.RunAsync
+                        }
+                    });
 
                 await Parallel.ForEachAsync(
                     jobs,

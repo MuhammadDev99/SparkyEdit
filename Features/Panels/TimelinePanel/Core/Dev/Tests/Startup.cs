@@ -1,4 +1,8 @@
+using Avalonia.Media;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
 using SparkyEdit.Features;
+using SparkyEdit.Themes;
 using System;
 using System.IO;
 using System.Linq;
@@ -9,7 +13,7 @@ namespace SparkyEdit.TimelinePanel.Core.Dev;
 
 /// <summary>
 /// Tests for the pure parts of the startup window (see section 8 of Startup.Blueprint.cs): PeekHeader, ProjectScanner,
-/// NewProjectValidator and the command-line argument rule. Uses a temp folder only; never touches %AppData% or the real projects folder.
+/// NewProjectValidator, the command-line argument rule and the light / dark theme (ThemeColors, AppSettings.Theme). Uses a temp folder only; never touches %AppData% or the real projects folder.
 /// Not covered here (needs the real recent.json): RecentProjectsStore. Not covered at all: the window and the hand-off (manual checks).
 /// </summary>
 public class StartupTests : ITest
@@ -38,6 +42,7 @@ public class StartupTests : ITest
             ScannerTests(temp);
             ValidatorTests(temp);
             ArgumentTests();
+            ThemeTests();
         }
         finally
         {
@@ -184,6 +189,70 @@ public class StartupTests : ITest
         Check("no args", AppLauncher.FindProjectArgument(null) == null && AppLauncher.FindProjectArgument([]) == null);
         Check("first .sparky wins", AppLauncher.FindProjectArgument(["--x", "a.SPARKY", "b.sparky"]) == "a.SPARKY");
         Check("other arguments are ignored", AppLauncher.FindProjectArgument(["--x", "movie.mp4"]) == null);
+    }
+
+    // ---- light / dark theme ----
+
+    private static double Luminance(Color c)
+    {
+        static double F(byte v)
+        {
+            double s = v / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+        return (0.2126 * F(c.R)) + (0.7152 * F(c.G)) + (0.0722 * F(c.B));
+    }
+
+    private static double Contrast(Color a, Color b)
+    {
+        double x = Luminance(a), y = Luminance(b);
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+
+    private static void ThemeTests()
+    {
+        bool wasLight = ThemeColors.IsLight;
+        int changes = 0;
+        void count() => changes++;
+        try
+        {
+            ThemeColors.Apply(false);
+            Color darkSurface = ThemeColors.Neutral[1].Color;
+            Color darkText = ThemeColors.Neutral[13].Color;
+            Color darkFill = ThemeColors.Cyan[8].Color;
+            Color darkTint = ThemeColors.Danger[1].Color;
+            var sameBrush = ThemeColors.Neutral[1];
+
+            ThemeColors.Changed += count;
+            ThemeColors.Apply(false);
+            Check("theme: applying the current theme again raises nothing", changes == 0);
+
+            ThemeColors.Apply(true);
+            Check("theme: switching raises Changed once", changes == 1 && ThemeColors.IsLight);
+            Check("theme: the brush objects survive (controls keep repainting from the same brush)", ReferenceEquals(sameBrush, ThemeColors.Neutral[1]));
+            Check("theme: light surface is lighter than the dark one", Luminance(ThemeColors.Neutral[1].Color) > Luminance(darkSurface));
+            Check("theme: light primary text has >= 7:1 contrast on the surface", Contrast(ThemeColors.Neutral[13].Color, ThemeColors.Neutral[1].Color) >= 7.0);
+            Check("theme: light secondary text has >= 4.5:1 contrast on the surface", Contrast(ThemeColors.Neutral[10].Color, ThemeColors.Neutral[1].Color) >= 4.5);
+            Check("theme: dark primary text has >= 7:1 contrast on the surface", Contrast(darkText, darkSurface) >= 7.0);
+            Check("theme: accent fills stay the same", ThemeColors.Cyan[8].Color == darkFill);
+            Check("theme: accent tints become pale, so their text can be dark", Luminance(ThemeColors.Danger[1].Color) > Luminance(darkTint) && Luminance(ThemeColors.Danger[10].Color) < Luminance(ThemeColors.Danger[1].Color));
+            Check("theme: text on an accent fill reads in both themes", Contrast(ThemeColors.OnAccent.Color, ThemeColors.Cyan[8].Color) >= 7.0 && Contrast(ThemeColors.OnAccent.Color, ThemeColors.Primary[8].Color) >= 6.0);
+
+            ThemeColors.Apply(false);
+            Check("theme: back to dark restores the exact original colours", ThemeColors.Neutral[1].Color == darkSurface && ThemeColors.Neutral[13].Color == darkText && ThemeColors.Danger[1].Color == darkTint && changes == 2);
+
+            Check("settings: the default theme is Dark (existing users see no change)", new AppSettings().Theme == AppThemeMode.Dark);
+            var json = new JsonSerializerSettings { Converters = { new StringEnumConverter() } };
+            string text = JsonConvert.SerializeObject(new AppSettings { Theme = AppThemeMode.Light }, json);
+            Check("settings: the theme is saved by name", text.Contains("\"Theme\": \"Light\"") || text.Contains("\"Theme\":\"Light\""));
+            Check("settings: it reads back", JsonConvert.DeserializeObject<AppSettings>(text, json)?.Theme == AppThemeMode.Light);
+            Check("settings: an older file without a theme reads as Dark", JsonConvert.DeserializeObject<AppSettings>("{\"ShowStartupWindow\":false}", json)?.Theme == AppThemeMode.Dark);
+        }
+        finally
+        {
+            ThemeColors.Changed -= count;
+            ThemeColors.Apply(wasLight);
+        }
     }
 
     private static void Check(string name, bool condition)

@@ -12,7 +12,7 @@ public partial class ClipOperations : IClipOperations
     public static bool CanSlip(Clip clip)
     {
         ArgumentNullException.ThrowIfNull(clip);
-        return clip.Type is ClipType.Video or ClipType.Audio or ClipType.Sequence;
+        return clip.Type is ClipType.Video or ClipType.Project or ClipType.Audio or ClipType.Sequence;
     }
 
     /// <summary>

@@ -1,0 +1,16 @@
+{
+  "id": "cinegrade",
+  "name": "Cine Grade",
+  "description": "A cinematic colour grade: exposure, contrast, saturation, hue shift, warm/cool and green/magenta tint done in the perceptual OKLab space, then an AgX filmic tonemap so highlights roll off softly instead of clipping. Tonemap at 0 % turns the roll-off off.",
+  "category": "Color",
+  "shader": "cinegrade.hlsl",
+  "params": [
+    { "name": "Exposure", "default": 0, "min": -3, "max": 3, "unit": "EV", "step": 0.05, "decimals": 2 },
+    { "name": "Contrast", "default": 112, "min": 50, "max": 200, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Saturation", "default": 115, "min": 0, "max": 200, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Hue Shift", "default": 0, "min": -180, "max": 180, "unit": "°", "step": 1, "decimals": 0 },
+    { "name": "Warmth", "default": 10, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Tint", "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Tonemap", "default": 100, "min": 0, "max": 100, "unit": "%", "step": 1, "decimals": 0 }
+  ]
+}

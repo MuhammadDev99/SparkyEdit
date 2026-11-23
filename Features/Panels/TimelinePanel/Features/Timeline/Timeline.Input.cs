@@ -94,6 +94,9 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
     private Timeline? _scrubTimeline;
     private int _scrubStartFrame;
     private int _scrubFrame;
+    private bool _scrubSnapHeld; // Ctrl is down: the needle snaps to clip edges, markers, the work area and frame 0
+    private SnapSession? _scrubSnap; // built the first time Ctrl is held during the scrub
+    private readonly List<int> _scrubGuide = [];
 
     public void Wheel(double delta, InputContext ctx)
     {
@@ -304,6 +307,7 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
         _scrubTimeline = timeline;
         _scrubStartFrame = timeline.PlayheadPosition;
         _scrubActive = true;
+        _scrubSnapHeld = ctx.Modifiers.HasFlag(Modifiers.Ctrl);
         _lastRaw = p;
 
         // Capture so Escape (CancelDrag) can reach us, and move events keep coming past the canvas edge
@@ -320,6 +324,7 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
             return;
 
         _lastRaw = raw;
+        _scrubSnapHeld = ctx.Modifiers.HasFlag(Modifiers.Ctrl);
 
         // Pointer at / beyond the left or right edge scrolls the viewport, then the frame is re-derived
         AutoScrollHorizontal((float)raw.X, canvas.State);
@@ -332,6 +337,7 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
         var canvas = TimelineContext.Instance.ActiveCanvas;
 
         // Honour the release position (it may differ from the last move event)
+        _scrubSnapHeld = ctx.Modifiers.HasFlag(Modifiers.Ctrl);
         if (canvas != null && TryGetCanvasPointUnchecked(ctx, out Point raw))
             ApplyScrub(canvas, raw);
 
@@ -357,14 +363,30 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
         TimelineContext.Instance.ActiveCanvas?.Invalidate();
     }
 
-    /// <summary>Maps the pointer to a frame (clamped to the viewport, never negative) and publishes it as the preview.</summary>
+    /// <summary>
+    /// Maps the pointer to a frame (clamped to the viewport, never negative) and publishes it as the preview.
+    /// While Ctrl is held the frame is pulled onto the nearest snap target (clip edge, marker, work area, frame 0) within a few pixels.
+    /// </summary>
     private void ApplyScrub(ITimelineCanvas canvas, Point raw)
     {
-        float x = Math.Clamp((float)raw.X, 0f, (float)canvas.ViewportWidth);
-        int frame = Math.Max(0, (int)MathF.Round(canvas.LocalXToFrame(x)));
-        _scrubFrame = frame;
-
         var state = canvas.State;
+        float x = Math.Clamp((float)raw.X, 0f, (float)canvas.ViewportWidth);
+        float rawFrame = canvas.LocalXToFrame(x);
+        int frame = Math.Max(0, (int)MathF.Round(rawFrame));
+
+        _scrubGuide.Clear();
+        if (_scrubSnapHeld && state.Zoom > 0f)
+        {
+            _scrubSnap ??= SnapSession.CreateForPlayhead(_scrubTimeline ?? state.Timeline);
+            if (_scrubSnap.NearestTo(rawFrame, SnapSession.ThresholdPx / state.Zoom) is int target)
+            {
+                frame = Math.Max(0, target);
+                _scrubGuide.Add(frame);
+            }
+        }
+        state.SnapGuideFrames = _scrubGuide; // empty = no guide line
+
+        _scrubFrame = frame;
         state.PlayheadFramePreview = frame;
         state.IsScrubbing = true;
 
@@ -375,7 +397,10 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
     private static void ClearScrubVisuals()
     {
         if (TimelineContext.Instance.ActiveCanvas is { } canvas)
+        {
             canvas.State.IsScrubbing = false;
+            canvas.State.SnapGuideFrames = [];
+        }
     }
 
     private void ResetScrubState()
@@ -384,6 +409,9 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
         _scrubTimeline = null;
         _scrubStartFrame = 0;
         _scrubFrame = 0;
+        _scrubSnapHeld = false;
+        _scrubSnap = null;
+        _scrubGuide.Clear();
     }
 
     internal static void AutoScrollHorizontal(float rawX, TimelineViewState state)
@@ -503,6 +531,8 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
         if (!_marqueePending && !_marqueeActive)
             return;
 
+        using var selectLogUpdate = SelectLog.Begin("Marquee.Update");
+
         if (TimelineContext.Instance.ActiveCanvas is not { } canvas || !TryGetCanvasPointUnchecked(ctx, out Point raw))
             return;
 
@@ -519,6 +549,7 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
 
             _marqueePending = false;
             _marqueeActive = true;
+            SelectLog.GestureBegin("Marquee");
 
             // Selection at the start of the drag; Shift (add) / Ctrl (toggle) can be pressed mid-drag
             var selectedAtStart = TimelineEditor.Clips.GetSelected();
@@ -535,12 +566,14 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
         }
 
         // 2. Edge auto-scroll (fires while the pointer moves outside / near the canvas edge)
-        AutoScroll(raw, canvas.State);
+        using (SelectLog.Begin("Marquee.AutoScroll"))
+            AutoScroll(raw, canvas.State);
 
         // 3. Rebuild the rubber band + live selection preview
         RebuildMarquee(canvas, raw);
 
-        canvas.Invalidate();
+        using (SelectLog.Begin("Marquee.Invalidate"))
+            canvas.Invalidate();
     }
 
     /// <summary>
@@ -550,6 +583,7 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
     /// </summary>
     private void RebuildMarquee(ITimelineCanvas canvas, Point raw)
     {
+        using var selectLogRebuild = SelectLog.Begin("Marquee.Rebuild");
         var state = canvas.State;
 
         float vw = (float)canvas.ViewportWidth;
@@ -581,14 +615,23 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
         }
         else
         {
-            canvas.GetClipsInRect(rect, _hits);
-            ResolveSelection(_hits);
-            ApplyPreview(state);
+            using (SelectLog.Begin("Marquee.GetClipsInRect"))
+                canvas.GetClipsInRect(rect, _hits);
+            using (SelectLog.Begin("Marquee.ResolveSelection"))
+                ResolveSelection(_hits);
+            using (SelectLog.Begin("Marquee.ApplyPreview"))
+                ApplyPreview(state);
         }
 
         state.ActiveMarquee = rect;
         if (_marqueeTimeline != null)
-            SessionManager.Instance.Update(new MarqueeDragSession(_marqueeTimeline, rect, _gapMode || _cutMode ? null : PreviewSelectedClips(_marqueeTimeline)));
+        {
+            List<Clip>? preview;
+            using (SelectLog.Begin("Marquee.PreviewSelectedClips"))
+                preview = _gapMode || _cutMode ? null : PreviewSelectedClips(_marqueeTimeline);
+            using (SelectLog.Begin("Marquee.SessionManager.Update"))
+                SessionManager.Instance.Update(new MarqueeDragSession(_marqueeTimeline, rect, preview));
+        }
     }
 
     /// <summary>The clips the band selects as it is now (what the commit will select), in timeline order. The Effect Controls panel follows this live.</summary>
@@ -608,6 +651,17 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
     }
 
     private void EndMarquee(InputContext ctx)
+    {
+        bool wasMarqueeActive = _marqueeActive;
+        if (wasMarqueeActive)
+            SelectLog.Touch();
+        using (SelectLog.Begin("Marquee.Release"))
+            EndMarqueeCore(ctx);
+        if (wasMarqueeActive)
+            SelectLog.GestureEnd("released");
+    }
+
+    private void EndMarqueeCore(InputContext ctx)
     {
         bool wasActive = _marqueeActive;
         bool wasPending = _marqueePending;
@@ -672,6 +726,7 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
                 }
             }
 
+            SelectLog.Note(() => $"release commits {changes.Count} clip selection changes");
             ClearMarqueeVisuals();
 
             // The marquee selects clips: a replacing marquee drops the gap selection, an extending one keeps it
@@ -683,7 +738,10 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
             }
 
             if (changes.Count > 0)
-                TimelineEditor.Clips.Select(changes);
+            {
+                using (SelectLog.Begin("Marquee.Release.Clips.Select"))
+                    TimelineEditor.Clips.Select(changes);
+            }
             if (changes.Count > 0 && !mods.HasFlag(Modifiers.Shift))
             {
                 MarkerInteractions.ClearSelection();
@@ -914,7 +972,10 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
         bool wasActive = _marqueeActive;
         ClearMarqueeVisuals();
         if (wasActive)
+        {
             SessionManager.Instance.Cancel();
+            SelectLog.GestureEnd("cancelled");
+        }
 
         ResetMarqueeState();
         TimelineContext.Instance.ActiveCanvas?.Invalidate();

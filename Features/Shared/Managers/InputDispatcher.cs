@@ -262,6 +262,60 @@ public sealed class InputDispatcher
                     return;
                 }
 
+                if (visual is global::SparkyEdit.TransitionControlsPanel.TransitionControlsPanelControl)
+                {
+                    SparkyContext.FocusedPanel = AppPanel.TransitionControls;
+                    return;
+                }
+
+                if (visual is global::SparkyEdit.RecordPanel.RecordPanelControl)
+                {
+                    SparkyContext.FocusedPanel = AppPanel.Record;
+                    return;
+                }
+
+                if (visual is global::SparkyEdit.TrackPanel.TrackPanelControl)
+                {
+                    SparkyContext.FocusedPanel = AppPanel.Track;
+                    return;
+                }
+
+                if (visual is global::SparkyEdit.RotoPanel.RotoPanelControl)
+                {
+                    SparkyContext.FocusedPanel = AppPanel.Roto;
+                    return;
+                }
+
+                if (visual is global::SparkyEdit.TtsPanel.TtsPanelControl)
+                {
+                    SparkyContext.FocusedPanel = AppPanel.Tts;
+                    return;
+                }
+
+                if (visual is global::SparkyEdit.TranscribePanel.TranscribePanelControl)
+                {
+                    SparkyContext.FocusedPanel = AppPanel.Transcribe;
+                    return;
+                }
+
+                if (visual is global::SparkyEdit.SilencePanel.SilencePanelControl)
+                {
+                    SparkyContext.FocusedPanel = AppPanel.Silence;
+                    return;
+                }
+
+                if (visual is global::SparkyEdit.DepthPanel.DepthPanelControl)
+                {
+                    SparkyContext.FocusedPanel = AppPanel.DepthGen;
+                    return;
+                }
+
+                if (visual is global::SparkyEdit.VocalIsolatorPanel.VocalIsolatorPanelControl)
+                {
+                    SparkyContext.FocusedPanel = AppPanel.VocalIsolator;
+                    return;
+                }
+
                 if (visual is global::SparkyEdit.ViewerPanel.CameraViewerWindow)
                 {
                     SparkyContext.FocusedPanel = AppPanel.Viewport;

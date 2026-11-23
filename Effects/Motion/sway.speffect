@@ -1,0 +1,14 @@
+{
+  "id": "sway",
+  "name": "Sway",
+  "description": "Slow rolling and drifting, like a boat on the water or a floating camera.",
+  "category": "Motion",
+  "shader": "sway.hlsl",
+  "params": [
+    { "name": "Roll", "default": 2, "min": 0, "max": 20, "unit": "°", "step": 0.1, "decimals": 1 },
+    { "name": "Drift", "default": 1.5, "min": 0, "max": 20, "unit": "%", "step": 0.1, "decimals": 1 },
+    { "name": "Bob", "default": 1, "min": 0, "max": 20, "unit": "%", "step": 0.1, "decimals": 1 },
+    { "name": "Speed", "default": 0.25, "min": 0.02, "max": 3, "unit": "Hz", "step": 0.01, "decimals": 2 },
+    { "name": "Zoom to hide edges", "key": "hideedges", "type": "checkbox", "default": 1 }
+  ]
+}

@@ -1,3 +1,7 @@
+using SparkyEdit.AssetPanel;
+using SparkyEdit.PlaybackPipeline.SceneComposition;
+using SparkyEdit.SceneTransitions;
+using SparkyEdit.TransitionsPanel;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -6,6 +10,52 @@ namespace SparkyEdit.TimelinePanel.Core;
 
 public partial class TransitionOperations : ITransitionOperations
 {
+    /// <summary>
+    /// Transitions only play on 2D elements: a flat picture in the canvas plane (video, image, text, vector, nested sequence) that is NOT switched to 3D
+    /// (the Transform effect's "3D" switch, see <see cref="RenderMode"/>). Audio has nothing to dissolve, a 3D object / light / camera lives in the scene
+    /// (it has no flat picture to fade or slide), and an adjustment layer has no picture of its own.
+    /// The 3D switch can be flipped after a transition was applied: such a transition stays in the project (flip it back and it plays again) but is not drawn.
+    /// </summary>
+    public static bool CanTransition(Clip? clip) => CanVideoTransition(clip) || CanAudioTransition(clip);
+
+    /// <summary>Whether <paramref name="clip"/> can take this very transition: a picture transition goes on 2D clips, an audio transition on audio clips.</summary>
+    public static bool CanTransition(Clip? clip, TransitionDefinition kind) => kind.IsAudio ? CanAudioTransition(clip) : CanVideoTransition(clip);
+
+    /// <summary>Audio clips take audio transitions (crossfade between two, fade in / out at an edge).</summary>
+    public static bool CanAudioTransition(Clip? clip) => clip is { Type: ClipType.Audio };
+
+    /// <summary>The picture transitions (shaders) only play on 2D clips; see the rules above.</summary>
+    public static bool CanVideoTransition(Clip? clip)
+    {
+        if (clip == null)
+            return false;
+
+        bool flatType = clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Text or ClipType.Particles or ClipType.Vector or ClipType.Sequence;
+        return flatType && (clip.Type == ClipType.Sequence || !RenderMode.IsThreeD(clip));   // a sequence is always 3D (RenderMode) but still takes picture transitions: they play on the flat clips inside it
+    }
+
+    /// <summary>
+    /// A text clip can take a text transition on ITS OWN edge (Head / Tail) even when it is switched to 3D: a text transition is not a picture shader, it only drives the clip's own
+    /// parameters (opacity, position, scale, letters ...), which a 3D text has as well. What a 3D text cannot take is a transition BETWEEN two clips (see <see cref="CanVideoTransition"/>).
+    /// </summary>
+    public static bool CanTextTransition(Clip? clip) => clip is { Type: ClipType.Text };
+
+    /// <summary>
+    /// Called after an edit that may have switched clips to 3D: every transition BETWEEN two clips that has one of these clips on a side is deleted, because a 3D clip refuses it
+    /// (see <see cref="CanVideoTransition"/>). The Head / Tail transitions of the clip stay. Runs inside the caller's undo step, so one undo brings the 3D switch and the transitions back.
+    /// </summary>
+    internal static void RemoveBetweenOn3D(IReadOnlyList<Clip> clips)
+    {
+        for (int i = 0; i < clips.Count; i++)
+        {
+            Clip clip = clips[i];
+            if (clip.Type == ClipType.Audio || clip.Track is not { IsLocked: false } track || track.Transitions.Count == 0 || clip.Type == ClipType.Sequence || !RenderMode.IsThreeD(clip))
+                continue;
+
+            track.Transitions.RemoveAll(t => t.Type == TransitionType.Between && (ReferenceEquals(t.ClipLeft, clip) || ReferenceEquals(t.ClipRight, clip)));
+        }
+    }
+
     private static void ValidateNew(Transition transition)
     {
         ArgumentNullException.ThrowIfNull(transition);
@@ -85,10 +135,19 @@ public partial class TransitionOperations : ITransitionOperations
             if (track == null || track.IsLocked)
                 continue;
 
+            // A picture transition only exists on 2D clips, an audio transition only on audio clips; anything else is left out like a locked track
+            bool audioKind = tr.Asset is TransitionAsset ta && TransitionLibrary.Resolve(ta) is { IsAudio: true };
+            // The one exception: a text transition on a single edge (Head / Tail) also fits a text clip that is switched to 3D. Between two clips it never does.
+            bool ownEdgeText = tr.Type != TransitionType.Between && TextTransitions.IsText(tr.Asset);
+            bool Fits(Clip? c) => c == null || (audioKind ? CanAudioTransition(c) : ownEdgeText ? CanTextTransition(c) : CanVideoTransition(c));
+            if (!Fits(tr.ClipLeft) || !Fits(tr.ClipRight))
+                continue;
+
             if (!track.Transitions.Contains(tr))
             {
                 track.Transitions.Add(tr);
             }
+            BakeSceneIfNeeded(tr, onlyIfMissing: true);
         }
     }
 
@@ -184,13 +243,24 @@ public partial class TransitionOperations : ITransitionOperations
     /// <summary>
     /// The range of deltas <see cref="Resize"/> applies to one transition edge exactly as requested (same sign
     /// convention: the delta is how far the edge moves in frames). Always contains 0, so a UI can clamp a live
-    /// drag to it and be sure the committed value matches the preview.
+    /// drag to it and be sure the committed value matches the preview. <paramref name="bothEnds"/> as in <see cref="Resize(IReadOnlyList{Transition}, TransitionEdge, int, bool)"/>.
     /// </summary>
-    public static (int Min, int Max) GetResizeLimits(Transition tr, TransitionEdge edge)
+    public static (int Min, int Max) GetResizeLimits(Transition tr, TransitionEdge edge, bool bothEnds = false)
     {
         ArgumentNullException.ThrowIfNull(tr);
         if (!CanResizeEdge(tr, edge))
             return (0, 0);
+
+        if (bothEnds && IsBothEnds(tr))
+        {
+            // Both sides move by the same growth g (right edge: +delta, left edge: -delta). The range is every g that still changes at least one side.
+            (int minL, int maxL, int minR, int maxR) = BothEndsBounds(tr);
+            int gLo = Math.Min(minL - tr.LeftDuration, minR - tr.RightDuration);
+            int gHi = Math.Max(maxL - tr.LeftDuration, maxR - tr.RightDuration);
+            gLo = Math.Min(0, gLo);
+            gHi = Math.Max(0, gHi);
+            return edge == TransitionEdge.Right ? (gLo, gHi) : (-gHi, -gLo);
+        }
 
         int min,
             max;
@@ -212,6 +282,67 @@ public partial class TransitionOperations : ITransitionOperations
         return (Math.Min(0, min), Math.Max(0, max));
     }
 
+    /// <summary>True when a resize of this transition can move both ends together: a Between transition with both of its clips.</summary>
+    private static bool IsBothEnds(Transition tr) =>
+        tr.Type == TransitionType.Between && tr.ClipLeft != null && tr.ClipRight != null;
+
+    /// <summary>
+    /// The bounds of the two durations when a Between transition is resized on both ends. A side that exists never shrinks away (it keeps 1 frame, use the
+    /// one-sided resize to remove it); a side that is empty may grow. A side never gets longer than its clip.
+    /// </summary>
+    private static (int MinL, int MaxL, int MinR, int MaxR) BothEndsBounds(Transition tr)
+    {
+        int minL = tr.LeftDuration > 0 ? 1 : 0;
+        int minR = tr.RightDuration > 0 ? 1 : 0;
+        int maxL = Math.Max(tr.ClipLeft!.Duration, tr.LeftDuration);
+        int maxR = Math.Max(tr.ClipRight!.Duration, tr.RightDuration);
+        return (minL, maxL, minR, maxR);
+    }
+
+    /// <summary>
+    /// The durations <see cref="Resize(IReadOnlyList{Transition}, TransitionEdge, int, bool)"/> gives a transition for this edge and delta. It is the one place
+    /// the maths lives, so a UI that previews a drag with it shows exactly what the engine will write.
+    /// </summary>
+    public static (int Left, int Right) GetResizeResult(Transition tr, TransitionEdge edge, int delta, bool bothEnds = false)
+    {
+        ArgumentNullException.ThrowIfNull(tr);
+        int left = tr.LeftDuration;
+        int right = tr.RightDuration;
+
+        if (bothEnds && IsBothEnds(tr))
+        {
+            (int minL, int maxL, int minR, int maxR) = BothEndsBounds(tr);
+            int growth = edge == TransitionEdge.Right ? delta : -delta;
+            return (Math.Clamp(left + growth, minL, maxL), Math.Clamp(right + growth, minR, maxR));
+        }
+
+        if (tr.Type == TransitionType.Head)
+        {
+            if (edge == TransitionEdge.Right && tr.ClipRight != null)
+                right = Math.Clamp(right + delta, 1, tr.ClipRight.Duration);
+        }
+        else if (tr.Type == TransitionType.Tail)
+        {
+            if (edge == TransitionEdge.Left && tr.ClipLeft != null)
+                left = Math.Clamp(left - delta, 1, tr.ClipLeft.Duration);
+        }
+        else if (tr.Type == TransitionType.Between)
+        {
+            if (edge == TransitionEdge.Left && tr.ClipLeft != null)
+            {
+                int minLeft = tr.RightDuration > 0 ? 0 : 1;
+                left = Math.Clamp(left - delta, minLeft, tr.ClipLeft.Duration);
+            }
+            else if (edge == TransitionEdge.Right && tr.ClipRight != null)
+            {
+                int minRight = tr.LeftDuration > 0 ? 0 : 1;
+                right = Math.Clamp(right + delta, minRight, tr.ClipRight.Duration);
+            }
+        }
+
+        return (left, right);
+    }
+
     /// <summary>The range of deltas <see cref="Slide"/> applies as requested (always contains 0).</summary>
     public static (int Min, int Max) GetSlideLimits(Transition tr)
     {
@@ -227,10 +358,10 @@ public partial class TransitionOperations : ITransitionOperations
         return (Math.Min(0, min), Math.Max(0, max));
     }
 
-    public void Resize(Transition transition, TransitionEdge edge, int delta) =>
-        Resize([transition], edge, delta);
+    public void Resize(Transition transition, TransitionEdge edge, int delta, bool bothEnds = false) =>
+        Resize([transition], edge, delta, bothEnds);
 
-    public void Resize(IReadOnlyList<Transition> transitions, TransitionEdge edge, int delta)
+    public void Resize(IReadOnlyList<Transition> transitions, TransitionEdge edge, int delta, bool bothEnds = false)
     {
         if (transitions == null || transitions.Count == 0 || delta == 0)
             return;
@@ -242,41 +373,14 @@ public partial class TransitionOperations : ITransitionOperations
             if (tr.Track != null && tr.Track.IsLocked)
                 continue;
 
-            if (tr.Type == TransitionType.Head)
-            {
-                if (edge == TransitionEdge.Right && tr.ClipRight != null)
-                {
-                    int maxRight = tr.ClipRight.Duration;
-                    int newRight = Math.Clamp(tr.RightDuration + delta, 1, maxRight);
-                    tr.RightDuration = newRight;
-                }
-            }
-            else if (tr.Type == TransitionType.Tail)
-            {
-                if (edge == TransitionEdge.Left && tr.ClipLeft != null)
-                {
-                    int maxLeft = tr.ClipLeft.Duration;
-                    int newLeft = Math.Clamp(tr.LeftDuration - delta, 1, maxLeft);
-                    tr.LeftDuration = newLeft;
-                }
-            }
-            else if (tr.Type == TransitionType.Between)
-            {
-                if (edge == TransitionEdge.Left && tr.ClipLeft != null)
-                {
-                    int minLeft = tr.RightDuration > 0 ? 0 : 1;
-                    int maxLeft = tr.ClipLeft.Duration;
-                    int newLeft = Math.Clamp(tr.LeftDuration - delta, minLeft, maxLeft);
-                    tr.LeftDuration = newLeft;
-                }
-                else if (edge == TransitionEdge.Right && tr.ClipRight != null)
-                {
-                    int minRight = tr.LeftDuration > 0 ? 0 : 1;
-                    int maxRight = tr.ClipRight.Duration;
-                    int newRight = Math.Clamp(tr.RightDuration + delta, minRight, maxRight);
-                    tr.RightDuration = newRight;
-                }
-            }
+            (int left, int right) = GetResizeResult(tr, edge, delta, bothEnds);
+            bool changed = left != tr.LeftDuration || right != tr.RightDuration;
+            if (left != tr.LeftDuration)
+                tr.LeftDuration = left;
+            if (right != tr.RightDuration)
+                tr.RightDuration = right;
+            if (changed)
+                BakeSceneIfNeeded(tr, onlyIfMissing: false);
         }
 
         ResolveOverlaps(transitions);
@@ -313,6 +417,65 @@ public partial class TransitionOperations : ITransitionOperations
         }
 
         ResolveOverlaps(transitions);
+    }
+
+    public void SetSettings(IReadOnlyList<Transition> transitions, IReadOnlyList<TransitionSettings?> settings)
+    {
+        if (transitions == null || transitions.Count == 0)
+            return;
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.Count != transitions.Count)
+            throw new ArgumentException("There has to be one settings entry per transition.", nameof(settings));
+        using var _ = ChangeTracker.Track(label: "Transition Settings");
+
+        for (int i = 0; i < transitions.Count; i++)
+        {
+            Transition tr = transitions[i];
+            if (tr.Track is not { IsLocked: false })
+                continue;
+
+            tr.Settings = settings[i];
+            BakeSceneIfNeeded(tr, onlyIfMissing: false);
+        }
+    }
+
+    /// <summary>Stage 11: re-runs a <c>"mode": "scene"</c> transition's template and stores the freshly baked 3D mini-scene in one undo step.</summary>
+    public bool RebuildScene(Transition tr)
+    {
+        if (tr == null || tr.Track is { IsLocked: true })
+            return false;
+        using var _ = ChangeTracker.Track(label: "Rebuild Scene Transition");
+        return BakeSceneIfNeeded(tr, onlyIfMissing: false);
+    }
+
+    /// <summary>Bakes a Stage 11 scene transition's 3D mini-scene onto <see cref="Transition.BakedSceneJson"/> inside the active undo scope.</summary>
+    public static bool BakeSceneIfNeeded(Transition tr, bool onlyIfMissing)
+    {
+        if (tr.Asset is not TransitionAsset ta)
+            return false;
+        TransitionDefinition? def = TransitionLibrary.Resolve(ta);
+        if (def == null || !def.IsScene)
+            return false;
+        if (onlyIfMissing && !string.IsNullOrWhiteSpace(tr.BakedSceneJson))
+            return true;
+
+        Timeline? tl = tr.Track?.Timeline;
+        double fps = tl != null ? Math.Max(1.0, tl.FrameRate.ToFps()) : 30.0;
+        float aspect = tl is { Width: > 0, Height: > 0 } ? (float)tl.Width / tl.Height : 16f / 9f;
+        float durationSeconds = (float)(Math.Max(1, tr.TotalDuration) / fps);
+
+        int count = Math.Max(def.Params.Count, def.DefaultParams.Length);
+        float[] values = new float[count];
+        for (int i = 0; i < count; i++)
+            values[i] = tr.Settings is { } s ? s[i] : (i < def.DefaultParams.Length ? def.DefaultParams[i] : 0f);
+
+        SceneBakeResult res = SceneTransitionCompiler.Bake(def.Id, def.Template!, durationSeconds, aspect, Math.Max(1, tr.Id), values);
+        if (res.Success && res.Baked != null)
+        {
+            tr.BakedSceneJson = res.Baked.ToJson();
+            return true;
+        }
+        return false;
     }
 
     /// <summary>

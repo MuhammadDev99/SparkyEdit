@@ -1,0 +1,297 @@
+namespace SparkyEdit.Features;
+
+using SparkyEdit.PlaybackPipeline.AudioOutput;
+using SparkyEdit.PlaybackPipeline.FrameScheduling;
+using SparkyEdit.PlaybackPipeline.GpuRendering;
+using SparkyEdit.PlaybackPipeline.SceneComposition;
+using SparkyEdit.TimelinePanel;
+using SparkyEdit.TimelinePanel.Core;
+using SparkyEdit.ViewerPanel;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.Versioning;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+/// <summary>
+/// Renders a range of the timeline to a video file.
+///
+///   UI thread     plans each frame (<see cref="ClipResolver"/> + <see cref="SceneBuilder"/>: the only code that may touch the timeline), one frame ahead of the renderer.
+///   worker        decodes the layers on the GPU, draws the frame into the canvas and reads the canvas back (<see cref="VideoSurface.RenderAndRead"/>, one critical section),
+///                 so the picture is exactly what the viewer shows at the project's resolution, without the on-screen controls.
+///   ffmpeg.exe    gets the raw BGRA frames on stdin (written while the next frame renders) and the mixed audio from a temp WAV (<see cref="AudioMixdown"/>).
+///
+/// The camera viewer's surface does the drawing, so the viewer shows the export while it runs; <see cref="IsRunning"/> keeps the viewer's own
+/// ticks and the playback away. Originals are used, never proxies. The file is written next to its final name and renamed when ffmpeg finished,
+/// so cancelling or a failure never destroys an existing file.
+/// </summary>
+[SupportedOSPlatform("windows")]
+internal static class ExportJob
+{
+    /// <summary>True while an export runs: the camera viewer stops drawing its own pictures (it would fight the export for the surface).</summary>
+    public static bool IsRunning { get; private set; }
+
+    /// <summary>The size of the canvas the renderer makes for a project (it caps a side at 8192, keeping the aspect).</summary>
+    public static (int Width, int Height) CanvasSize(int width, int height)
+    {
+        const int max = 8192;
+        width = Math.Max(1, width);
+        height = Math.Max(1, height);
+        if (width > max || height > max)
+        {
+            double k = (double)max / Math.Max(width, height);
+            width = Math.Max(1, (int)Math.Round(width * k));
+            height = Math.Max(1, (int)Math.Round(height * k));
+        }
+        return (width, height);
+    }
+
+    private readonly record struct Planned(RenderScene Scene, List<LayerSource> Sources);
+
+    private readonly record struct RenderStep(bool Ok, int Width, int Height, string? Issue, string? Error);
+
+    /// <summary>UI thread. Runs the export. Progress is reported on the UI thread; cancelling <paramref name="ct"/> stops it and removes the partial file.</summary>
+    public static async Task<ExportResult> RunAsync(ExportSettings settings, Action<ExportProgress> report, CancellationToken ct)
+    {
+        if (IsRunning)
+            return Fail("An export is already running.");
+
+        Timeline? timeline = TimelineContext.Instance.ActiveTimeline;
+        CameraViewerWindow? viewer = CameraViewerWindow.Current;
+        VideoSurface? surface = viewer?.Surface;
+        if (timeline == null || viewer == null || surface == null)
+            return Fail("There is no timeline or viewer to render from.");
+        if (surface.State != SurfaceState.Ready)
+            return Fail("The viewer is not ready (Direct3D is not running), so nothing can be rendered.");
+        string? ffmpeg = FfmpegTools.Find("ffmpeg");
+        if (ffmpeg == null)
+            return Fail("ffmpeg.exe was not found (it has to be next to SparkyEdit.exe or on PATH).");
+        int total = settings.FrameCount;
+        if (total <= 0)
+            return Fail("The range to export is empty.");
+
+        double fps = timeline.FrameRate.ToFps();
+        (int width, int height) = CanvasSize(timeline.Width, timeline.Height);
+        string finalPath = settings.OutputPath;
+        string partPath = Path.ChangeExtension(finalPath, ".exporting" + ExportFormats.Extension(settings.Codec));
+        string? wavPath = null;
+        Process? process = null;
+        FfmpegTools.StderrTail? stderr = null;
+        Stopwatch clock = Stopwatch.StartNew();
+
+        IsRunning = true;
+        try
+        {
+            PlaybackManager.Instance.StopPlayback();
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(finalPath))!);
+
+            // ---- audio: mixed first (fast, CPU only), then handed to ffmpeg as a file ----
+            if (settings.IncludeAudio)
+            {
+                (long n0, long n1) = AudioMixdown.SampleRange(timeline, settings.StartFrame, settings.EndFrame);
+                AudioPlan? plan = AudioMixdown.Plan(timeline, n0, n1); // UI thread: reads the editor's lists
+                if (plan != null)
+                {
+                    report(new ExportProgress(0, total, clock.Elapsed, "Mixing the audio"));
+                    string path = Path.Combine(Path.GetTempPath(), "SparkyEdit-export-" + Guid.NewGuid().ToString("N") + ".wav");
+                    wavPath = path;
+                    await Task.Run(() => AudioMixdown.WriteWav(plan, n0, n1, path, null, ct), ct);
+                }
+            }
+
+            // ---- encoder: the GPU (NVENC) when it works, else the CPU ----
+            bool hardware = false;
+            if (settings.UseHardware && ExportFormats.HasHardware(settings.Codec))
+            {
+                report(new ExportProgress(0, total, clock.Elapsed, "Checking the GPU encoder"));
+                hardware = await ExportFormats.HardwareAvailableAsync(settings.Codec, ct);
+            }
+
+            // ---- ffmpeg ----
+            ProcessStartInfo info = new()
+            {
+                FileName = ffmpeg,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardError = true,
+                StandardErrorEncoding = Encoding.UTF8,
+            };
+            foreach (string arg in ExportFormats.Arguments(settings, width, height, fps, wavPath, partPath, hardware))
+                info.ArgumentList.Add(arg);
+
+            process = Process.Start(info) ?? throw new InvalidOperationException("ffmpeg could not be started.");
+            stderr = new FfmpegTools.StderrTail(process.StandardError);
+            Stream stdin = process.StandardInput.BaseStream;
+
+            // ---- frames ----
+            byte[]?[] buffers = new byte[]?[2];   // two frames in flight: one is rendered while the other is written to ffmpeg
+            Task?[] writes = new Task?[2];
+            List<RenderItem> items = new(8);      // the worker's list (one render at a time)
+            int incomplete = 0;
+            string? firstIssue = null;
+            long lastReport = 0;
+
+            Planned current = Plan(timeline, settings.StartFrame);
+            for (int i = 0; i < total; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                int slot = i & 1;
+                if (writes[slot] is { } pending)
+                {
+                    await pending; // the buffer of two frames ago is free again
+                    writes[slot] = null;
+                }
+
+                Planned job = current;
+                int frame = settings.StartFrame + i;
+                Task<RenderStep> render = Task.Run(() => RenderOne(surface, job, items, buffers, slot, ct), ct);
+                if (i + 1 < total)
+                    current = Plan(timeline, frame + 1); // meanwhile: the next frame (UI thread)
+                RenderStep step = await render;
+
+                if (!step.Ok)
+                    return await FailedAsync(process, partPath, stderr, "Frame " + frame + " could not be rendered: " + step.Error);
+                if (step.Width != width || step.Height != height)
+                    return await FailedAsync(process, partPath, stderr, $"The renderer made a {step.Width}x{step.Height} picture, the export expected {width}x{height}.");
+                if (step.Issue != null)
+                {
+                    incomplete++;
+                    firstIssue ??= step.Issue + " (frame " + frame + ")";
+                }
+
+                writes[slot] = WriteAsync(stdin, buffers[slot]!, width * height * 4, ct);
+
+                long now = Stopwatch.GetTimestamp();
+                if (i == total - 1 || (now - lastReport) * 1000 / Stopwatch.Frequency >= 100)
+                {
+                    lastReport = now;
+                    report(new ExportProgress(i + 1, total, clock.Elapsed, "Rendering"));
+                }
+            }
+
+            foreach (Task? write in writes)
+            {
+                if (write != null)
+                    await write;
+            }
+
+            report(new ExportProgress(total, total, clock.Elapsed, "Finishing the file"));
+            stdin.Close();
+            await process.WaitForExitAsync(ct);
+            string tail = await Task.Run(stderr.Text);
+            if (process.ExitCode != 0)
+                return await FailedAsync(process, partPath, stderr, "ffmpeg stopped with code " + process.ExitCode + (tail.Length > 0 ? ": " + tail : "."));
+
+            File.Move(partPath, finalPath, overwrite: true);
+
+            string message = $"Exported {total:N0} frames in {FormatDuration(clock.Elapsed)} ({(hardware ? "GPU encoder, NVENC" : "CPU encoder")}).";
+            if (!hardware && settings.UseHardware && ExportFormats.HasHardware(settings.Codec))
+                message += " The NVIDIA encoder could not be used (no NVIDIA driver, or this ffmpeg has no NVENC), so the CPU encoded.";
+            if (incomplete > 0)
+                message += $" {incomplete:N0} frame(s) were missing a layer that could not be loaded: {firstIssue}";
+            return new ExportResult(ExportOutcome.Done, message, finalPath);
+        }
+        catch (OperationCanceledException)
+        {
+            KillAndClean(process, partPath);
+            return new ExportResult(ExportOutcome.Cancelled, "The export was cancelled.");
+        }
+        catch (Exception ex)
+        {
+            // A write to a dead ffmpeg ends here ("pipe is broken"): ffmpeg's own message says what was wrong
+            KillAndClean(process, partPath);
+            string tail = stderr != null ? await Task.Run(stderr.Text) : string.Empty;
+            return Fail("The export failed: " + ex.Message + (tail.Length > 0 ? " ffmpeg said: " + tail : string.Empty));
+        }
+        finally
+        {
+            process?.Dispose();
+            if (wavPath != null)
+            {
+                try
+                {
+                    File.Delete(wavPath);
+                }
+                catch (IOException)
+                {
+                    // a temp file: the system cleans up
+                }
+            }
+            IsRunning = false;
+            viewer.Refresh(); // the viewer draws the playhead frame again
+        }
+    }
+
+    /// <summary>UI thread: everything the worker needs for one frame, worked out from the live timeline.</summary>
+    private static Planned Plan(Timeline timeline, int frame)
+    {
+        ResolveResult resolved = ClipResolver.Resolve(timeline, frame);
+        RenderScene scene;
+        using (ContentMotionCache.Blocking()) // Auto Motion Blur: the footage's movement of this frame is measured now, not "a little later" like in the viewer
+            scene = SceneBuilder.Build(resolved, frame, timeline.Width, timeline.Height, null);
+        List<LayerSource> sources = new(scene.Layers.Count);
+        foreach (RenderLayer layer in scene.Layers)
+            sources.Add(LayerSource.From(layer.Source, preferProxy: false)); // the original, never the proxy
+        return new Planned(scene, sources);
+    }
+
+    /// <summary>Worker thread: decodes, draws and reads back one frame. A still image that is still loading is waited for (up to 15 s), then the frame is drawn without it.</summary>
+    private static RenderStep RenderOne(VideoSurface surface, Planned job, List<RenderItem> items, byte[]?[] buffers, int slot, CancellationToken ct)
+    {
+        long giveUpAt = Stopwatch.GetTimestamp() + 15 * Stopwatch.Frequency;
+        bool drawWhileLoading = false;
+        while (true)
+        {
+            FrameReadResult result = surface.RenderAndRead(job.Scene, job.Sources, items, drawWhileLoading, ref buffers[slot],
+                                                            out int w, out int h, out DecodeSummary summary, out string? error, finalQuality: true);
+            switch (result)
+            {
+                case FrameReadResult.ImagesLoading:
+                    ct.ThrowIfCancellationRequested();
+                    if (Stopwatch.GetTimestamp() > giveUpAt)
+                        drawWhileLoading = true;
+                    else
+                        Thread.Sleep(20);
+                    continue;
+                case FrameReadResult.Failed:
+                    return new RenderStep(false, 0, 0, null, error ?? "unknown error");
+                default:
+                    return new RenderStep(true, w, h, summary.FirstError, null);
+            }
+        }
+    }
+
+    private static async Task WriteAsync(Stream stdin, byte[] data, int count, CancellationToken ct) =>
+        await stdin.WriteAsync(data.AsMemory(0, count), ct);
+
+    private static async Task<ExportResult> FailedAsync(Process process, string partPath, FfmpegTools.StderrTail stderr, string message)
+    {
+        KillAndClean(process, partPath);
+        string tail = await Task.Run(stderr.Text);
+        return Fail(tail.Length > 0 && !message.Contains(tail, StringComparison.Ordinal) ? message + " ffmpeg said: " + tail : message);
+    }
+
+    private static void KillAndClean(Process? process, string partPath)
+    {
+        if (process != null)
+            FfmpegTools.Kill(process);
+        try
+        {
+            if (File.Exists(partPath))
+                File.Delete(partPath);
+        }
+        catch (IOException)
+        {
+            // still held for a moment: it is only the partial file
+        }
+    }
+
+    private static ExportResult Fail(string message) => new(ExportOutcome.Failed, message);
+
+    public static string FormatDuration(TimeSpan t) =>
+        t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
+}

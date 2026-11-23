@@ -27,6 +27,15 @@ public enum SurfaceState
 /// <summary>A mouse position over the viewer's native window, in the window's own device pixels (origin top left), plus the Shift and Ctrl keys.</summary>
 public readonly record struct SurfacePointer(float X, float Y, bool Shift, bool Ctrl = false, bool Alt = false);
 
+/// <summary>The outcome of <see cref="VideoSurface.RenderAndRead"/>.</summary>
+public enum FrameReadResult
+{
+    Done,
+    /// <summary>A still image of the frame is still loading: nothing was drawn, try again.</summary>
+    ImagesLoading,
+    Failed,
+}
+
 /// <summary>
 /// A native child window (like the timeline canvas) that shows decoded pictures through an <see cref="IPreviewRenderer"/>: the GPU textures of
 /// <see cref="SparkyEdit.PlaybackPipeline.VideoAndImageDecoding.VideoDecoderService"/>, drawn without a copy.
@@ -37,13 +46,16 @@ public readonly record struct SurfacePointer(float X, float Y, bool Shift, bool 
 public sealed class VideoSurface : NativeControlHost
 {
     private IntPtr _hwnd = IntPtr.Zero;
+
+    /// <summary>The native window the surface draws into (zero before it exists). For asking which monitor it is on.</summary>
+    public IntPtr WindowHandle => _hwnd;
     private IPreviewRenderer? _renderer;
     private uint _pixelW, _pixelH;
 
     public SurfaceState State { get; private set; } = SurfaceState.Pending;
     public string? FailureReason { get; private set; }
 
-    /// <summary>Name of the backend that is drawing ("Diligent D3D11"); empty until the surface is ready.</summary>
+    /// <summary>Name of the backend that is drawing ("Diligent D3D12" or "Diligent D3D11"); empty until the surface is ready.</summary>
     public string BackendName { get; private set; } = string.Empty;
 
     /// <summary>Name of the GPU that decodes (cached when the renderer starts, so the UI thread never has to ask the decoder service); empty until ready.</summary>
@@ -52,12 +64,11 @@ public sealed class VideoSurface : NativeControlHost
     /// <summary>Raised on the UI thread when <see cref="State"/> changes.</summary>
     public event Action? StateChanged;
 
-    // The renderer AND the video decoder share one D3D11 device and one immediate context (zero copy), so decoding a picture and drawing it
-    // must never interleave with another thread's decode or draw. Every call into the renderer holds this lock, and so does the decoding that
-    // feeds it (DecodeAndPresent). The thread that draws is the preview worker while scrubbing and the playback engine's presenter while playing
-    // (PresenterOwns); the UI thread only takes the lock for a resize, a clear or tearing the window down. Nobody ever waits for another thread
-    // to do something while holding it, so it cannot deadlock.
-    private static readonly object _renderLock = new(); // ONE lock for every surface: the camera viewer and the scene viewer share the decoder's device and context
+    // ONE thread owns the GPU: RenderThread. Every call into the renderer, and the decoding that feeds it (DecodeAndPresent), runs there as one job, so there is no lock
+    // any more and nothing ever waits for "the other viewer": the camera viewer's worker / presenter hand a whole frame to the render thread (Invoke), the UI thread hands
+    // it state and never waits for a frame (Post), and the Scene Viewer's frames go through a latest-wins slot (SceneViewerPanelControl). The fields below that the
+    // renderer touches (_renderer, _canvasBlank, _rendererOverlay, _pixelW/_pixelH) are only read or written on the render thread.
+    private bool _canvasBlank = true; // what the canvas holds is NOT a finished picture (cleared / nothing drawn): Copy Frame then returns black. Render thread only.
     private volatile bool _presenterOwns;
 
     /// <summary>
@@ -94,23 +105,41 @@ public sealed class VideoSurface : NativeControlHost
 
     /// <summary>
     /// Sets the on-screen controls (see <see cref="IPreviewRenderer.SetOverlay"/>). It is drawn with the NEXT picture; call <see cref="RedrawOverlay"/>
-    /// to show it on the picture that is already there. UI thread (waits for a frame that is being drawn right now).
+    /// to show it on the picture that is already there. UI thread: returns at once, the render thread applies it.
     /// </summary>
     public void SetOverlay(IReadOnlyList<OverlayQuad> quads)
     {
-        lock (_renderLock)
+        Volatile.Write(ref _appliedOverlay, quads);
+        RenderThread.Post(ApplyWantedOverlay);
+    }
+
+    // Render thread: gives the renderer the newest overlay the viewer asked for (when it does not hold it yet)
+    private void ApplyWantedOverlay()
+    {
+        IReadOnlyList<OverlayQuad>? wanted = Volatile.Read(ref _appliedOverlay);
+        if (_renderer == null || State != SurfaceState.Ready || wanted == null || ReferenceEquals(_rendererOverlay, wanted))
+            return;
+        _renderer.SetOverlay(wanted);
+        _rendererOverlay = wanted;
+    }
+
+    /// <summary>The viewer's zoom and pan (see <see cref="IPreviewRenderer.SetViewTransform"/>); shown with the next picture or <see cref="RedrawOverlay"/>. Returns at once.</summary>
+    public void SetViewTransform(double zoom, double panX, double panY)
+    {
+        RenderThread.Post(() =>
         {
             if (_renderer == null || State != SurfaceState.Ready)
                 return;
-            _renderer.SetOverlay(quads);
-            _appliedOverlay = quads;
-        }
+            _renderer.SetViewTransform(zoom, panX, panY);
+        });
     }
 
-    // The overlay list the renderer holds right now (compared by reference: the viewer builds a new list whenever the controls change)
+    // The overlay list the viewer asked for last (compared by reference: the viewer builds a new list whenever the controls change). Any thread.
     private IReadOnlyList<OverlayQuad>? _appliedOverlay;
+    // The overlay list the renderer really holds. Render thread only.
+    private IReadOnlyList<OverlayQuad>? _rendererOverlay;
 
-    /// <summary>True when the renderer already holds exactly this overlay list. No lock: safe to ask from the UI thread while a frame is drawn.</summary>
+    /// <summary>True when this is the overlay list the viewer asked for last (the renderer gets it before its next draw). Safe to ask from any thread.</summary>
     public bool HoldsOverlay(IReadOnlyList<OverlayQuad> quads) => ReferenceEquals(Volatile.Read(ref _appliedOverlay), quads);
 
     private double _refreshHz;
@@ -145,21 +174,27 @@ public sealed class VideoSurface : NativeControlHost
 
     /// <summary>
     /// Draws the picture that is on screen again so a changed overlay shows up. Does nothing while the playback presenter draws (its next picture
-    /// has the overlay). UI thread.
+    /// has the overlay). UI thread: returns at once; many calls before the render thread gets to it become one redraw.
     /// </summary>
     public void RedrawOverlay()
     {
         if (_presenterOwns)
             return;
+        if (Interlocked.Exchange(ref _redrawQueued, 1) != 0)
+            return;
 
-        lock (_renderLock)
+        RenderThread.Post(() =>
         {
+            Volatile.Write(ref _redrawQueued, 0);
             if (_renderer == null || State != SurfaceState.Ready)
                 return;
-            SyncSize();
+            ApplyWantedOverlay();
+            SyncSizeFromWindow();
             _renderer.Redraw();
-        }
+        });
     }
+
+    private int _redrawQueued;
 
     /// <summary>
     /// Raised (on the drawing thread, inside the render lock, right after the picture was drawn) with what the camera viewer just showed: the scene and the
@@ -170,17 +205,86 @@ public sealed class VideoSurface : NativeControlHost
     /// <summary>false for a surface that only mirrors (the scene viewer): its frames are not published.</summary>
     public bool PublishesFrames { get; set; } = true;
 
-    /// <summary>Runs <paramref name="action"/> with the Diligent renderer under the render lock, after fitting the swap chain to the window. False when there is none (yet). UI thread.</summary>
+    /// <summary>
+    /// PLAYBACK ENGINE (any thread): uploads an imported 3D model to this viewer's renderer as its own small render thread job, ahead of the clip that draws it,
+    /// so the scene change does not pay for the upload (vertex buffers + texture + mip chain) inside a frame. Not urgent: a frame waiting for the thread goes first.
+    /// </summary>
+    public void WarmModel(SparkyEdit.PlaybackPipeline.SceneComposition.ModelData model)
+    {
+        RenderThread.Invoke(() =>
+        {
+            if (_renderer is DiligentRenderer diligent && State == SurfaceState.Ready)
+                diligent.WarmModel(model);
+        }, urgent: false);
+    }
+
+    private static readonly List<VideoSurface> s_liveSurfaces = [];   // surfaces that have a renderer (registered in EnsureRenderer, removed when it is disposed)
+
+    /// <summary>
+    /// ANY THREAD, does not wait: uploads part of an imported model on the render thread for about <paramref name="budgetMs"/> ms (a slice), then calls <paramref name="done"/>
+    /// on a pool thread with true when the model is fully resident, false when it needs another slice (or the renderer is not ready). Not urgent: queued behind the viewers' own frames.
+    /// </summary>
+    public void PostWarmModelStep(SparkyEdit.PlaybackPipeline.SceneComposition.ModelData target, double budgetMs, Action<bool> done)
+    {
+        RenderThread.Post(() =>
+        {
+            // EVERY viewer that has a renderer (camera viewer + Scene Viewer): each keeps its own GPU copy of a model and uploads it on its first draw otherwise, and both draw on this one render thread
+            bool complete = true, any = false;
+            try
+            {
+                VideoSurface[] all;
+                lock (s_liveSurfaces)
+                    all = [.. s_liveSurfaces];
+                foreach (VideoSurface surface in all)
+                {
+                    if (surface._renderer is DiligentRenderer diligent && surface.State == SurfaceState.Ready)
+                    {
+                        any = true;
+                        complete &= diligent.WarmModelStep(target, budgetMs);
+                    }
+                }
+                if (!any)
+                    complete = false;
+            }
+            catch (Exception ex)
+            {
+                SparkyLogger.Log("Warming a 3D model failed: " + ex.Message, "Renderer", HitchLog.Group);
+                complete = true; // do not retry a model that throws
+            }
+            ThreadPool.QueueUserWorkItem(_ => done(complete));
+        }, urgent: false);
+    }
+
+    /// <summary>Runs <paramref name="action"/> with the Diligent renderer on the render thread (and waits for it), after fitting the swap chain to the window. False when there is none (yet). UI thread.</summary>
     public bool WithRenderer(Action<DiligentRenderer> action)
     {
-        lock (_renderLock)
+        return RenderThread.Invoke(() =>
         {
             if (_renderer is not DiligentRenderer diligent || State != SurfaceState.Ready)
                 return false;
-            SyncSize();
+            SyncSizeFromWindow();
             action(diligent);
             return true;
-        }
+        });
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/> with the Diligent renderer on the render thread WITHOUT waiting for it: the caller (the Scene Viewer's display callback on the UI
+    /// thread) goes on at once. <paramref name="action"/> is not called when there is no renderer (yet); <paramref name="skipped"/> is then called instead. Both run on the render thread.
+    /// </summary>
+    public void PostToRenderer(Action<DiligentRenderer> action, Action? skipped = null)
+    {
+        RenderThread.Post(() =>
+        {
+            if (_renderer is not DiligentRenderer diligent || State != SurfaceState.Ready)
+            {
+                skipped?.Invoke();
+                return;
+            }
+            SyncSizeFromWindow();
+            ApplyWantedOverlay();
+            action(diligent);
+        });
     }
 
     #region Mouse
@@ -231,6 +335,18 @@ public sealed class VideoSurface : NativeControlHost
         ReleaseCapture();
     }
 
+    /// <summary>
+    /// Takes the mouse WITHOUT a button being down (the Blender-style G / S / R transforms follow the mouse until a click): moves keep arriving even
+    /// outside the window. The click that ends it is reported as a normal press (<see cref="OnPress"/>), so the owner calls <see cref="EndCapture"/> there.
+    /// </summary>
+    public void BeginCapture()
+    {
+        if (_captured || _hwnd == IntPtr.Zero)
+            return;
+        _captured = true;
+        SetCapture(_hwnd);
+    }
+
     private bool _captured;
     private bool _trackingLeave;
 
@@ -253,6 +369,8 @@ public sealed class VideoSurface : NativeControlHost
         }
     }
 
+    private int _resizeQueued;
+
     private bool _cursorIsMove;
     private ViewerCursor _lastMoveShape;
 
@@ -268,6 +386,7 @@ public sealed class VideoSurface : NativeControlHost
                 ViewerCursor.SizeNs => IDC_SIZENS,
                 ViewerCursor.SizeWe => IDC_SIZEWE,
                 ViewerCursor.Rotate => IDC_HAND,
+                ViewerCursor.Cross => IDC_CROSS,
                 _ => IDC_SIZEALL,
             };
             SetCursor(LoadCursor(IntPtr.Zero, id));
@@ -282,70 +401,338 @@ public sealed class VideoSurface : NativeControlHost
 
     #endregion
 
-    /// <summary>Black. UI thread.</summary>
+    /// <summary>Black. UI thread: returns at once.</summary>
     public void Clear()
     {
-        lock (_renderLock)
+        RenderThread.Post(() =>
         {
             if (State != SurfaceState.Ready || _renderer == null)
                 return;
-            SyncSize();
+            SyncSizeFromWindow();
             _renderer.Clear();
+            _canvasBlank = true;
             if (PublishesFrames)
                 FramePresented?.Invoke(null, Array.Empty<RenderItem>());
-        }
+        });
     }
 
     /// <summary>
     /// WORKER / PRESENTER THREAD (never the UI thread: it follows the window size with GetClientRect, not Avalonia's Bounds).
-    /// Decodes every layer of <paramref name="scene"/> and draws them, in ONE critical section: the decoded textures are borrowed from the decoder
-    /// and shared with the renderer's device, so nothing else may decode or draw between the two steps.
+    /// Decodes every layer of <paramref name="scene"/> and draws them, as ONE render thread job: the decoded textures are borrowed from the decoder
+    /// and shared with the renderer's device, so nothing else may decode or draw between the two steps. The caller waits for the job.
     /// <paramref name="stillWanted"/> is asked after decoding and before drawing; when it says no (the plan changed meanwhile) nothing is drawn and
     /// false is returned. Also false when the renderer is gone. With no layer decoded the surface is cleared to black.
     /// </summary>
-    public bool DecodeAndPresent(RenderScene scene, IReadOnlyList<LayerSource> sources, List<RenderItem> items, Func<bool>? stillWanted, out DecodeSummary summary, IReadOnlyList<OverlayQuad>? overlay = null)
+    public bool DecodeAndPresent(RenderScene scene, IReadOnlyList<LayerSource> sources, List<RenderItem> items, Func<bool>? stillWanted, out DecodeSummary summary, IReadOnlyList<OverlayQuad>? overlay = null, bool asyncPresent = false)
     {
-        lock (_renderLock)
+        long probeWaitFrom = LockProbe.On ? Stopwatch.GetTimestamp() : 0;
+        DecodeSummary decoded = default;
+        long hitchQueued = Stopwatch.GetTimestamp();
+        double hitchQueueMs = 0, hitchDecodeMs = 0, hitchDrawMs = 0;
+        bool result = RenderThread.Invoke(() =>
         {
-            summary = default;
+            hitchQueueMs = HitchLog.Ms(hitchQueued);   // how long this job waited for the render thread (another job was running: Scene Viewer, an upload, a readback...)
+            long hitchStart = Stopwatch.GetTimestamp();
+            long probeInside = LockProbe.On ? Stopwatch.GetTimestamp() : 0;
+            decoded = default;
             if (_renderer == null || State != SurfaceState.Ready)
                 return false;
+            if (stillWanted != null && !stillWanted())
+                return false; // the plan changed while this job waited for the render thread: do not decode for nothing
 
-            summary = LayerDecoder.DecodeScene(scene, sources, items);
+            // The preview worker (asyncPresent) never waits for a text look that needs new glyph pictures: it shows the old one and the look is built in the background.
+            // The playback presenter and the export wait for it. (The flag belongs to the thread that decodes, which is the render thread now.)
+            TextRasterizer.AllowStaleOnThisThread = asyncPresent;
+            decoded = LayerDecoder.DecodeScene(scene, sources, items, keepLoadingStills: true, renderer: _renderer); // the viewer: a text being typed keeps its old picture until the new one is loaded
+            hitchDecodeMs = HitchLog.Ms(hitchStart);
+            long hitchDrawStart = Stopwatch.GetTimestamp();
+            long probeDecoded = LockProbe.On ? Stopwatch.GetTimestamp() : 0;
             if (stillWanted != null && !stillWanted())
                 return false;
 
-            // The on-screen controls of THIS picture, set here (inside the lock we already hold) instead of by the UI thread
-            if (overlay != null && !ReferenceEquals(_appliedOverlay, overlay))
+            // The on-screen controls of THIS picture, set here (in the same job) instead of by a separate one
+            if (overlay != null && !ReferenceEquals(_rendererOverlay, overlay))
             {
                 _renderer.SetOverlay(overlay);
-                _appliedOverlay = overlay;
+                _rendererOverlay = overlay;
+                Volatile.Write(ref _appliedOverlay, overlay); // the renderer holds it now: HoldsOverlay says so (a newer SetOverlay of the viewer simply asks again)
             }
 
             SyncSizeFromWindow();
-            if (items.Count == 0)
-                _renderer.Clear();
-            else
-                _renderer.Render(scene.CanvasWidth, scene.CanvasHeight, items, scene.Environment);
+            // asyncPresent (the preview worker while scrubbing): the swap chain Present runs on the renderer's presenter thread, so this job ends as soon as the
+            // frame is recorded and submitted. A synchronous Present waited for the display on the render thread (measured 4-9 ms of a 9-11 ms hold), and the Scene Viewer's frame, which
+            // runs on the same thread now, had to wait for it. Everything else (playback pacing, export, overlay redraws) keeps presenting synchronously.
+            DiligentRenderer? asyncRenderer = asyncPresent ? _renderer as DiligentRenderer : null;
+            bool asyncOn = asyncRenderer != null && asyncRenderer.SetAsyncPresent(true);
+            try
+            {
+                // A Sky clip paints the whole picture by itself: a frame with only a camera and a sky (no layers) is still drawn, not cleared to black
+                if (IsBlankScene(scene, items))
+                    _renderer.Clear();
+                else
+                    _renderer.Render(scene.CanvasWidth, scene.CanvasHeight, items, scene.Environment);
+            }
+            finally
+            {
+                if (asyncOn)
+                    asyncRenderer!.SetAsyncPresent(false);
+            }
+            hitchDrawMs = HitchLog.Ms(hitchDrawStart);
+            _canvasBlank = IsBlankScene(scene, items);
+            _shownScene = scene;
+            _shownSources = [.. sources]; // what the viewer shows now, so a background read (Track) can put it back on the canvas
+            if (LockProbe.On)
+            {
+                double present = 0;
+                if (asyncOn)
+                {
+                    asyncRenderer!.TakeAsyncPresentStats(out double pSum, out _, out int pCount); // the Presents that finished on the presenter thread since the last frame
+                    present = pCount > 0 ? pSum / pCount : 0;
+                }
+                else if (_renderer is DiligentRenderer probed && probed.TryGetFrameStats(out DiligentRenderer.FrameStats stats))
+                    present = stats.PresentMs;
+                LockProbe.Worker(ProbeMs(probeInside - probeWaitFrom), ProbeMs(probeDecoded - probeInside), ProbeMs(Stopwatch.GetTimestamp() - probeDecoded), present);
+            }
             if (PublishesFrames)
                 FramePresented?.Invoke(scene, items);
             return true;
+        }, urgent: false);
+        summary = decoded;
+        double hitchTotal = HitchLog.Ms(hitchQueued);
+        if (hitchTotal > 20.0)
+        {
+            string present = _renderer is DiligentRenderer hitchRenderer && hitchRenderer.TryGetFrameStats(out DiligentRenderer.FrameStats hitchStats)
+                ? $", Present {hitchStats.PresentMs:F1} ms; native CPU: shadow setup {hitchStats.ShadowMs:F1}, canvas pass {hitchStats.CanvasMs:F1}, overlay {hitchStats.OverlayMs:F1}, GPU wait {hitchStats.WaitMs:F1}, SR_EndFrame {hitchStats.TotalMs:F1}, {hitchStats.Draws} draws"
+                  + (hitchStats.GpuState == 2 ? $"; GPU (a few frames ago): scene {hitchStats.GpuSceneMs:F2}, blit {hitchStats.GpuBlitMs:F2}, total {hitchStats.GpuTotalMs:F2} ms" : "")
+                : "";
+            HitchLog.Write("Slow frame job", $"total {hitchTotal:F1} ms = waited for the render thread {hitchQueueMs:F1} + decode/prepare {hitchDecodeMs:F1} + draw/present {hitchDrawMs:F1}{present}; "
+                + $"{scene.Layers.Count} layers; async present {asyncPresent}");
+        }
+        return result;
+    }
+
+    private RenderScene? _shownScene;
+    private LayerSource[]? _shownSources;
+
+    /// <summary>
+    /// True when the frame has nothing to draw at all: no picture items AND no Sky clip. A Sky paints the backdrop (and the weather) by itself, so a timeline with only a
+    /// Camera and a Sky clip is a finished picture, not a black frame.
+    /// </summary>
+    private static bool IsBlankScene(RenderScene scene, IReadOnlyCollection<RenderItem> items) => items.Count == 0 && scene.Environment.Sky == null;
+
+    /// <summary>
+    /// Render thread, inside the job of <see cref="RenderAndRead"/>: draws the picture the viewer was showing again, because the read just drew ANOTHER frame into the same canvas
+    /// (Track follows the subject through other moments of the video) and the next present or overlay redraw would show that frame: a glitching, unmasked preview.
+    /// </summary>
+    private void RestoreShownPicture(DiligentRenderer renderer)
+    {
+        if (_shownScene is not { } scene || _shownSources is not { } sources)
+            return;
+        try
+        {
+            var back = new List<RenderItem>();
+            TextRasterizer.AllowStaleOnThisThread = true;
+            LayerDecoder.DecodeScene(scene, sources, back, keepLoadingStills: true, renderer: renderer);
+            if (IsBlankScene(scene, back))
+                renderer.Clear();
+            else
+                renderer.Render(scene.CanvasWidth, scene.CanvasHeight, back, scene.Environment);
+            _canvasBlank = IsBlankScene(scene, back);
+        }
+        catch (Exception)
+        {
+            // the next normal frame of the viewer replaces the canvas anyway
         }
     }
 
-    /// <summary>Presenter thread: resizes the swapchain to the native window (GetClientRect is safe on any thread). Caller holds the lock.</summary>
-    private void SyncSizeFromWindow()
+    private static double ProbeMs(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+
+    private int _presentWaiters; // threads inside WaitPresentIdle: the renderer must not be disposed while one of them is in the native wait
+
+    /// <summary>
+    /// PREVIEW WORKER, WITHOUT the render lock: waits until the last frame it presented asynchronously has finished presenting (at most 25 ms). The worker calls it before it takes the lock
+    /// for its next frame, so the wait for the display happens here, with the lock free for the Scene Viewer, instead of inside the lock. Cheap when nothing is pending.
+    /// </summary>
+    public void WaitPresentIdle()
+    {
+        Interlocked.Increment(ref _presentWaiters);
+        try
+        {
+            if (Volatile.Read(ref _renderer) is DiligentRenderer diligent && diligent.PresentBusy())
+                diligent.WaitPresentIdle(25);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _presentWaiters);
+        }
+    }
+
+    /// <summary>
+    /// EXPORT (worker thread, never the UI thread): decodes and draws <paramref name="scene"/> like <see cref="DecodeAndPresent"/>, then reads the
+    /// finished canvas back into <paramref name="bgra"/> (BGRA8, top row first, width * 4 bytes per row), all in ONE render thread job so nothing else
+    /// can draw between the picture and its readback. A frame without any layer is black. The viewer's controls are not part of the canvas.
+    /// <see cref="FrameReadResult.ImagesLoading"/>: a still image of the frame is not loaded yet and nothing was drawn (ask again in a moment), unless
+    /// <paramref name="drawWhileLoading"/> says to draw the frame without it.
+    /// </summary>
+    public FrameReadResult RenderAndRead(RenderScene scene, IReadOnlyList<LayerSource> sources, List<RenderItem> items, bool drawWhileLoading,
+                                         ref byte[]? bgra, out int width, out int height, out DecodeSummary summary, out string? error, bool restoreShownPicture = false, bool finalQuality = false)
+    {
+        byte[]? buffer = bgra;
+        int w = scene.CanvasWidth, h = scene.CanvasHeight;
+        string? err = null;
+        DecodeSummary decoded = default;
+
+        FrameReadResult outcome = RenderThread.Invoke(() =>
+        {
+            if (_renderer is not DiligentRenderer renderer || State != SurfaceState.Ready)
+            {
+                err = "The viewer is not ready (Direct3D is not running), so nothing can be rendered.";
+                return FrameReadResult.Failed;
+            }
+
+            TextRasterizer.AllowStaleOnThisThread = false; // an export waits for every glyph picture
+            decoded = LayerDecoder.DecodeScene(scene, sources, items, renderer: renderer);
+            if (!drawWhileLoading && decoded.FirstError != null && decoded.FirstError.StartsWith("Loading image", StringComparison.Ordinal))
+                return FrameReadResult.ImagesLoading;
+
+            SyncSizeFromWindow();
+
+            if (IsBlankScene(scene, items))
+            {
+                bool offscreenBlank = restoreShownPicture && renderer.SetOffscreen(true);
+                try
+                {
+                    renderer.Clear();
+                    _canvasBlank = true;
+                    bool filled = FillBlack(renderer, ref buffer, scene, out w, out h, out err);
+                    if (restoreShownPicture)
+                        RestoreShownPicture(renderer);
+                    return filled ? FrameReadResult.Done : FrameReadResult.Failed;
+                }
+                finally
+                {
+                    if (offscreenBlank)
+                        renderer.SetOffscreen(false);
+                }
+            }
+
+            // A background read (Track): the other moment of the video is drawn into the canvas only. Nothing is blitted to the window, so the viewer never shows it (it flickered
+            // between the tracked frames and the picture shown before). The canvas is put back afterwards, also off screen, so the next normal present shows the right picture.
+            bool offscreen = restoreShownPicture && renderer.SetOffscreen(true);
+            bool finalOn   = finalQuality && renderer.SetFinalQuality(true); // export: the multi pass effect chain runs at the source's own size
+            try
+            {
+                renderer.Render(scene.CanvasWidth, scene.CanvasHeight, items, scene.Environment);
+                _canvasBlank = false;
+                if (!renderer.TryReadCanvas(ref buffer, out w, out h))
+                {
+                    err = renderer.ReadbackError;
+                    if (restoreShownPicture)
+                        RestoreShownPicture(renderer);
+                    return FrameReadResult.Failed;
+                }
+                if (restoreShownPicture)
+                    RestoreShownPicture(renderer);
+            }
+            finally
+            {
+                if (offscreen)
+                    renderer.SetOffscreen(false);
+                if (finalOn)
+                    renderer.SetFinalQuality(false);
+            }
+            return FrameReadResult.Done;
+        }, urgent: false);
+
+        bgra = buffer;
+        width = w;
+        height = h;
+        error = err;
+        summary = decoded;
+        return outcome;
+    }
+
+    /// <summary>
+    /// COPY FRAME (UI thread, waits for the render thread): the picture the viewer shows right now, at the project's resolution, without the on-screen controls. Reads the canvas
+    /// that the last draw produced; no new frame is drawn. Black when the viewer shows nothing.
+    /// </summary>
+    public bool TryCopyCanvas(ref byte[]? bgra, out int width, out int height, out string? error)
+    {
+        byte[]? buffer = bgra;
+        int w = 0, h = 0;
+        string? err = null;
+
+        bool ok = RenderThread.Invoke(() =>
+        {
+            if (_renderer is not DiligentRenderer renderer || State != SurfaceState.Ready)
+            {
+                err = "The viewer is not ready (Direct3D is not running).";
+                return false;
+            }
+
+            if (!_canvasBlank)
+            {
+                if (renderer.TryReadCanvas(ref buffer, out w, out h))
+                    return true;
+                err = renderer.ReadbackError;
+                return false;
+            }
+
+            if (!renderer.TryGetCanvasSize(out w, out h))
+            {
+                err = "Nothing has been drawn yet.";
+                return false;
+            }
+            return FillBlack(renderer, ref buffer, null, out w, out h, out err);
+        });
+
+        bgra = buffer;
+        width = w;
+        height = h;
+        error = err;
+        return ok;
+    }
+
+    private static bool FillBlack(DiligentRenderer renderer, ref byte[]? bgra, RenderScene? scene, out int width, out int height, out string? error)
+    {
+        error = null;
+        if (scene != null)
+        {
+            width = Math.Clamp(scene.CanvasWidth, 1, 8192);
+            height = Math.Clamp(scene.CanvasHeight, 1, 8192);
+        }
+        else if (!renderer.TryGetCanvasSize(out width, out height))
+        {
+            error = renderer.ReadbackError;
+            return false;
+        }
+
+        long needed = (long)width * height * 4;
+        if (needed > int.MaxValue)
+        {
+            error = "The picture is too big.";
+            return false;
+        }
+        if (bgra == null || bgra.Length < needed)
+            bgra = new byte[needed];
+        MemoryMarshal.Cast<byte, uint>(bgra.AsSpan(0, (int)needed)).Fill(0xFF000000u); // opaque black (BGRA, little endian)
+        return true;
+    }
+
+    /// <summary>Render thread: resizes the swapchain to the native window (GetClientRect is safe on any thread). True when it was resized.</summary>
+    private bool SyncSizeFromWindow()
     {
         IntPtr hwnd = _hwnd;
         if (_renderer == null || hwnd == IntPtr.Zero || !GetClientRect(hwnd, out RECT rect))
-            return;
+            return false;
         int w = rect.right - rect.left;
         int h = rect.bottom - rect.top;
         if (w <= 0 || h <= 0 || ((uint)w == _pixelW && (uint)h == _pixelH))
-            return;
+            return false;
         _renderer.Resize((uint)w, (uint)h);
         _pixelW = (uint)w;
         _pixelH = (uint)h;
+        return true;
     }
 
     private bool EnsureRenderer()
@@ -370,12 +757,22 @@ public sealed class VideoSurface : NativeControlHost
             return false;
         }
 
-        lock (_renderLock)
+        // Stage 8: this renderer draws the viewer (and the export through it): new effect pipelines compile in the background, a clip shows without the effect until it is ready (the export waits, see SetFinalQuality)
+        if (renderer is DiligentRenderer pipelineRenderer)
+            pipelineRenderer.SetAsyncPipelines(true);
+
+        RenderThread.Invoke(() =>
         {
             _renderer = renderer;
             _appliedOverlay = null;
+            _rendererOverlay = null;
             _pixelW = w;
             _pixelH = h;
+        });
+        lock (s_liveSurfaces)
+        {
+            if (!s_liveSurfaces.Contains(this))
+                s_liveSurfaces.Add(this);
         }
         BackendName = renderer.Name;
         DecoderName = SparkyEdit.PlaybackPipeline.VideoAndImageDecoding.VideoDecoderService.Instance.GpuName ?? string.Empty; // already started by the renderer: no wait
@@ -407,19 +804,6 @@ public sealed class VideoSurface : NativeControlHost
         return ((uint)Math.Max(1, (int)Math.Round(Bounds.Width * scale)), (uint)Math.Max(1, (int)Math.Round(Bounds.Height * scale)));
     }
 
-    /// <summary>Keeps the swapchain exactly as big as the native window.</summary>
-    private void SyncSize()
-    {
-        if (_renderer == null)
-            return;
-        (uint w, uint h) = NativeSize();
-        if (w == _pixelW && h == _pixelH)
-            return;
-        _renderer.Resize(w, h);
-        _pixelW = w;
-        _pixelH = h;
-    }
-
     #region Native window
 
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
@@ -448,14 +832,18 @@ public sealed class VideoSurface : NativeControlHost
         _buttonCapture = 0;
         _wrapX = _wrapY = 0;
         _trackingLeave = false;
-        lock (_renderLock) // waits for a frame the presenter is drawing right now; after this it sees no renderer and stops drawing
+        lock (s_liveSurfaces)
+            s_liveSurfaces.Remove(this);
+        RenderThread.Invoke(() => // runs between two frames; after this the render thread sees no renderer and stops drawing
         {
-            _renderer?.Dispose();
-            _renderer = null;
+            IPreviewRenderer? old = Interlocked.Exchange(ref _renderer, null); // (a full fence: a worker that started WaitPresentIdle before this sees the count below)
+            SpinWait.SpinUntil(() => Volatile.Read(ref _presentWaiters) == 0, 500); // a thread in WaitPresentIdle is in the native wait with this renderer: let it leave first (it waits at most 25 ms and needs no render thread)
+            old?.Dispose();
             _appliedOverlay = null;
+            _rendererOverlay = null;
             _hwnd = IntPtr.Zero;
             _pixelW = _pixelH = 0;
-        }
+        });
         BackendName = string.Empty;
         if (State == SurfaceState.Ready)
             State = SurfaceState.Pending;
@@ -493,6 +881,7 @@ public sealed class VideoSurface : NativeControlHost
     private static readonly IntPtr IDC_SIZENS = (IntPtr)32645;
     private static readonly IntPtr IDC_SIZEWE = (IntPtr)32644;
     private static readonly IntPtr IDC_HAND = (IntPtr)32649;
+    private static readonly IntPtr IDC_CROSS = (IntPtr)32515;
 
     private IntPtr HookWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
@@ -501,19 +890,17 @@ public sealed class VideoSurface : NativeControlHost
 
         if (msg == WM_SIZE && !_presenterOwns)
         {
-            // Resize with the window, then draw the current picture again so a resize never shows a stale or empty frame.
+            // Resize with the window, then draw the current picture again so a resize never shows a stale or empty frame. The render thread does both (the window
+            // procedure never waits for it); it reads the new size from the window itself, so a burst of WM_SIZE messages becomes one resize.
             // (While the presenter thread draws it picks the new size up itself before its next frame.)
-            int w = (short)(lParam.ToInt64() & 0xFFFF);
-            int h = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
-            lock (_renderLock)
+            if (Interlocked.Exchange(ref _resizeQueued, 1) == 0)
             {
-                if (_renderer != null && w > 0 && h > 0 && ((uint)w != _pixelW || (uint)h != _pixelH))
+                RenderThread.Post(() =>
                 {
-                    _renderer.Resize((uint)w, (uint)h);
-                    _pixelW = (uint)w;
-                    _pixelH = (uint)h;
-                    _renderer.Redraw();
-                }
+                    Volatile.Write(ref _resizeQueued, 0);
+                    if (_renderer != null && State == SurfaceState.Ready && SyncSizeFromWindow())
+                        _renderer.Redraw();
+                });
             }
         }
 

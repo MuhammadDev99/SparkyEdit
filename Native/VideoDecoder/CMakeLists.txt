@@ -34,6 +34,8 @@ endforeach()
 add_library(VideoDecoder SHARED
     VideoDecoder.cpp
     VideoDecoder.h
+    Tracker.cpp
+    Tracker.h
 )
 
 target_include_directories(VideoDecoder PRIVATE "${FFMPEG_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}")

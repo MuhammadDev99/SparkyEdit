@@ -19,18 +19,18 @@ internal sealed class KeyframeSceneBuilder
 {
     private const double GraphLineWidth = 1.6;
 
-    // Colours that are not theme colours (plain, non-premultiplied RGBA)
+    // Colours that are not theme colours (plain, non-premultiplied RGBA). The ones that are a white tint on the dark theme are a black tint on the light one.
     private static readonly Vector4 ProfileFill = Rgba(70, 76, 163, 255);
     private static readonly Vector4 EditedBand = Rgba(46, 255, 176, 32);
-    private static readonly Vector4 ActiveRowBand = Rgba(20, 255, 255, 255);
+    private static Vector4 ActiveRowBand => ThemeColors.IsLight ? Rgba(16, 0, 0, 0) : Rgba(20, 255, 255, 255);
     private static readonly Vector4 AnimatedRowBand = Rgba(34, 76, 163, 255);
     private static readonly Vector4 PastEndShade = Rgba(90, 0, 0, 0);
     private static readonly Vector4 SnapGuide = Rgba(220, 255, 176, 32);
     private static readonly Vector4 MarqueeFill = Rgba(40, 76, 163, 255);
-    private static readonly Vector4 GraphBack = Rgba(60, 0, 0, 0);
-    private static readonly Vector4 GraphActiveBack = Rgba(14, 255, 255, 255);
-    private static readonly Vector4 AxisLine = Rgba(34, 255, 255, 255);
-    private static readonly Vector4 ZebraBand = Rgba(10, 255, 255, 255);
+    private static Vector4 GraphBack => ThemeColors.IsLight ? Rgba(22, 0, 0, 0) : Rgba(60, 0, 0, 0);
+    private static Vector4 GraphActiveBack => ThemeColors.IsLight ? Rgba(14, 0, 0, 0) : Rgba(14, 255, 255, 255);
+    private static Vector4 AxisLine => ThemeColors.IsLight ? Rgba(46, 0, 0, 0) : Rgba(34, 255, 255, 255);
+    private static Vector4 ZebraBand => ThemeColors.IsLight ? Rgba(10, 0, 0, 0) : Rgba(10, 255, 255, 255);
 
     private static readonly double[] AxisLevels = [0.0, 0.5, 1.0];
 
@@ -95,7 +95,10 @@ internal sealed class KeyframeSceneBuilder
 
         back.Rect(0, (float)top, (float)w, (float)h, Col(ThemeColors.Neutral[2]));
 
-        // Past the last frame of the clip: shaded
+        // Before the first frame and past the last frame of the clip: shaded
+        double start = s.X(0);
+        if (start > 0)
+            back.Rect(0, (float)top, (float)Math.Min(w, start), (float)h, PastEndShade);
         double end = s.X(s.Duration - 1);
         if (end < w)
             back.Rect((float)Math.Max(0, end), (float)top, (float)(w - Math.Max(0, end)), (float)h, PastEndShade);
@@ -106,11 +109,15 @@ internal sealed class KeyframeSceneBuilder
         double first = s.FirstTick(step);
         Vector4 tick = Col(ThemeColors.Neutral[8]);
         Vector4 label = Col(ThemeColors.Neutral[10]);
-        for (double f = first; f <= s.Duration - 1 && s.X(f) <= w; f += step)
+        for (double f = first; s.X(f) <= w; f += step)
         {
+            // Local time only has labels inside the clip; global time has them anywhere on the timeline (the view can reach past the clip)
+            int shown = (int)Math.Round(f) + s.TimeOffset;
+            if (shown < 0 || (!s.GlobalTime && (f < 0 || f > s.Duration - 1)))
+                continue;
             double x = Math.Round(s.X(f)) + 0.5;
             content.Line((float)x, (float)(top + h - 7), (float)x, (float)(top + h - 1), tick, 1);
-            string text = Timecode.FormatRuler((int)Math.Round(f) + s.TimeOffset, s.Fps, step);
+            string text = Timecode.FormatRuler(shown, s.Fps, step);
             content.Text(text, (float)x, (float)(top + 3), 10, label, SceneTextAlign.Center); // centered over its tick
         }
     }
@@ -163,10 +170,12 @@ internal sealed class KeyframeSceneBuilder
             return;
         }
 
-        // Alt-drag: the segments are drawn between the keys as they will be once the copies land (originals stay), like the graph track does
+        // While keys are dragged (moved, or Alt-dragged as copies) the segments are drawn between the keys as they will be once the drag lands, like the graph track does:
+        // a key dragged past its neighbour changes which keys are next to each other, and so which segments are flat (no line = a gap) - not only after the drop
         IReadOnlyList<Keyframe> segKeys = keys;
         IReadOnlyList<int>? origins = null;
-        if (s.Drag == KeyframeDrag.Keys && s.DragMoved && s.DragCopy && s.DragDelta != 0)
+        bool previewed = s.Drag == KeyframeDrag.Keys && s.DragMoved && s.DragDelta != 0;
+        if (previewed)
             (segKeys, _, origins) = s.PreviewKeys(row);
 
         // Segments between neighbouring keys: solid blue = the value moves (Linear), dashed grey = it stays (Hold)
@@ -174,8 +183,9 @@ internal sealed class KeyframeSceneBuilder
         keys = segKeys;
         for (int i = 0; i + 1 < keys.Count; i++)
         {
-            double xa = s.X(s.DisplayFrame(row, keys[i]));
-            double xb = s.X(s.DisplayFrame(row, keys[i + 1]));
+            // (previewed keys already sit at their dragged frames: shifting them again would move them twice)
+            double xa = s.X(previewed ? keys[i].Frame : s.DisplayFrame(row, keys[i]));
+            double xb = s.X(previewed ? keys[i + 1].Frame : s.DisplayFrame(row, keys[i + 1]));
             if (xb < xa)
                 (xa, xb) = (xb, xa);
 
@@ -192,7 +202,7 @@ internal sealed class KeyframeSceneBuilder
 
             (bool segSelected, bool segHovered) = s.SegState(row, rowIndex, keys, i, origins?[i]);
             bool hold = keys[i].Out == Interpolation.Hold;
-            if (!hold && keys[i].Curve is { } curve && !KeyframeViewState.IsFlat(keys[i], keys[i + 1]))
+            if (!hold && s.CurveOf(row, keys, i) is { } curve && !KeyframeViewState.IsFlat(keys[i], keys[i + 1]))
                 SpeedProfile(content, curve, xa, xb, row, w, segSelected, segHovered);
             if (segSelected)
                 content.Rect((float)cxa, (float)(row.Y + 2), bandW, bandH, Col(ThemeColors.Warning[7], 0.14), radius: 3);
@@ -591,7 +601,8 @@ internal sealed class KeyframeSceneBuilder
                 overlay.Line((float)sx, 0, (float)sx, (float)s.Height, SnapGuide, 1);
         }
 
-        if (s.Playhead >= 0 && s.Playhead <= s.Duration - 1)
+        // The playhead is drawn wherever it is in view (it may lie before or after the clip when the lanes are wider than the clip)
+        if (s.Playhead >= 0 || s.LinkedToTimeline)
         {
             double x = Math.Round(s.X(s.Playhead)) + 0.5;
             if (x >= 0 && x <= s.Width)

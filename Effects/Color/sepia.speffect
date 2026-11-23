@@ -1,0 +1,18 @@
+{
+  "id": "sepia",
+  "name": "Sepia",
+  "description": "An old-photograph brown tone.",
+  "category": "Color",
+  "shader": "sepia.hlsl",
+  "params": [
+    {
+      "name": "Amount",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

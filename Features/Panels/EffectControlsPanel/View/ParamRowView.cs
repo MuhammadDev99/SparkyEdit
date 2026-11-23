@@ -2,9 +2,12 @@ namespace SparkyEdit.EffectControlsPanel;
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using SparkyEdit.Helpers;
 using SparkyEdit.Themes;
 using SparkyEdit.TimelinePanel.Core;
@@ -15,6 +18,9 @@ using System.Collections.Generic;
 internal interface IParamEditor
 {
     void Commit(EffectRef fx, string key, ParamValue value, Components mask);
+
+    /// <summary>Several parameters of one effect as ONE undo step.</summary>
+    void CommitMany(EffectRef fx, IReadOnlyList<(string Key, ParamValue Value, Components Mask)> values, string label);
 
     // A drag: nothing is written until EndScrub(true)
     void BeginScrub(EffectRef fx, string key);
@@ -27,6 +33,12 @@ internal interface IParamEditor
     /// <summary>Delete the keys (active and dormant) of one parameter, or of the whole effect when key is null. The value shown now stays.</summary>
     void ClearKeyframes(EffectRef fx, string? key);
     void SetSectionEnabled(EffectRef fx, bool enabled);
+
+    /// <summary>Takes an effect of the Effects panel off the selected clips (the trash button of its section). One undo step.</summary>
+    void RemoveEffect(EffectRef fx);
+
+    /// <summary>Moves an effect of the Effects panel up (delta &lt; 0: drawn sooner) or down (delta &gt; 0: drawn later) among the effects of the selected clips. One undo step.</summary>
+    void MoveEffect(EffectRef fx, int delta);
 
     /// <summary>The row the keyboard shortcuts act on (last hovered or pressed).</summary>
     void SetActive(EffectRef fx, string key);
@@ -62,6 +74,7 @@ internal sealed class ParamRowView : Grid
     private VectorField? _vector;
     private CheckStateButton? _toggle;
     private Border? _choice;
+    private Popup? _choicePopup;
     private TextBlock? _choiceText;
     private ColorField? _color;
 
@@ -158,7 +171,7 @@ internal sealed class ParamRowView : Grid
         _def = def;
         _editor = editor;
 
-        bool vector = def.Kind is ParamKind.Vector2 or ParamKind.Vector3 or ParamKind.Color; // a colour is a row of three fields like a vector
+        bool vector = def.Kind is ParamKind.Vector2 or ParamKind.Vector3 or ParamKind.Color; // a colour is a row of four fields (R G B A) like a vector
         bool animatable = def.Animatable;
         bool graphable = animatable && def.IsInterpolable;
 
@@ -462,26 +475,173 @@ internal sealed class ParamRowView : Grid
                     VerticalAlignment = VerticalAlignment.Center,
                     Child = _choiceText,
                 };
-                // A click steps to the next choice (a dropdown could not extend over the native viewer anyway)
+                _choicePopup = new Popup
+                {
+                    PlacementTarget = _choice,
+                    Placement = PlacementMode.BottomEdgeAlignedLeft,
+                    IsLightDismissEnabled = true,
+                    WindowManagerAddShadowHint = false,
+                };
+                // Every choice list is one dropdown: a click opens it (the font list is the same dropdown, drawn in the fonts)
                 _choice.PointerPressed += (_, e) =>
                 {
                     if (!_choice.IsEffectivelyEnabled || !e.GetCurrentPoint(_choice).Properties.IsLeftButtonPressed)
                         return;
-                    int count = Math.Max(1, _def.Choices?.Count ?? 1);
-                    int next = ((int)Math.Round(_value.X) + 1) % count;
-                    _editor.Commit(_fx, _def.Key, new ParamValue(next), Components.X);
                     e.Handled = true;
+                    if (_choicePopup.IsOpen)
+                        _choicePopup.IsOpen = false;
+                    else
+                        OpenChoicePicker();
                 };
-                return _choice;
+                // Shift + wheel steps through the choices without opening the dropdown (wheel down = next)
+                _choice.PointerWheelChanged += (_, e) =>
+                {
+                    if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift) || !_choice.IsEffectivelyEnabled)
+                        return;
+                    e.Handled = true; // never scroll the panel under a shift-wheel over a dropdown
+                    if (_choicePopup.IsOpen)
+                        return;
+                    double delta = Math.Abs(e.Delta.Y) > 0 ? e.Delta.Y : e.Delta.X; // Windows may report a shift-wheel as horizontal
+                    if (delta == 0)
+                        return;
+                    int count = Math.Max(1, _def.Choices?.Count ?? 1);
+                    int current = Math.Clamp((int)Math.Round(_value.X), 0, count - 1);
+                    int next = Math.Clamp(current + (delta < 0 ? 1 : -1), 0, count - 1);
+                    if (next != current)
+                        _editor.Commit(_fx, _def.Key, new ParamValue(next), Components.X);
+                };
+                return new Grid { Children = { _choice, _choicePopup } };
 
-            default: // Color: swatch + R / G / B
+            default: // Color: swatch + R / G / B / A
                 _color = new ColorField();
                 _color.ScrubStarted += () => _editor.BeginScrub(_fx, _def.Key);
                 _color.Scrubbed += (index, v) => _editor.Scrub(default(ParamValue).WithComponent(index, v), ComponentsInfo.FromIndex(index));
                 _color.ScrubEnded += commit => _editor.EndScrub(commit);
                 _color.Committed += (index, v) => _editor.Commit(_fx, _def.Key, default(ParamValue).WithComponent(index, v), ComponentsInfo.FromIndex(index));
+                _color.SwatchClicked += OpenColorPicker;
                 return _color;
         }
+    }
+
+    private bool _pickerScrubbing;
+
+    /// <summary>The colour selector window. Dragging / typing previews through one scrub (nothing is written until the pick is final), so a pick is one undo step.</summary>
+    private void OpenColorPicker()
+    {
+        byte Ch(double linear) => (byte)Math.Round(ColorField.ToSrgb(linear) * 255.0);
+        _pickerScrubbing = false;
+        ColorPickerWindow.Show(TopLevel.GetTopLevel(this) as Window, _def.Label, Ch(_value.X), Ch(_value.Y), Ch(_value.Z), (r, g, b, final) =>
+        {
+            ParamValue linear = new(ColorField.ToLinear(r), ColorField.ToLinear(g), ColorField.ToLinear(b), _value.W);
+            const Components rgb = Components.X | Components.Y | Components.Z;
+            if (!_pickerScrubbing)
+            {
+                _editor.BeginScrub(_fx, _def.Key);
+                _pickerScrubbing = true;
+            }
+            _editor.Scrub(linear, rgb);
+            if (final)
+            {
+                _editor.EndScrub(true);
+                _pickerScrubbing = false;
+            }
+        });
+    }
+
+    /// <summary>The Font parameter of a text: its entries are font family names, so they can be drawn in those fonts.</summary>
+    private bool IsFontChoice => _def.Key == "font";
+
+    private static FontFamily SafeFamily(string? name)
+    {
+        try
+        {
+            return string.IsNullOrWhiteSpace(name) ? FontFamily.Default : new FontFamily(name);
+        }
+        catch (ArgumentException)
+        {
+            return FontFamily.Default;
+        }
+    }
+
+    /// <summary>A choice list longer than this (and the fonts) gets a search box in its dropdown.</summary>
+    private const int LongChoiceCount = 8;
+
+    /// <summary>The dropdown of a choice parameter: click to choose (a long list and the fonts also get a search box). The choice is committed like any other edit (a hold key while animated).</summary>
+    private void OpenChoicePicker()
+    {
+        if (_choicePopup == null || _choice == null || _def.Choices is not { } choices)
+            return;
+
+        var shown = new List<int>(choices.Count); // the choice index of every row of the list
+        bool filling = false;
+
+        bool searchable = IsFontChoice || choices.Count > LongChoiceCount;
+        var search = searchable ? new TextBox { Watermark = "Search", FontSize = 11, MinHeight = 24, Margin = new Thickness(4) } : null;
+        var list = new ListBox { MaxHeight = IsFontChoice ? 340 : 260, FontSize = 11, Background = Brushes.Transparent };
+
+        // The font list shows every name in its own letters, so the look of a font can be judged before choosing it
+        if (IsFontChoice)
+        {
+            list.ItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock
+            {
+                Text = name,
+                FontSize = 15,
+                FontFamily = SafeFamily(name),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(2, 1),
+            });
+        }
+
+        void Fill()
+        {
+            filling = true;
+            string filter = search?.Text?.Trim() ?? string.Empty;
+            shown.Clear();
+            var names = new List<string>();
+            int current = (int)Math.Round(_value.X);
+            int selected = -1;
+            for (int i = 0; i < choices.Count; i++)
+            {
+                if (filter.Length > 0 && choices[i].IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                if (i == current)
+                    selected = names.Count;
+                shown.Add(i);
+                names.Add(choices[i]);
+            }
+            list.ItemsSource = names;
+            list.SelectedIndex = selected;
+            if (selected >= 0)
+                list.ScrollIntoView(selected);
+            filling = false;
+        }
+
+        list.SelectionChanged += (_, _) =>
+        {
+            if (filling || list.SelectedIndex < 0 || list.SelectedIndex >= shown.Count)
+                return;
+            _editor.Commit(_fx, _def.Key, new ParamValue(shown[list.SelectedIndex]), Components.X);
+            _choicePopup.IsOpen = false;
+        };
+        if (search != null)
+            search.TextChanged += (_, _) => Fill();
+
+        var panel = new StackPanel { MinWidth = Math.Max(searchable ? 200 : 120, _choice.Bounds.Width) };
+        if (search != null)
+            panel.Children.Add(search);
+        panel.Children.Add(list);
+        _choicePopup.Child = new Border
+        {
+            Background = ThemeColors.Neutral[2],
+            BorderBrush = ThemeColors.Neutral[5],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(3),
+            Child = panel,
+        };
+
+        Fill();
+        _choicePopup.IsOpen = true;
+        Dispatcher.UIThread.Post(() => (search ?? (Control)list).Focus());
     }
 
     /// <summary>
@@ -515,6 +675,12 @@ internal sealed class ParamRowView : Grid
         {
             IsVisible = row.Applies; // a parameter the selected clips do not have (corner pin points of the other kind) is hidden, not just disabled
             _value = row.Value;
+            // The panel can give a row another label than the registry's (the Pose effect shows the bone's real name): the row view is built once, so the text is refreshed here
+            if (row.Def.Label is { Length: > 0 } label && !string.Equals(_label.Text, label, StringComparison.Ordinal))
+            {
+                _label.Text = label;
+                ToolTip.SetTip(_label, label); // a long bone name is trimmed in the narrow column: the tip shows all of it
+            }
             bool readOnly = !row.IsEnabled;
 
             _label.Foreground = readOnly ? ThemeColors.Neutral[8] : row.Animated ? ThemeColors.Primary[10] : ThemeColors.Neutral[12];
@@ -560,6 +726,8 @@ internal sealed class ParamRowView : Grid
                 int index = (int)Math.Round(row.Value.X);
                 IReadOnlyList<string>? choices = _def.Choices;
                 _choiceText.Text = (row.Mixed & Components.X) != 0 ? "—" : choices != null && index >= 0 && index < choices.Count ? choices[index] : string.Empty;
+                // The shown font name is drawn in that font too (the normal font while the clips differ)
+                _choiceText.FontFamily = IsFontChoice && (row.Mixed & Components.X) == 0 && !string.IsNullOrEmpty(_choiceText.Text) ? SafeFamily(_choiceText.Text) : FontFamily.Default;
             }
 
             if (_color != null)

@@ -1,5 +1,6 @@
 namespace SparkyEdit.PlaybackPipeline.AudioOutput;
 
+using SparkyEdit.PlaybackPipeline.SceneComposition;
 using SparkyEdit.TimelinePanel;
 using SparkyEdit.TimelinePanel.Core;
 using System;
@@ -16,10 +17,10 @@ internal sealed class ScrubAudio
     public static ScrubAudio Instance { get; } = new();
 
     private static readonly bool Disabled = Environment.GetEnvironmentVariable("SPARKYEDIT_NO_SCRUB_AUDIO") == "1";
-    // One burst per frame the playhead lands on, each exactly the audio of that frame (but never shorter than 20 ms, or it is inaudible
-    // at high frame rates). SPARKYEDIT_SCRUB_MS sets a fixed length instead. Dragging backwards plays forward bursts too (easiest to
+    // One grain per frame the playhead lands on: two frames long (never shorter than 50 ms), so that the grains of neighbouring frames overlap by half
+    // and the window of each one (see AudioEngine) blends them without clicks. SPARKYEDIT_SCRUB_MS sets a fixed length instead. Dragging backwards plays forward bursts too (easiest to
     // recognise); SPARKYEDIT_SCRUB_REVERSE=1 plays them reversed, like tape.
-    private const double MinBurstMs = 20.0;
+    private const double MinBurstMs = 50.0;
     private static readonly double FixedBurstMs = double.TryParse(Environment.GetEnvironmentVariable("SPARKYEDIT_SCRUB_MS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double ms) ? ms : 0.0;
     private static readonly bool Reverse = Environment.GetEnvironmentVariable("SPARKYEDIT_SCRUB_REVERSE") == "1";
     private const double IdleReleaseMs = 500.0;  // after this long without a move the WAV files are released again
@@ -30,6 +31,7 @@ internal sealed class ScrubAudio
     private long _lastTrigger;
     private long _retryAt;
     private bool _armed;
+    private bool _wasPlaying;
     private bool _dirty;
     private AudioPlan? _plan;
 
@@ -38,9 +40,11 @@ internal sealed class ScrubAudio
         TimelineEditor.OnChange += change =>
         {
             if (change.AddedClips.Count + change.UpdatedClips.Count + change.DeletedClips.Count
-                + change.AddedTracks.Count + change.UpdatedTracks.Count + change.DeletedTracks.Count > 0)
+                + change.AddedTracks.Count + change.UpdatedTracks.Count + change.DeletedTracks.Count
+                + change.AddedTransitions.Count + change.UpdatedTransitions.Count + change.DeletedTransitions.Count > 0)
                 _dirty = true;
         };
+        SceneListener.Changed += () => _dirty = true; // the 3D listener (Scene Viewer camera) moved
     }
 
     /// <summary>Call every tick with the frame the viewer is showing (the preview frame while the needle is dragged).</summary>
@@ -56,6 +60,15 @@ internal sealed class ScrubAudio
             // Playback has its own plan and clock; just keep track of where the playhead is
             _armed = false;
             _timeline = timeline;
+            _heardFrame = frame;
+            _wasPlaying = true;
+            return;
+        }
+
+        if (_wasPlaying)
+        {
+            // Playback just stopped: the playhead coming to rest on its last frame is not a scrub (it would play a burst right after the stop)
+            _wasPlaying = false;
             _heardFrame = frame;
             return;
         }
@@ -102,7 +115,7 @@ internal sealed class ScrubAudio
         if (fps <= 0.0 || double.IsNaN(fps) || double.IsInfinity(fps))
             fps = 30.0;
 
-        double burstMs = FixedBurstMs > 0.0 ? FixedBurstMs : Math.Max(MinBurstMs, 1000.0 / fps);
+        double burstMs = FixedBurstMs > 0.0 ? FixedBurstMs : Math.Max(MinBurstMs, 2000.0 / fps);
         engine.Scrub(frame / fps, Reverse ? direction : 1, (int)Math.Round(burstMs * AudioEngine.SampleRate / 1000.0));
         _lastTrigger = now;
     }

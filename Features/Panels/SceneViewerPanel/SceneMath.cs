@@ -314,6 +314,28 @@ internal static class SceneMath
         return true;
     }
 
+    /// <summary>
+    /// Where a ray meets the PLANE of a unit quad (the box matrix maps the quad -0.5..0.5 to the world), as <paramref name="u"/> along the top edge and <paramref name="v"/> down the
+    /// left edge (0..1 over the quad; outside that range when the ray passes beside it). False when the ray runs parallel to the plane or the plane is behind it.
+    /// </summary>
+    public static bool RayQuadUv(Vector3 origin, Vector3 dir, Matrix4x4 world, out float u, out float v)
+    {
+        u = v = 0f;
+        if (!Matrix4x4.Invert(world, out Matrix4x4 inv))
+            return false;
+        Vector3 o = Vector3.Transform(origin, inv);
+        Vector3 d = Vector3.TransformNormal(dir, inv);
+        if (MathF.Abs(d.Z) < 1e-9f)
+            return false;
+        float t = -o.Z / d.Z;
+        if (t < 0f)
+            return false;
+        Vector3 local = o + d * t;
+        u = local.X + 0.5f;
+        v = 0.5f - local.Y; // the quad's top edge is at +Y
+        return true;
+    }
+
     /// <summary>Ray against one triangle, both sides (Moller - Trumore). <paramref name="distance"/> is along the ray (the direction is a unit vector).</summary>
     public static bool RayTriangle(Vector3 origin, Vector3 dir, Vector3 a, Vector3 b, Vector3 c, out float distance)
     {
@@ -523,12 +545,42 @@ internal sealed class ViewGeometry
     public float[] Data => _v;
     public int Count => _n;
 
+    /// <summary>The projection and window size this geometry is being built for (a cached piece is only valid for the same ones).</summary>
+    public Matrix4x4 ViewProj => _vp;
+    public (float W, float H) Size => (_w, _h);
+
+    /// <summary>Copies the vertices from <paramref name="fromVertex"/> to the end (for caching a piece that does not change from frame to frame).</summary>
+    public float[] Snapshot(int fromVertex)
+    {
+        var copy = new float[Math.Max(0, _n - fromVertex) * 8];
+        Array.Copy(_v, fromVertex * 8, copy, 0, copy.Length);
+        return copy;
+    }
+
+    /// <summary>Appends vertices made by <see cref="Snapshot"/>.</summary>
+    public void Append(float[] vertices)
+    {
+        int add = vertices.Length / 8;
+        while ((_n + add) * 8 > _v.Length)
+        {
+            if (_v.Length >= 8 * (1 << 18))
+                return;
+            Array.Resize(ref _v, _v.Length * 2);
+        }
+        Array.Copy(vertices, 0, _v, _n * 8, vertices.Length);
+        _n += add;
+    }
+
+    /// <summary>Multiplies the alpha of everything pushed from now on (1 = as given). Reset by <see cref="Begin"/>. Used to draw the faint "behind other objects" copy of a physical icon.</summary>
+    public float AlphaScale { get; set; } = 1f;
+
     public void Begin(Matrix4x4 viewProj, int width, int height)
     {
         _vp = viewProj;
         _w = Math.Max(1, width);
         _h = Math.Max(1, height);
         _n = 0;
+        AlphaScale = 1f;
     }
 
     private void Push(Vector4 clip, Vector4 col)
@@ -541,6 +593,7 @@ internal sealed class ViewGeometry
             Array.Resize(ref _v, _v.Length * 2);
         }
         int i = _n * 8;
+        col.W *= AlphaScale;
         _v[i] = clip.X; _v[i + 1] = clip.Y; _v[i + 2] = clip.Z; _v[i + 3] = clip.W;
         _v[i + 4] = col.X; _v[i + 5] = col.Y; _v[i + 6] = col.Z; _v[i + 7] = col.W;
         _n++;
@@ -662,12 +715,36 @@ internal sealed class ViewGeometry
         Push(a, col); Push(c, col); Push(d, col);
     }
 
+    /// <summary>A filled quad in WINDOW pixels, corners in order (the motion path's ribbons, darts and knots: the same shapes the flat viewer draws).</summary>
+    public void ScreenQuad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector4 col)
+    {
+        Vector4 pa = Px(a.X, a.Y), pb = Px(b.X, b.Y), pc = Px(c.X, c.Y), pd = Px(d.X, d.Y);
+        Push(pa, col); Push(pb, col); Push(pc, col);
+        Push(pa, col); Push(pc, col); Push(pd, col);
+    }
+
     public void ScreenRectOutline(float x0, float y0, float x1, float y1, Vector4 col, float widthPx)
     {
         ScreenRect(x0, y0, x1, y0 + widthPx, col);
         ScreenRect(x0, y1 - widthPx, x1, y1, col);
         ScreenRect(x0, y0, x0 + widthPx, y1, col);
         ScreenRect(x1 - widthPx, y0, x1, y1, col);
+    }
+
+    /// <summary>A small filled square of <paramref name="sizePx"/> pixels centred at a world point, depth tested like the rest of the geometry (a point of a point cloud). Off screen points cost nothing.</summary>
+    public void Dot(Vector3 world, float sizePx, Vector4 col)
+    {
+        Vector4 c = Clip(world);
+        if (c.W <= 1e-5f || c.Z < 0f)
+            return;
+        Vector2 ndc = new(c.X / c.W, c.Y / c.W);
+        if (ndc.X < -1.05f || ndc.X > 1.05f || ndc.Y < -1.05f || ndc.Y > 1.05f)
+            return;
+        float hx = sizePx / _w, hy = sizePx / _h;   // half the size in clip units (the window is 2 units wide)
+        Vector4 a = Offset(c, ndc, new Vector2(-hx, hy)), b = Offset(c, ndc, new Vector2(hx, hy));
+        Vector4 d = Offset(c, ndc, new Vector2(hx, -hy)), e = Offset(c, ndc, new Vector2(-hx, -hy));
+        Push(a, col); Push(b, col); Push(d, col);
+        Push(a, col); Push(d, col); Push(e, col);
     }
 
     /// <summary>A filled square handle of <paramref name="size"/> pixels centred at a world point (always the same size on screen).</summary>

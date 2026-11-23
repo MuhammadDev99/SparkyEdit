@@ -1,0 +1,67 @@
+{
+  "id": "audio-spatial",
+  "name": "Speaker Acoustics",
+  "description": "How a 3D speaker sounds. Tick 3D in the clip's Transform to put the sound in your room: it is then ray traced on the GPU (walls, reflections, reverb) and heard from where the camera is. This effect is optional and only tunes it: how directional the speaker is, its gain, the reflections, how absorbent the walls are and the quality.",
+  "category": "Space",
+  "kind": "audio",
+  "audioMode": "spatial",
+  "params": [
+    {
+      "name": "Directional",
+      "key": "directivity",
+      "type": "slider",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Gain",
+      "key": "gain",
+      "type": "slider",
+      "default": 0,
+      "min": -24,
+      "max": 36,
+      "unit": " dB",
+      "step": 0.5,
+      "decimals": 1
+    },
+    {
+      "name": "Reflections and reverb",
+      "key": "raytrace",
+      "type": "checkbox",
+      "default": true
+    },
+    {
+      "name": "Wall absorption",
+      "key": "absorption",
+      "type": "slider",
+      "default": 100,
+      "min": 10,
+      "max": 300,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Quality",
+      "key": "quality",
+      "type": "dropdown",
+      "default": 1,
+      "choices": [
+        "Draft",
+        "Good",
+        "High",
+        "Ultra"
+      ]
+    },
+    {
+      "name": "Keep in sync with the picture",
+      "key": "sync",
+      "type": "checkbox",
+      "default": true
+    }
+  ]
+}

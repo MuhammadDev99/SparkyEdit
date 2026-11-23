@@ -22,6 +22,7 @@ public sealed class PanelButton : Border
     private readonly TextBlock? _label;
     private readonly IconView? _icon;
     private readonly bool _accent;
+    private readonly bool _accentOnHoverOnly;
     private bool _hovered;
     private bool _pressed;
     private bool _active;
@@ -62,6 +63,36 @@ public sealed class PanelButton : Border
             VerticalAlignment = VerticalAlignment.Center,
         };
         Child = _icon;
+        ToolTip.SetTip(this, tooltip);
+        Restyle();
+    }
+
+    /// <summary>Icon + text button (e.g. "Import", "+ Add"); <paramref name="tooltip"/> describes the action.</summary>
+    public PanelButton(IconDrawAction icon, string text, string tooltip, bool accent = false)
+    {
+        _accent = accent;
+        _accentOnHoverOnly = true;
+        ApplyShape();
+        Padding = new Thickness(8, 0, 10, 0);
+        MinWidth = 36;
+
+        _icon = new IconView(icon, IconSize)
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _label = new TextBlock
+        {
+            Text = text,
+            FontSize = 11,
+            FontWeight = accent ? FontWeight.SemiBold : FontWeight.Normal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(5, 0, 0, 0),
+        };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        row.Children.Add(_icon);
+        row.Children.Add(_label);
+        Child = row;
         ToolTip.SetTip(this, tooltip);
         Restyle();
     }
@@ -111,9 +142,9 @@ public sealed class PanelButton : Border
     private void Restyle()
     {
         IBrush foreground;
-        if (_accent)
+        if (_accent && (_hovered || !_accentOnHoverOnly)) // with accentOnHoverOnly the button is plain like the others until the pointer is over it
         {
-            Background = _hovered ? ThemeColors.Primary[9] : ThemeColors.Primary[8];
+            Background = ThemeColors.Primary[9];
             BorderBrush = ThemeColors.Primary[9];
             foreground = ThemeColors.Neutral[15];
         }

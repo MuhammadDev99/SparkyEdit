@@ -1,0 +1,29 @@
+{
+  "id": "audio-dip",
+  "name": "Dip to Silence",
+  "description": "The first clip fades out, a moment of silence, then the next fades in. Hold sets how long the silence is.",
+  "category": "Audio",
+  "kind": "audio",
+  "audioMode": "dip",
+  "params": [
+    {
+      "name": "Curve",
+      "type": "dropdown",
+      "choices": [
+        "Constant power",
+        "Constant gain",
+        "Exponential",
+        "Smooth"
+      ],
+      "default": 0
+    },
+    {
+      "name": "Hold",
+      "type": "slider",
+      "default": 0.2,
+      "min": 0.0,
+      "max": 0.8,
+      "step": 0.01
+    }
+  ]
+}

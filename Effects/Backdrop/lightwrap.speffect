@@ -1,0 +1,45 @@
+{
+  "id": "lightwrap",
+  "name": "Light Wrap",
+  "description": "The light of the plate bleeding onto the edges of a cut-out subject, so keyed footage or a PNG cut-out sits IN its background instead of on it. The blurred picture UNDER the layer is added just inside the layer's edge (found from its alpha). Width is how far into the subject the wrap reaches, Intensity how strong, Softness how blurred the borrowed light is, Saturation the colour of it. Put it LAST in the layer's effect list, after the keyer / rotoscope; without a backdrop the layer is unchanged.",
+  "category": "Backdrop",
+  "shader": "lightwrap.hlsl",
+  "params": [
+    {
+      "name": "Width",
+      "default": 1.4,
+      "min": 0.2,
+      "max": 8,
+      "step": 0.1,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Intensity",
+      "default": 70,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Softness",
+      "default": 4,
+      "min": 0.5,
+      "max": 12,
+      "step": 0.1,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Saturation",
+      "default": 100,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

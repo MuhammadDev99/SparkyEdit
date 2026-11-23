@@ -15,7 +15,7 @@ namespace SparkyEdit.TimelinePanel.Core;
 public static class CornerPin
 {
     /// <summary>Clip types that are a flat picture: 4 pin points.</summary>
-    public static readonly ClipType[] FlatTypes = [ClipType.Video, ClipType.Image, ClipType.Sequence, ClipType.Text, ClipType.Vector];
+    public static readonly ClipType[] FlatTypes = [ClipType.Video, ClipType.Project, ClipType.Image, ClipType.Sequence, ClipType.Text, ClipType.Vector, ClipType.Particles];
 
     /// <summary>Clip types with depth: 8 pin points.</summary>
     public static readonly ClipType[] DepthTypes = [ClipType.ThreeD];

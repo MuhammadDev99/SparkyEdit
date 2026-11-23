@@ -1,0 +1,19 @@
+{
+  "id": "tint",
+  "name": "Tint",
+  "description": "Washes the picture with a colour.",
+  "category": "Color",
+  "shader": "tint.hlsl",
+  "params": [
+    {
+      "name": "Color",
+      "type": "color",
+      "default": [
+        1.0,
+        0.55,
+        0.2,
+        0.5
+      ]
+    }
+  ]
+}

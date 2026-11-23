@@ -1,0 +1,53 @@
+{
+  "id": "heathaze",
+  "name": "Heat Haze",
+  "description": "Shimmering heat over the picture UNDER the layer: curl noise bends the backdrop wherever the layer is opaque. The layer is the invisible heat source: a soft white Solid Color over an engine, a road or a fire (use the effect's mask or a feathered shape to set where the haze fades out). Amount is the bend, Scale the size of the ripples, Speed how fast they move, Rise how fast they climb, Detail adds fine ripples. Put it LAST in the layer's effect list; without a backdrop the layer shows plain.",
+  "category": "Backdrop",
+  "shader": "heathaze.hlsl",
+  "params": [
+    {
+      "name": "Amount",
+      "default": 0.9,
+      "min": 0,
+      "max": 5,
+      "step": 0.05,
+      "unit": "%",
+      "decimals": 2
+    },
+    {
+      "name": "Scale",
+      "default": 14,
+      "min": 2,
+      "max": 60,
+      "step": 0.5,
+      "decimals": 1
+    },
+    {
+      "name": "Speed",
+      "default": 55,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Rise",
+      "default": 90,
+      "min": 0,
+      "max": 300,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Detail",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "id": "pixelate",
+  "name": "Pixelate",
+  "description": "The picture breaks up into blocks, the clips swap, and the next picture sharpens up again.",
+  "category": "Distort",
+  "shader": "pixelate.hlsl",
+  "params": [
+    { "name": "Blocks", "step": 1, "default": 16.0, "min": 4.0, "max": 120.0 }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "depthfog",
+  "name": "Depth Fog",
+  "description": "Atmospheric haze that grows with distance: the far background sinks into fog while the subject stays clear. Needs depth: generate it in the Depth panel (without it the effect does nothing). Density is how thick the fog is, Start and End where in the depth range it begins and is complete, Height makes it hug the bottom of the frame like ground mist.",
+  "category": "Depth",
+  "shader": "depthfog.hlsl",
+  "params": [
+    { "name": "Fog Colour", "type": "color", "default": [0.72, 0.78, 0.86, 1.0] },
+    { "name": "Density", "default": 70, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Start", "default": 25, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "End", "default": 90, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Height", "default": 0, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

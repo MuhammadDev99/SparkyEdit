@@ -1,0 +1,23 @@
+{
+  "id": "blur",
+  "name": "Blur",
+  "description": "Softens the picture.",
+  "category": "Blur",
+  "shader": "blur.hlsl",
+  "params": [
+    {
+      "name": "Radius",
+      "default": 1.5,
+      "min": 0,
+      "max": 8,
+      "unit": "%",
+      "step": 0.1,
+      "decimals": 1
+    },
+    {
+      "name": "Repeat Edges",
+      "type": "checkbox",
+      "default": true
+    }
+  ]
+}

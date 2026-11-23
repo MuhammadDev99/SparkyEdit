@@ -67,7 +67,7 @@ public sealed class RenameSequenceWindow : ISingleton<RenameSequenceWindow>
             ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = ThemeColors.Neutral[2],
-            RequestedThemeVariant = ThemeVariant.Dark,
+            RequestedThemeVariant = global::SparkyEdit.Features.ThemeService.CurrentVariant,
         };
 
         void Confirm()

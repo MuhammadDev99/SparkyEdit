@@ -37,6 +37,84 @@ public static class SparkyPaths
     /// <summary>Documents/SparkyEdit/Sketchfab Models: where the Sketchfab window saves downloads unless the user picked another folder.</summary>
     public static string DefaultSketchfabRoot => Path.Combine(DefaultProjectsRoot, "Sketchfab Models");
 
+    /// <summary>Subfolder automatically created inside any user-chosen AI storage location.</summary>
+    public const string AiModelsFolderName = "SparkyEditAI";
+
+    /// <summary>%LOCALAPPDATA%/SparkyEdit/AI: default root for optional local AI models and isolated Python environments.</summary>
+    public static string DefaultAiModelsRoot
+    {
+        get
+        {
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return string.IsNullOrWhiteSpace(localAppData)
+                ? Path.Combine(DefaultProjectsRoot, "AI")
+                : Path.Combine(localAppData, AppFolder, "AI");
+        }
+    }
+
+    /// <summary>The folder that holds installed AI models and shared caches: the user's setting (normalized), or <see cref="DefaultAiModelsRoot"/>.</summary>
+    public static string AiModelsRoot
+    {
+        get
+        {
+            string? custom = SettingsStore.Instance.Current.AiModelsFolder;
+            return string.IsNullOrWhiteSpace(custom) ? DefaultAiModelsRoot : NormalizeAiModelsFolder(custom);
+        }
+    }
+
+    /// <summary>
+    /// Appends <see cref="AiModelsFolderName"/> (<c>SparkyEditAI</c>) to a picked folder or drive root (e.g. <c>F:\</c> → <c>F:\SparkyEditAI</c>),
+    /// avoiding double-nesting when the user selects an existing <c>SparkyEditAI</c> folder or already-initialized AI root.
+    /// </summary>
+    public static string NormalizeAiModelsFolder(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return DefaultAiModelsRoot;
+
+        string trimmed = path.Trim();
+        if (trimmed.Length == 2 && trimmed[1] == ':')
+            trimmed += Path.DirectorySeparatorChar;
+
+        try
+        {
+            string full = Path.GetFullPath(trimmed);
+            string noTrailing = Path.TrimEndingDirectorySeparator(full);
+            string? root = Path.GetPathRoot(full);
+            bool isDriveRoot = !string.IsNullOrEmpty(root)
+                && string.Equals(noTrailing, Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase);
+
+            if (!isDriveRoot)
+            {
+                if (string.Equals(Path.GetFileName(noTrailing), AiModelsFolderName, StringComparison.OrdinalIgnoreCase))
+                    return noTrailing;
+
+                if (Directory.Exists(Path.Combine(noTrailing, "tools")) && Directory.Exists(Path.Combine(noTrailing, "cache")))
+                    return noTrailing;
+            }
+
+            return Path.Combine(isDriveRoot ? root! : noTrailing, AiModelsFolderName);
+        }
+        catch
+        {
+            return trimmed;
+        }
+    }
+
+    /// <summary>Normalizes a user-picked AI models folder and creates it on disk so it exists right away.</summary>
+    public static string PrepareAiModelsFolder(string picked)
+    {
+        if (string.IsNullOrWhiteSpace(picked))
+            return string.Empty;
+
+        string resolved = NormalizeAiModelsFolder(picked);
+        try
+        {
+            Directory.CreateDirectory(resolved);
+        }
+        catch { }
+        return resolved;
+    }
+
     /// <summary>The folder that holds one sub-folder per project: the user's setting, or <see cref="DefaultProjectsRoot"/>.</summary>
     public static string ProjectsRoot
     {

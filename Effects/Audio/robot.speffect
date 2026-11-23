@@ -1,0 +1,54 @@
+{
+  "id": "audio-robot",
+  "name": "Robot Voice",
+  "description": "Turns a voice into a metal robot. A low tone sounds buzzy and alien, a high tone rings like a bell.",
+  "category": "Fun",
+  "kind": "audio",
+  "audioMode": "ringmod",
+  "params": [
+    {
+      "name": "Frequency",
+      "key": "frequency",
+      "type": "slider",
+      "default": 80,
+      "min": 5,
+      "max": 2000,
+      "unit": "Hz",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Wobble",
+      "key": "wobble",
+      "type": "slider",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "key": "mix",
+      "type": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Wave",
+      "key": "wave",
+      "type": "dropdown",
+      "default": 0,
+      "choices": [
+        "Sine",
+        "Triangle",
+        "Square"
+      ]
+    }
+  ]
+}

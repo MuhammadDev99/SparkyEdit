@@ -1,0 +1,52 @@
+{
+  "id": "dropshadow",
+  "name": "Drop Shadow",
+  "description": "A soft shadow behind the visible pixels (use on images with transparency). The colour's alpha is the opacity. The shadow is not confined to the picture: it spills out past its edges.",
+  "category": "Stylize",
+  "shader": "dropshadow.hlsl",
+  "params": [
+    {
+      "name": "Color",
+      "type": "color",
+      "default": [
+        0.0,
+        0.0,
+        0.0,
+        0.6
+      ]
+    },
+    {
+      "name": "Direction",
+      "type": "number",
+      "default": 135,
+      "min": -360,
+      "max": 360,
+      "step": 1,
+      "unit": "°",
+      "decimals": 0
+    },
+    {
+      "name": "Distance",
+      "default": 2,
+      "min": 0,
+      "max": 50,
+      "step": 0.1,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Softness",
+      "default": 1.5,
+      "min": 0,
+      "max": 20,
+      "step": 0.1,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Shadow Only",
+      "type": "checkbox",
+      "default": false
+    }
+  ]
+}

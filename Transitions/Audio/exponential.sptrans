@@ -1,0 +1,20 @@
+{
+  "id": "audio-exponential",
+  "name": "Exponential Fade",
+  "description": "A fade that stays loud longer and drops quickly at the end; natural for fade outs.",
+  "category": "Audio",
+  "kind": "audio",
+  "params": [
+    {
+      "name": "Curve",
+      "type": "dropdown",
+      "choices": [
+        "Constant power",
+        "Constant gain",
+        "Exponential",
+        "Smooth"
+      ],
+      "default": 2
+    }
+  ]
+}

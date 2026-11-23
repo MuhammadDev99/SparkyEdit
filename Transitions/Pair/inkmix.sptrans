@@ -1,0 +1,15 @@
+{
+  "id": "inkmix",
+  "name": "Ink Mix",
+  "description": "Blooms of swirling ink carry the next clip into the current one, and where the two shots meet their colours bleed together into a darker, liquid edge. Scale sets the size of the blooms, Warp how twisted they are, Softness the edge, Bleed the colour mixing, Boil how fast the ink churns.",
+  "category": "Pair",
+  "mode": "pair",
+  "shader": "inkmix.hlsl",
+  "params": [
+    { "name": "Scale", "default": 2.5, "min": 0.5, "max": 10.0 },
+    { "name": "Warp", "default": 1.2, "min": 0.0, "max": 3.0 },
+    { "name": "Softness", "default": 0.18, "min": 0.03, "max": 0.6 },
+    { "name": "Bleed", "default": 0.6, "min": 0.0, "max": 1.0 },
+    { "name": "Boil", "default": 0.4, "min": 0.0, "max": 2.0 }
+  ]
+}

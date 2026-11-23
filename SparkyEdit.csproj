@@ -1,15 +1,22 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<OutputType>Exe</OutputType>
+		<OutputType Condition="'$(SparkyWinExe)' == 'true'">WinExe</OutputType>
 		<TargetFramework>net10.0-windows</TargetFramework>
 		<Nullable>enable</Nullable>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<ApplicationManifest>app.manifest</ApplicationManifest>
+		<ApplicationIcon>Assets\SparkyEdit.ico</ApplicationIcon>
+		<Version Condition="'$(Version)' == ''">1.0.0</Version>
+		<Product>SparkyEdit</Product>
+		<Company>SparkyEdit</Company>
+		<Description>SparkyEdit Video Editor</Description>
 	</PropertyGroup>
 
 	<!-- Native sources, their build tree and the third-party libraries live in Native\ (built by BuildDlls.py): not part of the C# project -->
 	<ItemGroup>
 		<Compile Remove="Native\**" />
+		<Compile Remove="Transitions\**" />
 		<AvaloniaXaml Remove="Native\**" />
 		<EmbeddedResource Remove="Native\**" />
 		<None Remove="Native\**" />
@@ -26,12 +33,15 @@
 			<IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
 			<PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
 		</PackageReference>
-		<PackageReference Include="HotAvalonia" Version="3.1.5" />
+		<PackageReference Include="HotAvalonia" Version="3.1.5" Condition="'$(Configuration)' == 'Debug'" />
+		<PackageReference Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.750501" />
+		<PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.0" />
 		<PackageReference Include="System.Drawing.Common" Version="10.0.12" />
 		<PackageReference Include="Veldrid" Version="4.9.0" />
 		<PackageReference Include="Veldrid.SPIRV" Version="1.0.15" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
 		<PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.14.0" />
 
 
 	</ItemGroup>
@@ -60,6 +70,62 @@
 		</None>
 	</ItemGroup>
 
+	<!-- EVERY transition is one file: Transitions\<category>\name.sptrans (+ its .hlsl), any depth, is copied next to the exe and found by TransitionLibrary. Add a file, get a transition: no code to touch. -->
+	<ItemGroup>
+		<None Include="Transitions\**\*.sptrans;Transitions\**\*.hlsl;Transitions\**\*.cs">
+			<Link>Transitions\%(RecursiveDir)%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+	</ItemGroup>
+
+	<!-- EVERY effect of the Effects panel is one file: Effects\<category>\name.speffect (+ its .hlsl), any depth, is copied next to the exe and found by EffectLibrary. Add a file, get an effect: no code to touch. -->
+	<ItemGroup>
+		<None Include="Effects\**\*.speffect;Effects\**\*.hlsl">
+			<Link>Effects\%(RecursiveDir)%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+	</ItemGroup>
+
+	<!-- The IMAGES of shader effects: Resources\EffectTextures\<folder>\*.png (and the *.cube LUTs of Stage 04, LICENSES.md) is copied next to the exe. An effect names its folder in the "textures" of its .speffect; the renderer loads each folder ONCE into a GPU texture array (see EffectImageSets). -->
+	<ItemGroup>
+		<None Include="Resources\EffectTextures\**\*.png;Resources\EffectTextures\**\*.cube;Resources\EffectTextures\**\*.md">
+			<Link>Resources\EffectTextures\%(RecursiveDir)%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+	</ItemGroup>
+
+	<!-- SparkyStd, the standard shader library of effects and transitions (Stage 01 of the VFX unlock plan). The renderer compiles Native\SceneRenderer\Shaders\SparkyStd.gen.h (generated from this file by tools\gen_sparky_std.py)
+	     into every effect / transition shader; this copy lets C# read the "// @api" lines for the creator guide (SparkyStdApi), so the guide cannot drift from the code. -->
+	<ItemGroup>
+		<None Include="Native\SceneRenderer\Shaders\SparkyStd.hlsl">
+			<Link>Resources\Shaders\SparkyStd.hlsl</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Include="Native\SceneRenderer\Shaders\SparkyStdTex.hlsl">
+			<Link>Resources\Shaders\SparkyStdTex.hlsl</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+	</ItemGroup>
+
+	<!-- EVERY particle preset (smoke, fire, sparks ...) is one file: Particles\<category>\name.spparticle, any depth, is copied next to the exe and found by ParticleLibrary. Add a file, get a preset: no code to touch. -->
+	<ItemGroup>
+		<None Include="Particles\**\*.spparticle">
+			<Link>Particles\%(RecursiveDir)%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+	</ItemGroup>
+
+	<!-- The sample picture the cards of the Effects panel are previewed on (256 x 144 BGRA, deflated), read by EffectPreviewRenderer -->
+	<ItemGroup>
+		<EmbeddedResource Include="Features\Panels\EffectsPanel\Assets\preview.bgra.z" LogicalName="SparkyEdit.EffectPreview.bgra.z" />
+	</ItemGroup>
+
+	<!-- The application icon (also the exe's ApplicationIcon): embedded so every window can use it as its title-bar icon, and the startup window shows the logo picture, see AppIcon.cs -->
+	<ItemGroup>
+		<EmbeddedResource Include="Assets\SparkyEdit.ico" LogicalName="SparkyEdit.AppIcon.ico" />
+		<EmbeddedResource Include="Assets\SparkyEdit_logo_128.png" LogicalName="SparkyEdit.AppLogo.png" />
+	</ItemGroup>
+
 	<!-- Embed Timeline Shaders -->
 	<ItemGroup>
 		<EmbeddedResource Include="Features\Panels\TimelinePanel\Features\Timeline\Canvas\Shaders\*.vert" />
@@ -84,5 +150,26 @@
 		<Compile Update="Features\Panels\TimelinePanel\Timeline.Panel.Blueprint.axaml.cs">
 			<DependentUpon>Timeline.Panel.Blueprint.axaml</DependentUpon>
 		</Compile>
+		<None Update="Features\Panels\RotoPanel\sam_mt_worker.py">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Update="Features\Panels\TtsPanel\tts_worker.py">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Update="Features\Panels\TranscribePanel\transcribe_worker.py">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Update="Features\Panels\ImageGenPanel\image_gen_worker.py">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Update="Features\Panels\DepthPanel\depth_worker.py">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Update="Features\Panels\VocalIsolatorPanel\vocal_isolator_worker.py">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Update="Features\Shared\Services\AiInstaller\ai_fetch_weights.py">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
 	</ItemGroup>
 </Project>

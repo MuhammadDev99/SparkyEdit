@@ -114,6 +114,13 @@ internal static class ProjectEditor
                     File.Move(bakFrom, bakTo, overwrite: true);
                     undo.Push(() => File.Move(bakTo, bakFrom, overwrite: true));
                 }
+
+                string thumbFrom = ProjectThumbnail.PathFor(fileFrom), thumbTo = ProjectThumbnail.PathFor(fileTo);
+                if (File.Exists(thumbFrom))
+                {
+                    File.Move(thumbFrom, thumbTo, overwrite: true);
+                    undo.Push(() => File.Move(thumbTo, thumbFrom, overwrite: true));
+                }
             }
 
             SparkyIo.Write(newFull, edited);

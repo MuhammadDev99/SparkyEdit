@@ -155,17 +155,22 @@ public static class TimelineToolbarItems
         _ => tool.ToString(),
     };
 
-    private static string? ToolShortcut(TimelineTool tool) => tool switch
+    /// <summary>The key the tool is bound to right now (the user may have changed it in the Keyboard Shortcuts window).</summary>
+    private static KeyGesture? ToolShortcut(TimelineTool tool)
     {
-        TimelineTool.Selection => "F",
-        TimelineTool.Slide => "U",
-        TimelineTool.RippleEdit => "B",
-        TimelineTool.RollingEdit => "N",
-        TimelineTool.RateStretch => "G",
-        TimelineTool.TrackSelectForward => "E",
-        TimelineTool.TrackSelectBackward => "Shift+E",
-        _ => null,
-    };
+        ShortcutAction? action = tool switch
+        {
+            TimelineTool.Selection => ShortcutAction.ToolSelection,
+            TimelineTool.Slide => ShortcutAction.ToolSlide,
+            TimelineTool.RippleEdit => ShortcutAction.ToolRippleEdit,
+            TimelineTool.RollingEdit => ShortcutAction.ToolRollingEdit,
+            TimelineTool.RateStretch => ShortcutAction.ToolRateStretch,
+            TimelineTool.TrackSelectForward => ShortcutAction.ToolTrackSelectForward,
+            TimelineTool.TrackSelectBackward => ShortcutAction.ToolTrackSelectBackward,
+            _ => null,
+        };
+        return action is { } a ? global::SparkyEdit.Features.ShortcutRegistry.Timeline.PrimaryOf(a) : null;
+    }
 
     public static string SelectTypeName(TimelineSelectType type) => type switch
     {
@@ -175,12 +180,12 @@ public static class TimelineToolbarItems
         _ => "Cuts",
     };
 
-    private static MenuItem Item(string header, string? hint, bool current, IconDrawAction icon, Action onClick)
+    private static MenuItem Item(string header, KeyGesture? hint, bool current, IconDrawAction icon, Action onClick)
     {
         var item = new MenuItem
         {
             Header = header,
-            InputGesture = hint != null ? KeyGesture.Parse(hint) : null,
+            InputGesture = hint,
             Icon = new IconView(icon, 16) { IconColor = current ? ThemeColors.Cyan[8] : ThemeColors.Neutral[10] },
             FontSize = 11,
             FontWeight = current ? FontWeight.SemiBold : FontWeight.Normal,

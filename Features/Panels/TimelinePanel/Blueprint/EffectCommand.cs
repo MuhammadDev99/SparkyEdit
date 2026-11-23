@@ -21,7 +21,16 @@ public interface IEffectCommands
     void SetLocalPlayhead(IReadOnlyList<Clip> targets, int local);
 
     void SetParam(IReadOnlyList<Clip> targets, EffectRef fx, string key, ParamValue value, Components mask);
+
+    /// <summary>Several parameters of one effect at once (the Chroma Key brushes write the key colour, similarity and the learned ranges together): ONE undo step labelled <paramref name="label"/>.</summary>
+    void SetParams(IReadOnlyList<Clip> targets, EffectRef fx, IReadOnlyList<(string Key, ParamValue Value, Components Mask)> values, string label);
     void SetEnabled(IReadOnlyList<Clip> targets, EffectRef fx, bool enabled);
+
+    /// <summary>Takes an effect of the Effects panel off the clips again (the X of its section). One undo step.</summary>
+    void RemoveEffect(IReadOnlyList<Clip> targets, EffectRef fx);
+
+    /// <summary>Moves an effect of the Effects panel earlier (delta &lt; 0) or later (delta &gt; 0) in the order the clips draw their effects in. One undo step.</summary>
+    void MoveEffect(IReadOnlyList<Clip> targets, EffectRef fx, int delta);
     void ResetParam(IReadOnlyList<Clip> targets, EffectRef fx, string key);
     void ResetEffect(IReadOnlyList<Clip> targets, EffectRef fx);
 

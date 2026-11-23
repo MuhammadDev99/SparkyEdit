@@ -23,8 +23,11 @@ internal static class TimelineMenus
 
     private static ContextMenuOption Sep => ContextMenuOption.Separator;
 
+    /// <summary>The hint of a timeline action as it is bound right now (the user may have changed it).</summary>
+    private static string? H(ShortcutAction action) => ShortcutRegistry.Timeline.HintFor(action);
+
     private static ContextMenuOption SnappingItem(ITimelineCommands commands) =>
-        Item(TimelineContext.Instance.IsSnapping ? "Disable Snapping" : "Enable Snapping", commands.ToggleSnapping, "Shift+S");
+        Item(TimelineContext.Instance.IsSnapping ? "Disable Snapping" : "Enable Snapping", commands.ToggleSnapping, H(ShortcutAction.ToggleSnapping));
 
     private static ContextMenuOption SelectTypeItem(ITimelineCommands commands) =>
         Item(TimelineInput.NextSelectType(TimelineContext.Instance.SelectType) switch
@@ -33,7 +36,7 @@ internal static class TimelineMenus
             TimelineSelectType.ClipEdges => "Select Type: Clip Edges",
             TimelineSelectType.Gap => "Select Type: Gaps",
             _ => "Select Type: Cuts",
-        }, commands.ToggleSelectType, "T");
+        }, commands.ToggleSelectType, H(ShortcutAction.ToggleSelectType));
 
     // =====================================================================
     // Ruler
@@ -51,24 +54,24 @@ internal static class TimelineMenus
 
         List<ContextMenuOption> options =
         [
-            Item("Add Marker at Playhead", markers.Add, "M"),
-            Item("Paste Markers at Playhead", markers.Paste, "Ctrl+V", MarkerCommands.HasClipboard),
-            Item("Select All Markers", markers.SelectAll, "Ctrl+A", anyMarkers),
+            Item("Add Marker at Playhead", markers.Add, H(ShortcutAction.AddMarker)),
+            Item("Paste Markers at Playhead", markers.Paste, H(ShortcutAction.Paste), MarkerCommands.HasClipboard),
+            Item("Select All Markers", markers.SelectAll, H(ShortcutAction.SelectAll), anyMarkers),
             Item("Previous Marker", markers.GoToPrevious, null, anyMarkers),
             Item("Next Marker", markers.GoToNext, null, anyMarkers),
             Item("Clear Markers", markers.Clear, null, anyMarkers),
             Sep,
-            Item("Set In at Playhead", commands.MarkIn, "I"),
-            Item("Set Out at Playhead", commands.MarkOut, "O"),
+            Item("Set In at Playhead", commands.MarkIn, H(ShortcutAction.MarkIn)),
+            Item("Set Out at Playhead", commands.MarkOut, H(ShortcutAction.MarkOut)),
             Item("Clear In", commands.ClearIn, null, hasIn),
             Item("Clear Out", commands.ClearOut, null, hasOut),
-            Item("Clear In and Out", commands.ClearInOut, "Alt+X", hasIn || hasOut),
-            Item("Lift", commands.Lift, ";", hasIn && hasOut),
-            Item("Extract", commands.Extract, "'", hasIn && hasOut),
+            Item("Clear In and Out", commands.ClearInOut, H(ShortcutAction.ClearInOut), hasIn || hasOut),
+            Item("Lift", commands.Lift, H(ShortcutAction.Lift), hasIn && hasOut),
+            Item("Extract", commands.Extract, H(ShortcutAction.Extract), hasIn && hasOut),
             Sep,
-            Item("Zoom In", commands.ZoomIn, "A"),
-            Item("Zoom Out", commands.ZoomOut, "D"),
-            Item("Zoom to Fit", commands.ZoomToFit, "\\"),
+            Item("Zoom In", commands.ZoomIn, H(ShortcutAction.ZoomIn)),
+            Item("Zoom Out", commands.ZoomOut, H(ShortcutAction.ZoomOut)),
+            Item("Zoom to Fit", commands.ZoomToFit, H(ShortcutAction.ZoomToFit)),
             SnappingItem(commands),
             SelectTypeItem(commands),
         ];
@@ -89,13 +92,13 @@ internal static class TimelineMenus
 
         List<ContextMenuOption> options =
         [
-            Item("Paste at Playhead", clips.Paste, "Ctrl+V"),
-            Item("Select All", clips.SelectAll, "Ctrl+A"),
+            Item("Paste at Playhead", clips.Paste, H(ShortcutAction.Paste)),
+            Item("Select All", clips.SelectAll, H(ShortcutAction.SelectAll)),
             Sep,
-            Item("Add Marker at Playhead", markers.Add, "M"),
+            Item("Add Marker at Playhead", markers.Add, H(ShortcutAction.AddMarker)),
             Item("Close All Gaps", commands.CloseAllGaps, null, TimelineEditor.Gaps.GetAll().Count > 0),
             Sep,
-            Item("Zoom to Fit", commands.ZoomToFit, "\\"),
+            Item("Zoom to Fit", commands.ZoomToFit, H(ShortcutAction.ZoomToFit)),
             SnappingItem(commands),
             SelectTypeItem(commands),
         ];
@@ -114,9 +117,9 @@ internal static class TimelineMenus
 
         List<ContextMenuOption> options =
         [
-            Item(several ? "Delete Cuts" : "Delete Cut", commands.DeleteCuts, "Del"),
+            Item(several ? "Delete Cuts" : "Delete Cut", commands.DeleteCuts, H(ShortcutAction.Delete)),
             Sep,
-            Item("Zoom to Fit", commands.ZoomToFit, "\\"),
+            Item("Zoom to Fit", commands.ZoomToFit, H(ShortcutAction.ZoomToFit)),
             SnappingItem(commands),
             SelectTypeItem(commands),
         ];
@@ -135,10 +138,10 @@ internal static class TimelineMenus
 
         List<ContextMenuOption> options =
         [
-            Item(several ? "Ripple Delete Gaps" : "Ripple Delete Gap", commands.CloseGaps, "Del"),
+            Item(several ? "Ripple Delete Gaps" : "Ripple Delete Gap", commands.CloseGaps, H(ShortcutAction.Delete)),
             Item("Close All Gaps", commands.CloseAllGaps),
             Sep,
-            Item("Zoom to Fit", commands.ZoomToFit, "\\"),
+            Item("Zoom to Fit", commands.ZoomToFit, H(ShortcutAction.ZoomToFit)),
             SnappingItem(commands),
             SelectTypeItem(commands),
         ];
@@ -160,12 +163,12 @@ internal static class TimelineMenus
             Item("Marker Options...", markers.Customize),
             Item("Move Playhead to Marker", () => ((ITimelineCommands)TimelineCommands.Instance).SetPlayhead(clicked.Start)),
             Sep,
-            Item("Copy", markers.Copy, "Ctrl+C"),
-            Item("Cut", markers.Cut, "Ctrl+X"),
+            Item("Copy", markers.Copy, H(ShortcutAction.Copy)),
+            Item("Cut", markers.Cut, H(ShortcutAction.Cut)),
             Sep,
-            Item("Select All Markers", markers.SelectAll, "Ctrl+A"),
+            Item("Select All Markers", markers.SelectAll, H(ShortcutAction.SelectAll)),
             Sep,
-            Item(several ? "Delete Markers" : "Delete Marker", markers.Delete, "Del"),
+            Item(several ? "Delete Markers" : "Delete Marker", markers.Delete, H(ShortcutAction.Delete)),
         ];
 
         ContextMenuPortal.Instance.Show(at, options);
@@ -193,8 +196,10 @@ internal static class TimelineMenus
         // Same rule as the toggle commands: if any editable clip is on, the action turns everything off
         bool anyEnabled = false;
         bool anyFx = false;
+        bool anyViewLocked = false;
         for (int i = 0; i < selected.Count; i++)
         {
+            anyViewLocked |= selected[i].IsViewLocked;
             if (selected[i].Track.IsLocked)
                 continue;
             anyEnabled |= selected[i].IsEnabled;
@@ -205,13 +210,32 @@ internal static class TimelineMenus
         bool anySequence = false;
         for (int i = 0; i < selected.Count; i++)
         {
-            if (selected[i].Type == ClipType.Sequence && selected[i].Asset is SparkyEdit.AssetPanel.SequenceAsset && !selected[i].Track.IsLocked)
+            if (selected[i].Type is ClipType.Sequence or ClipType.Audio && selected[i].Asset is SparkyEdit.AssetPanel.SequenceAsset and not SparkyEdit.AssetPanel.ProjectAsset && !selected[i].Track.IsLocked) // the sound of a sequence clip is an audio clip of the sequence
             {
                 anySequence = true;
                 break;
             }
         }
         bool canMakeUnique = anySequence && clips.CanMakeSequenceUnique();
+
+        // A project (picture or sound) can be opened and renamed like a sequence, but it is never unnested: it stays its own world
+        bool anyProject = false;
+        for (int i = 0; i < selected.Count; i++)
+        {
+            if (selected[i].Type is ClipType.Project or ClipType.Audio && selected[i].Asset is SparkyEdit.AssetPanel.ProjectAsset && !selected[i].Track.IsLocked)
+            {
+                anyProject = true;
+                break;
+            }
+        }
+
+        int audioCount = 0;
+        for (int i = 0; i < selected.Count; i++)
+        {
+            if (selected[i].Type == ClipType.Audio)
+                audioCount++;
+        }
+        bool anyAudio = audioCount > 0;
 
         // "Open Sequence" works on the one selected sequence clip
         SparkyEdit.AssetPanel.SequenceAsset? openable = selected.Count == 1 ? selected[0].Asset as SparkyEdit.AssetPanel.SequenceAsset : null;
@@ -221,14 +245,28 @@ internal static class TimelineMenus
         if (canMakeUnique)
             makeUniqueItems.Add(Item(several ? "Make Sequences Unique" : "Make Sequence Unique", clips.MakeSequenceUnique));
 
+        // "Edit Text..." works on the one selected text clip (the text, font and colours belong to its asset)
+        List<ContextMenuOption> editTextItems = [];
+        if (selected.Count == 1 && selected[0].Asset is SparkyEdit.AssetPanel.TextAsset textAsset)
+        {
+            editTextItems.Add(Item("Edit Text...", () =>
+            {
+                Avalonia.Controls.Window? owner = (InputDispatcher.Instance.ActiveTopLevel as Avalonia.Controls.Window)
+                    ?? (TimelineContext.Instance.ActiveCanvas is Avalonia.Visual v ? Avalonia.Controls.TopLevel.GetTopLevel(v) as Avalonia.Controls.Window : null);
+                SparkyEdit.AssetPanel.TextEditWindow.Show(owner, textAsset, null, selected[0]);
+            }));
+        }
+
         List<ContextMenuOption> options =
         [
             Item("Clip Options...", clips.Customize),
+            .. editTextItems,
             Item("Focus in Scene Viewer", FocusInSceneViewer),
             Sep,
-            Item("Cut", clips.Cut, "Ctrl+X"),
-            Item("Copy", clips.Copy, "Ctrl+C"),
-            Item("Paste at Playhead", clips.Paste, "Ctrl+V"),
+            Item("Cut", clips.Cut, H(ShortcutAction.Cut)),
+            Item("Copy", clips.Copy, H(ShortcutAction.Copy)),
+            Item("Paste at Playhead", clips.Paste, H(ShortcutAction.Paste)),
+            Item(several ? "Paste Attributes to Clips" : "Paste Attributes", clips.PasteAttributes, null, clips.CanPasteAttributes()),
             Item(
                 "Duplicate",
                 () =>
@@ -236,27 +274,38 @@ internal static class TimelineMenus
                     clips.Copy();
                     clips.Paste();
                 },
-                "Ctrl+D"
+                H(ShortcutAction.Duplicate)
             ),
+            Item("Save to Assets", clips.SaveToAssets),
             Sep,
-            Item(anyEnabled ? (several ? "Disable Clips" : "Disable Clip") : (several ? "Enable Clips" : "Enable Clip"), clips.ToggleEnabled, "V"),
+            Item(anyEnabled ? (several ? "Disable Clips" : "Disable Clip") : (several ? "Enable Clips" : "Enable Clip"), clips.ToggleEnabled, H(ShortcutAction.ToggleClipEnabled)),
             Item(anyFx ? "Disable Effects" : "Enable Effects", clips.ToggleFx),
-            Item("Link / Unlink", clips.ToggleLink, "Ctrl+L", several),
-            Item("Group / Ungroup", clips.ToggleGroup, "Ctrl+Y", several),
+            Item(anyViewLocked ? (several ? "Unlock Clips in Viewers" : "Unlock Clip in Viewers") : (several ? "Lock Clips in Viewers" : "Lock Clip in Viewers"), clips.ToggleViewLock),
+            Item("Link / Unlink", clips.ToggleLink, H(ShortcutAction.ToggleClipLink), several),
+            Item("Group / Ungroup", clips.ToggleGroup, H(ShortcutAction.ToggleClipGroup), several),
             Sep,
-            Item("Open Sequence", () => TimelineContext.Instance.OpenTimelineTab?.Invoke(openable!.Timeline), null, openable != null),
-            Item(several ? "Nest Clips" : "Nest Clip", clips.Nest, "C"),
-            Item(several ? "Unnest Sequences" : "Unnest Sequence", clips.UnNest, "Shift+C", anySequence),
+            Item(openable is SparkyEdit.AssetPanel.ProjectAsset ? "Open Project" : "Open Sequence", () => TimelineContext.Instance.OpenTimelineTab?.Invoke(openable!.Timeline), null, openable != null),
+            Item(several ? "Nest Clips" : "Nest Clip", clips.Nest, H(ShortcutAction.NestClips)),
+            Item(several ? "Unnest Sequences" : "Unnest Sequence", clips.UnNest, H(ShortcutAction.UnNestClips), anySequence),
             .. makeUniqueItems,
-            Item(several ? "Change Sequence Names..." : "Change Sequence Name...", clips.RenameSequences, null, anySequence),
+            Item(several ? "Change Sequence Names..." : "Change Sequence Name...", clips.RenameSequences, null, anySequence || anyProject),
             Sep,
-            Item("Split at Playhead", clips.SplitAtPlayhead, "S"),
-            Item(several ? "Set In/Out to Selection" : "Set In/Out to Clip", timeline.MarkSelection, "Y"),
+            Item("Split at Playhead", clips.SplitAtPlayhead, H(ShortcutAction.SplitAtPlayhead)),
+            Item(several ? "Set In/Out to Selection" : "Set In/Out to Clip", timeline.MarkSelection, H(ShortcutAction.MarkInOutSelectedClips)),
             Sep,
-            Item("Delete", clips.Delete, "Del"),
-            Item("Ripple Delete", clips.RippleDelete, "Shift+Del"),
+            Item(anyAudio ? (audioCount > 1 ? $"Export {audioCount} Audio Clips..." : "Export Audio Clip...") : "Export Audio Clips...", ExportSelectedAudio, null, anyAudio),
+            Sep,
+            Item("Delete", clips.Delete, H(ShortcutAction.Delete)),
+            Item("Ripple Delete", clips.RippleDelete, H(ShortcutAction.RippleDelete)),
         ];
 
         ContextMenuPortal.Instance.Show(at, options);
+    }
+
+    /// <summary>Opens the export window on its "Audio clips" page: the selected audio clips are exported as Audio1.wav, Audio2.wav ...</summary>
+    private static void ExportSelectedAudio()
+    {
+        if (OperatingSystem.IsWindows())
+            ExportWindow.Instance.ShowAudioClips();
     }
 }

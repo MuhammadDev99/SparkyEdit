@@ -1,0 +1,54 @@
+{
+  "id": "audio-pitch",
+  "name": "Voice Changer",
+  "description": "Chipmunk or giant: raises or lowers the pitch without changing the speed. Turn Mix down to sing in harmony with yourself.",
+  "category": "Fun",
+  "kind": "audio",
+  "audioMode": "pitch",
+  "params": [
+    {
+      "name": "Pitch",
+      "key": "pitch",
+      "type": "slider",
+      "default": 5,
+      "min": -12,
+      "max": 12,
+      "unit": "st",
+      "step": 0.5,
+      "decimals": 1
+    },
+    {
+      "name": "Fine Tune",
+      "key": "fine",
+      "type": "slider",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "unit": "cents",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Grain Size",
+      "key": "grain",
+      "type": "slider",
+      "default": 50,
+      "min": 20,
+      "max": 120,
+      "unit": "ms",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "key": "mix",
+      "type": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

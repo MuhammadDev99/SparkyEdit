@@ -1,0 +1,40 @@
+{
+  "id": "edgedetect",
+  "name": "Edge Detect",
+  "description": "Draws the outlines of the picture (Sobel).",
+  "category": "Stylize",
+  "shader": "edgedetect.hlsl",
+  "params": [
+    {
+      "name": "Strength",
+      "default": 100,
+      "min": 0,
+      "max": 300,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Thickness",
+      "default": 1.0,
+      "min": 0.5,
+      "max": 5,
+      "step": 0.1,
+      "decimals": 1
+    },
+    {
+      "name": "Show picture",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Invert",
+      "type": "checkbox",
+      "default": false
+    }
+  ]
+}

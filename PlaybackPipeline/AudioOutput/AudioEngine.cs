@@ -27,12 +27,13 @@ internal sealed class AudioEngine : IDisposable
 
     // Manual sync trim for outputs that add delay the OS does not report (Bluetooth...). Positive = the picture is shown later.
     private static readonly double AvOffsetSec = (double.TryParse(Environment.GetEnvironmentVariable("SPARKYEDIT_AV_OFFSET_MS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double off) ? off : 0.0) / 1000.0;
-    private const int FadeFrames = 96; // 2 ms at a cut, so clip edges do not click
 
-    // Scrub audio: a short burst of exactly the audio of the frame under the playhead (length chosen by the caller)
-    private const int ScrubFadeIn = 48;     // 1 ms: just enough to avoid a click, the start of the frame stays intact
-    private const int ScrubFadeOut = 96;    // 2 ms
-    private const int MaxGrains = 4;
+    // Scrub audio: short grains of the audio under the playhead (length chosen by the caller). Every grain is shaped by a raised-cosine (Hann) window over
+    // its WHOLE length, so it starts and ends at exactly zero and never clicks, and overlapping grains blend into each other. A grain is never cut short.
+    private const float ScrubMakeup = 1.6f; // a Hann window averages half its peak, so scrub grains get this much back (the soft limiter below catches loud peaks)
+    private const int PlayFadeIn = 240;     // 5 ms: playback (and a seek while playing) starts from silence instead of from the middle of a waveform
+    private const int StopFadeOut = 240;    // 5 ms: stopping playback carries on for this long, fading to silence, instead of cutting the waveform off
+    private const int MaxGrains = 8;        // already this many sounding: a new trigger is skipped (cutting a grain would click)
 
     private sealed class Grain
     {
@@ -40,6 +41,10 @@ internal sealed class AudioEngine : IDisposable
         public int Dir;     // +1 forward, -1 backwards (scrubbing backwards plays the snippet reversed, like tape)
         public long Left;   // frames still to play
         public long Age;    // frames already played
+        public long Total;  // length of the grain: the window spans all of it
+        public float Gain;  // less than 1 when triggers come so fast that many grains overlap
+        public long ReleaseLen;     // > 0: the grain is being faded out quickly (playback starts) from ReleaseLevel to 0 over this many frames
+        public float ReleaseLevel;
     }
 
     private readonly object _sync = new();
@@ -61,6 +66,10 @@ internal sealed class AudioEngine : IDisposable
     private long _smoothTs;
     private bool _smoothValid;
     private readonly List<Grain> _grains = [];
+    private float[]? _tail;          // the fade-out after a stop (interleaved stereo, StopFadeOut frames), played by the audio thread
+    private int _tailPos;
+    private int _fadeInLeft;         // frames of the playback fade-in still to apply
+    private long _lastScrubTs;       // Stopwatch time of the last accepted scrub trigger
     private float[] _scratch = new float[4096];
 
     private AudioEngine()
@@ -111,7 +120,12 @@ internal sealed class AudioEngine : IDisposable
     public void SetPlan(AudioPlan plan)
     {
         lock (_sync)
+        {
+            plan.AdoptStatesFrom(_plan); // an edit while playing: the effects keep their memory (a reverb tail is not cut off)
+            plan.PrepareStates();        // the rest get theirs here, not on the audio thread
+            SpatialLive.SetPlan(plan);   // its 3D speakers are live GPU streams; one that runs already carries on with the edited description
             _plan = plan;
+        }
     }
 
     /// <summary>The plan the audio thread is using right now (so a caller can tell whether its own plan is still in place).</summary>
@@ -138,12 +152,19 @@ internal sealed class AudioEngine : IDisposable
             if (_playing)
                 return;
 
-            foreach (Grain old in _grains)
-                old.Left = Math.Min(old.Left, ScrubFadeOut); // the previous burst fades out while the new one fades in
-            while (_grains.Count >= MaxGrains)
-                _grains.RemoveAt(0);
+            // Earlier grains play out their own window (no cut, no click); too many at once: skip this trigger
+            if (_grains.Count >= MaxGrains)
+                return;
 
             frames = Math.Max(1, frames);
+            long now = Stopwatch.GetTimestamp();
+            double sinceLast = _lastScrubTs == 0 ? double.PositiveInfinity : (now - _lastScrubTs) / (double)Stopwatch.Frequency;
+            _lastScrubTs = now;
+
+            // Hann windows overlapped by half add up to 1; triggers closer together than that would be louder, so they are turned down
+            double lengthSec = frames / (double)SampleRate;
+            float gain = (float)Math.Clamp(2.0 * sinceLast / lengthSec, 0.4, 1.0) * ScrubMakeup;
+
             long start = Math.Max(0, (long)Math.Round(timelineSeconds * SampleRate));
             int dir = direction >= 0 ? 1 : -1;
             _grains.Add(new Grain
@@ -151,6 +172,8 @@ internal sealed class AudioEngine : IDisposable
                 Pos = dir > 0 ? start : start + frames - 1, // reversed: the same span, played from its end
                 Dir = dir,
                 Left = frames,
+                Total = frames,
+                Gain = gain,
             });
         }
     }
@@ -164,6 +187,7 @@ internal sealed class AudioEngine : IDisposable
                 return false;
             _plan = AudioPlan.Empty;
         }
+        SpatialLive.SetPlan(AudioPlan.Empty);   // idle: the GPU streams of the last plan go back
         WavCache.Clear();
         return true;
     }
@@ -174,27 +198,72 @@ internal sealed class AudioEngine : IDisposable
         if (_out == null || _deviceLost)
             return false;
 
+        // The 3D speakers (live GPU streams) restart at this point first, and the first hops are waited for (<= ~200 ms), so the speaker does not start silent. Not under the lock: the audio thread keeps going meanwhile.
+        long startSample = Math.Max(0, (long)Math.Round(timelineSeconds * SampleRate));
+        try
+        {
+            SpatialLive.Prime(startSample);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine("3D speaker: priming failed: " + ex.Message);
+        }
+
         lock (_sync)
         {
-            _renderSample = Math.Max(0, (long)Math.Round(timelineSeconds * SampleRate));
+            _renderSample = startSample;
+            SpatialLive.ReleaseHold(_renderSample);
             _startSec = timelineSeconds;
             _startWrittenSec = _writtenFrames / (double)SampleRate;
             _lastRaw = -1;
             _smoothValid = false;
             _lastClock = timelineSeconds;
+            _fadeInLeft = PlayFadeIn;
+            ReleaseGrains(PlayFadeIn); // a scrub grain still sounding is the same audio as the playback that starts now: it would play twice (an echo, a "beat")
             _playing = true;
         }
         return true;
+    }
+
+    /// <summary>Fades every scrub grain that is still sounding out over <paramref name="frames"/> (from the level it has right now), then it ends. Under _sync.</summary>
+    private void ReleaseGrains(int frames)
+    {
+        foreach (Grain g in _grains)
+        {
+            if (g.ReleaseLen > 0)
+                continue;
+            float x = (g.Age + 0.5f) / g.Total;
+            g.ReleaseLevel = (0.5f - 0.5f * MathF.Cos(2f * MathF.PI * Math.Clamp(x, 0f, 1f))) * g.Gain;
+            g.ReleaseLen = frames;
+            g.Left = Math.Min(g.Left, frames);
+        }
     }
 
     public void Stop()
     {
         lock (_sync)
         {
+            if (_playing)
+            {
+                // What is in the device's buffer ends at _renderSample. Cutting there leaves the waveform wherever it happens to be: a click, loud with
+                // the system volume up. So the next 5 ms are mixed now (the plan and the WAV files are still here) and faded to silence; the audio thread plays them.
+                float[] tail = new float[StopFadeOut * 2];
+                Mix(tail, _renderSample, StopFadeOut);
+                for (int i = 0; i < StopFadeOut; i++)
+                {
+                    float g = 1f - (i + 1) / (float)(StopFadeOut + 1);
+                    tail[i * 2] *= g;
+                    tail[i * 2 + 1] *= g;
+                }
+                _tail = tail;
+                _tailPos = 0;
+            }
+
             _playing = false;
             _grains.Clear();
             _plan = AudioPlan.Empty; // the audio thread no longer references any WavSource after this
         }
+        SpatialLive.Stop();   // the streams stay (a quick restart / seek is common); ReleaseIfIdle gives them back
         WavCache.Clear();
     }
 
@@ -281,50 +350,56 @@ internal sealed class AudioEngine : IDisposable
     {
         if (_playing)
         {
+            SpatialLive.PublishPlayhead(_renderSample);   // where the live 3D speakers must be (lock free)
             Mix(dst, _renderSample, frames);
             _renderSample += frames;
+            if (_fadeInLeft > 0)
+            {
+                int n = Math.Min(frames, _fadeInLeft);
+                for (int i = 0; i < n; i++)
+                {
+                    float g = (PlayFadeIn - _fadeInLeft + i + 1) / (float)(PlayFadeIn + 1);
+                    dst[i * 2] *= g;
+                    dst[i * 2 + 1] *= g;
+                }
+                _fadeInLeft -= n;
+            }
         }
 
         if (_grains.Count > 0)
             RenderGrains(dst, frames);
 
+        if (_tail != null)
+        {
+            int n = Math.Min(frames, StopFadeOut - _tailPos);
+            for (int i = 0; i < n; i++)
+            {
+                dst[i * 2] += _tail[(_tailPos + i) * 2];
+                dst[i * 2 + 1] += _tail[(_tailPos + i) * 2 + 1];
+            }
+            _tailPos += n;
+            if (_tailPos >= StopFadeOut)
+                _tail = null;
+        }
+
+        // Scrub grains of loud audio add up past full scale: a hard clamp turns that into harsh distortion, so bend it softly above 0.8 first
+        if (_grains.Count > 0)
+        {
+            for (int i = 0; i < frames * 2; i++)
+            {
+                float v = dst[i];
+                float a = Math.Abs(v);
+                if (a > 0.8f)
+                    dst[i] = MathF.CopySign(0.8f + 0.2f * MathF.Tanh((a - 0.8f) / 0.2f), v);
+            }
+        }
+
         for (int i = 0; i < frames * 2; i++)
             dst[i] = Math.Clamp(dst[i], -1f, 1f);
     }
 
-    /// <summary>Adds the timeline's audio for samples [n0, n0 + frames) to <paramref name="dst"/> (interleaved stereo, starts at index 0).</summary>
-    private void Mix(Span<float> dst, long n0, int frames)
-    {
-        long n1 = n0 + frames;
-        AudioSegment[] segments = _plan.Segments;
-
-        foreach (AudioSegment s in segments)
-        {
-            if (s.N0 >= n1)
-                break;              // sorted by start
-            if (s.N1 <= n0)
-                continue;
-
-            long a = Math.Max(s.N0, n0);
-            long b = Math.Min(s.N1, n1);
-            for (long n = a; n < b; n++)
-            {
-                s.Source.Read(s.Pos0 + s.Step * (n - s.N0), out float l, out float r);
-
-                float g = 1f;
-                long fromStart = n - s.N0;
-                long fromEnd = s.N1 - 1 - n;
-                if (s.FadeIn && fromStart < FadeFrames)
-                    g = (fromStart + 1) / (float)(FadeFrames + 1);
-                if (s.FadeOut && fromEnd < FadeFrames)
-                    g = Math.Min(g, (fromEnd + 1) / (float)(FadeFrames + 1));
-
-                int i = (int)(n - n0) * 2;
-                dst[i] += l * g;
-                dst[i + 1] += r * g;
-            }
-        }
-    }
+    /// <summary>Adds the timeline's audio for samples [n0, n0 + frames) to <paramref name="dst"/> (interleaved stereo, starts at index 0). The mixing itself is <see cref="AudioMixer"/> (shared with the export).</summary>
+    private void Mix(Span<float> dst, long n0, int frames, bool scrub = false) => AudioMixer.Mix(_plan, dst, n0, frames, scrub);
 
     private void RenderGrains(Span<float> dst, int frames)
     {
@@ -341,12 +416,19 @@ internal sealed class AudioEngine : IDisposable
 
                 // Backwards: mix the range ending at Pos, then read it back to front
                 long from = grain.Dir > 0 ? grain.Pos : grain.Pos - count + 1;
-                Mix(tmp, from, count);
+                Mix(tmp, from, count, scrub: true);
 
                 for (int i = 0; i < count; i++)
                 {
                     int src = grain.Dir > 0 ? i : count - 1 - i;
-                    float env = Math.Min(Math.Min(1f, (grain.Age + i + 1) / (float)ScrubFadeIn), (grain.Left - i) / (float)ScrubFadeOut);
+                    float env;
+                    if (grain.ReleaseLen > 0)
+                        env = grain.ReleaseLevel * (grain.Left - i) / grain.ReleaseLen; // being faded out: straight down to 0
+                    else
+                    {
+                        float x = (grain.Age + i + 0.5f) / grain.Total;
+                        env = (0.5f - 0.5f * MathF.Cos(2f * MathF.PI * x)) * grain.Gain; // Hann window: 0 at both ends, 1 in the middle
+                    }
                     dst[i * 2] += tmp[src * 2] * env;
                     dst[i * 2 + 1] += tmp[src * 2 + 1] * env;
                 }
@@ -393,6 +475,8 @@ internal sealed class AudioEngine : IDisposable
             _grains.Clear();
             _plan = AudioPlan.Empty;
         }
+        SpatialLive.Stop();
+        SpatialLive.SetPlan(AudioPlan.Empty);
         CloseDevice();
         WavCache.Clear();
     }

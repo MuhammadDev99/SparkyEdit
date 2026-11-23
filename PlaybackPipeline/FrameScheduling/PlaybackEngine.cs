@@ -5,6 +5,7 @@ using SparkyEdit.TimelinePanel.Core;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -112,6 +113,7 @@ public sealed class PlaybackEngine : IDisposable
 
         _running = true;
         _surface.PresenterOwns = true;
+        HitchLog.Write("Playback", "started: hitch logging is on (group \"Hitch\" in the logger; SPARKY_HITCHLOG=0 turns it off)");
 
         _presenter = new Thread(PresentLoop) { IsBackground = true, Name = "SparkyEdit presenter", Priority = ThreadPriority.Highest };
         _presenter.Start();
@@ -164,9 +166,6 @@ public sealed class PlaybackEngine : IDisposable
     /// UI thread, once per display tick while playing: notices edits and seeks, and plans the frames in front of the clock.
     /// Cheap when nothing changed (two signature checks and one or two new frames).
     /// </summary>
-    /// <summary>The camera the planned frames are built for (the viewer's projection toggle). A change re-plans the frames already queued.</summary>
-    public ViewportProjection Projection { get; set; }
-
     public void Update(Timeline timeline, bool preferProxy)
     {
         PlaybackManager playback = PlaybackManager.Instance;
@@ -174,7 +173,7 @@ public sealed class PlaybackEngine : IDisposable
             return;
 
         int cur = (int)Math.Floor(clock + 1e-6);
-        int baseVersion = HashCode.Combine(playback.PlanVersion, preferProxy, RuntimeHelpers.GetHashCode(timeline), Projection);
+        int baseVersion = HashCode.Combine(playback.PlanVersion, preferProxy, RuntimeHelpers.GetHashCode(timeline));
 
         if (!_hasPlan || baseVersion != _baseVersion)
         {
@@ -204,7 +203,7 @@ public sealed class PlaybackEngine : IDisposable
         for (int frame = first; frame <= last && planned < MaxPlanPerTick; frame++)
         {
             ResolveResult resolved = ClipResolver.Resolve(timeline, frame);
-            RenderScene scene = SceneBuilder.Build(resolved, frame, timeline.Width, timeline.Height, null, Projection);
+            RenderScene scene = SceneBuilder.Build(resolved, frame, timeline.Width, timeline.Height, null);
 
             List<LayerSource> sources = new(scene.Layers.Count);
             foreach (RenderLayer layer in scene.Layers)
@@ -228,6 +227,8 @@ public sealed class PlaybackEngine : IDisposable
         if (planned > 0)
             _arrived.Set(); // the presenter may be waiting for exactly this frame
 
+        PlanWarmup(timeline, cur, preferProxy);
+
         if (_signatures.Count > 64)
         {
             List<int> old = new();
@@ -239,6 +240,135 @@ public sealed class PlaybackEngine : IDisposable
             foreach (int key in old)
                 _signatures.Remove(key);
         }
+    }
+
+    // ------------------------------------------------------------------ warm-up of what the next scene needs
+
+    // A scene change used to hitch for 200-350 ms: the first frame of a clip parsed its .glb (UI/render job), uploaded its vertices + texture + mip chain
+    // inside the render lock, and loaded its still pictures. Now the clips that start in the next WarmSeconds are prepared beforehand:
+    // models are parsed on the thread pool and uploaded one per frame by the presenter (WarmModel), stills are prefetched (ImageTextureService.Prefetch).
+    private static readonly double[] WarmSeconds = [0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 8.0];   // models stay resident for DiligentRenderer.ModelKeepFrames (1800 frames), far longer than this look-ahead
+    private const int WarmEveryTicks = 6;
+    private int _warmTick;
+    private readonly HashSet<string> _warmLoading = new(StringComparer.OrdinalIgnoreCase);   // paths being parsed (UI thread + pool)
+    private readonly System.Collections.Concurrent.ConcurrentQueue<ModelData> _warmUploads = new();
+    private readonly Dictionary<ModelData, long> _warmedAt = new();                          // presenter thread only: model -> tick of its last upload
+
+    /// <summary>UI thread, cheap: looks 0.4 / 0.8 / 1.2 s ahead for models and still pictures that are not ready yet and starts preparing them.</summary>
+    private void PlanWarmup(Timeline timeline, int cur, bool preferProxy)
+    {
+        if (++_warmTick % WarmEveryTicks != 0 || !DiligentRenderer.ModelSupported)
+            return;
+
+        double fps = Math.Max(1.0, PlaybackManager.Instance.ClockFps);
+        foreach (double ahead in WarmSeconds)
+        {
+            ResolveResult resolved = ClipResolver.Resolve(timeline, cur + (int)Math.Round(ahead * fps));
+            foreach (ResolvedLayer rl in resolved.Layers)
+            {
+                if (rl.Asset is SparkyEdit.AssetPanel.ModelAsset model)
+                {
+                    string path = SparkyEdit.AssetPanel.ModelImporter.ResolvePath(model);
+                    if (path.Length == 0)
+                        continue;
+
+                    // Already parsed: hand it to the presenter (a no-op there while it is resident). Otherwise parse it on the pool first.
+                    if (SparkyEdit.AssetPanel.ModelImporter.TryGetParsed(path) is { } parsed)
+                        _warmUploads.Enqueue(parsed);
+                    else if (AddLoading(path))
+                    {
+                        string p = path;
+                        System.Threading.Tasks.Task.Run(() =>
+                        {
+                            try
+                            {
+                                long t0 = Stopwatch.GetTimestamp();
+                                SparkyEdit.AssetPanel.ModelImporter.TryLoad(p, out string? err);
+                                HitchLog.Write("Warm-up parse", $"{System.IO.Path.GetFileName(p)} parsed in the background in {HitchLog.Ms(t0):F0} ms{(err != null ? ", FAILED: " + err : "")}");
+                            }
+                            finally { lock (_warmLoading) _warmLoading.Remove(p); }
+                        });
+                    }
+                }
+                else if (rl.Asset is SparkyEdit.AssetPanel.TextAsset textAsset && textAsset.ExtrudeDepth > 0.0)
+                {
+                    // A 3D text: build its solid off the render thread, then hand its parts to the presenter's sliced upload (see RunWarmUpload)
+                    if (AddLoading("text:" + textAsset.MaskKey))
+                    {
+                        System.Threading.Tasks.Task.Run(() =>
+                        {
+                            try
+                            {
+                                TextSolid? solid = TextRasterizer.GetSolid(textAsset);
+                                if (solid != null)
+                                {
+                                    if (solid.Fused != null)
+                                        _warmUploads.Enqueue(solid.Fused);
+                                    _warmUploads.Enqueue(solid.Glyphs);
+                                    _warmUploads.Enqueue(solid.Caps);
+                                }
+                            }
+                            catch (Exception) { }
+                            finally { lock (_warmLoading) _warmLoading.Remove("text:" + textAsset.MaskKey); }
+                        });
+                    }
+                }
+                else if (rl.Asset is SparkyEdit.AssetPanel.ImageAsset)
+                {
+                    LayerSource source = LayerSource.From(rl, preferProxy);
+                    if (source.IsStill && source.ParticleJson == null)
+                    {
+                        string? proxy = !string.IsNullOrEmpty(source.ProxyPath) && System.IO.File.Exists(source.ProxyPath) ? source.ProxyPath : null;
+                        SparkyEdit.PlaybackPipeline.VideoAndImageDecoding.ImageTextureService.Instance.Prefetch(proxy ?? source.OriginalPath);
+                    }
+                }
+            }
+        }
+    }
+
+    private bool AddLoading(string path)
+    {
+        lock (_warmLoading)
+            return _warmLoading.Add(path);
+    }
+
+    private int _warmInFlight;
+    private ModelData? _warmCurrent;   // the model being uploaded in slices (the one at the head of the work)
+
+    /// <summary>Presenter thread, right after a frame was shown: posts ONE ~2 ms slice of the next prepared model (never waits, one slice in flight), so a big texture is spread over several frames.</summary>
+    private void RunWarmUpload()
+    {
+        if (Volatile.Read(ref _warmInFlight) != 0)
+            return;
+
+        ModelData? model = _warmCurrent;
+        if (model == null)
+        {
+            if (!_warmUploads.TryDequeue(out model))
+                return;
+            long now = Environment.TickCount64;
+            if (_warmedAt.TryGetValue(model, out long at) && now - at < 300)
+                return;   // a duplicate from the three look-ahead samples
+            _warmedAt[model] = now;
+            if (_warmedAt.Count > 256)
+                _warmedAt.Clear();
+            _warmCurrent = model;
+        }
+
+        if (Interlocked.CompareExchange(ref _warmInFlight, 1, 0) != 0)
+            return;
+
+        long posted = Stopwatch.GetTimestamp();
+        ModelData target = model;
+        _surface.PostWarmModelStep(target, budgetMs: 2.0, done =>
+        {
+            double ms = HitchLog.Ms(posted);
+            if (ms > 12.0)
+                HitchLog.Write("Warm-up slice", $"one upload slice took {ms:F1} ms from post to done (queue wait + 2 ms budget + a big part), complete: {done}");
+            if (done)
+                Interlocked.CompareExchange(ref _warmCurrent, null, target);
+            Volatile.Write(ref _warmInFlight, 0);
+        });
     }
 
     private bool SignatureChanged(Timeline timeline, int frame, bool preferProxy)
@@ -263,18 +393,31 @@ public sealed class PlaybackEngine : IDisposable
         {
             hash.Add(rl.Clip);
             hash.Add(rl.SourceSeconds);
+            hash.Add(rl.Phase); // a transition added, resized or switched to another look re-plans / redraws the frame
             hash.Add(rl.Clip.Effects?.ContentHash ?? 0);
+            if (AutoMotionBlur.ClipUses(rl.Clip.Effects))
+                hash.Add(ContentMotionCache.Instance.Version); // Auto Motion Blur: a frame planned before its movement was measured is drawn again when it has been
+            hash.Add(TextTransitions.SignatureOf(rl.Clip)); // a text transition added, resized or switched to another preset redraws the frame
             if (rl.Parents != null)
             {
                 foreach (ParentClip parent in rl.Parents)
                 {
                     hash.Add(parent.Clip);
+                    hash.Add(parent.Phase);
                     hash.Add(parent.Clip.Effects?.ContentHash ?? 0);
                 }
             }
             hash.Add(LayerSource.ProxyPathOf(rl.Asset), StringComparer.OrdinalIgnoreCase);
+            if (SparkyEdit.DepthPanel.DepthView.Enabled)
+                hash.Add(SparkyEdit.DepthPanel.DepthView.Version); // the depth view switched on, or more depth generated: the frame is another picture
             if (rl.Asset is SparkyEdit.AssetPanel.ModelAsset model)
+            {
                 hash.Add(model.TextureFilter); // changing a model's texture filtering must re-plan the frames
+            }
+            if (rl.Asset is SparkyEdit.AssetPanel.TextAsset text)
+                hash.Add(text.RenderKey); // an edited text is another picture
+            if (rl.Asset is SparkyEdit.AssetPanel.ImageAsset { ParticleJson: not null } particles)
+                hash.Add(particles.ParticleJson); // an edited particle emitter is another picture
         }
         return hash.ToHashCode();
     }
@@ -324,7 +467,9 @@ public sealed class PlaybackEngine : IDisposable
 
                 double fps = Math.Max(1.0, playback.ClockFps);
                 int cur = (int)Math.Floor(clock + 1e-6);
+                HitchLog.ClockSeconds = clock / fps;
                 TryPresent(cur, clock, fps, items, ref lastInfoMs);
+                RunWarmUpload();
 
                 // Sleep until the next frame boundary, or until a picture arrives that can be shown now
                 double untilNext = ((cur + 1) - clock) / fps;
@@ -383,9 +528,19 @@ public sealed class PlaybackEngine : IDisposable
         double renderMs = NowMs - start;
 
         if (!drawn)
+        {
+            HitchLog.Write("Frame not drawn", $"frame {frame.Frame} (clock {cur}) was stale or the viewer was not ready, took {renderMs:F1} ms");
             return;
+        }
+
+        int behind = cur - frame.Frame;
+        int skipped = _lastPresented == int.MinValue ? 0 : frame.Frame - _lastPresented - 1;
+        if (renderMs > 20.0 || behind > 1 || skipped > 1)
+            HitchLog.Write("Late frame", $"frame {frame.Frame}, clock at {cur} ({behind} behind), {skipped} frames skipped since the last shown, render job {renderMs:F1} ms, "
+                + $"{frame.Scene.Layers.Count} layers [{string.Join(", ", frame.Sources.Select(s => s.AssetName))}], summary decode {summary.DecodeMs} ms, error {summary.FirstError ?? "none"}");
 
         Interlocked.Increment(ref _presented);
+        SparkyEdit.Dev.Perf.PerfRecorder.Frame("TimelinePlayback", renderMs);
         lock (_gate)
             _lastPresented = frame.Frame;
 

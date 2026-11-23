@@ -1,0 +1,15 @@
+{
+  "id": "camerashake",
+  "name": "Camera Shake",
+  "description": "Shakes the whole picture like a jolted camera: random sideways, up / down and roll movement with motion blur.",
+  "category": "Motion",
+  "shader": "camerashake.hlsl",
+  "params": [
+    { "name": "Amount", "default": 1.5, "min": 0, "max": 15, "unit": "%", "step": 0.1, "decimals": 1 },
+    { "name": "Frequency", "default": 8, "min": 0.2, "max": 40, "unit": "Hz", "step": 0.1, "decimals": 1 },
+    { "name": "Rotation", "default": 0.6, "min": 0, "max": 15, "unit": "°", "step": 0.1, "decimals": 1 },
+    { "name": "Motion blur", "default": 30, "min": 0, "max": 100, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Seed", "default": 1, "min": 0, "max": 99, "step": 1, "decimals": 0 },
+    { "name": "Zoom to hide edges", "key": "hideedges", "type": "checkbox", "default": 1 }
+  ]
+}

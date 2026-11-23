@@ -1,0 +1,11 @@
+{
+  "id": "wipe",
+  "name": "Wipe",
+  "description": "A straight edge sweeps over the picture and reveals the next clip. The angle is up to you.",
+  "category": "Wipe",
+  "shader": "wipe.hlsl",
+  "params": [
+    { "name": "Angle", "unit": "°", "step": 1, "default": 0.0, "min": 0.0, "max": 360.0 },
+    { "name": "Softness", "default": 0.02, "min": 0.0, "max": 0.5 }
+  ]
+}

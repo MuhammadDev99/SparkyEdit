@@ -38,6 +38,7 @@ public partial class TimelineOperations : ITimelineOperations
         ArgumentNullException.ThrowIfNull(newTimelines);
         ArgumentNullException.ThrowIfNull(active);
 
+        ClipOperations.RetiredLinkedTimelines.Clear(); // those belonged to the project that is being replaced
         timelines.Clear();
         timelines.AddRange(newTimelines);
         if (!timelines.Contains(active))

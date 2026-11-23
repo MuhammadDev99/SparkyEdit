@@ -1,0 +1,17 @@
+{
+  "id": "vibrance",
+  "name": "Vibrance",
+  "description": "Boosts dull colours more than ones that are already vivid.",
+  "category": "Color",
+  "shader": "vibrance.hlsl",
+  "params": [
+    {
+      "name": "Amount",
+      "default": 40,
+      "min": -100,
+      "max": 100,
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

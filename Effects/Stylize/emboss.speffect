@@ -1,0 +1,36 @@
+{
+  "id": "emboss",
+  "name": "Emboss",
+  "description": "Makes the picture look carved in relief.",
+  "category": "Stylize",
+  "shader": "emboss.hlsl",
+  "params": [
+    {
+      "name": "Strength",
+      "default": 100,
+      "min": 0,
+      "max": 400,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "default": 135,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "°",
+      "decimals": 0
+    },
+    {
+      "name": "Keep colour",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

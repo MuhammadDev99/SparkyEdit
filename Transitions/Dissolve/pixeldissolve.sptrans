@@ -1,0 +1,11 @@
+{
+  "id": "pixeldissolve",
+  "name": "Pixel Dissolve",
+  "description": "Random square blocks switch over to the next clip one by one.",
+  "category": "Dissolve",
+  "shader": "pixeldissolve.hlsl",
+  "params": [
+    { "name": "Blocks", "step": 1, "default": 40.0, "min": 4.0, "max": 120.0 },
+    { "name": "Softness", "default": 0.05, "min": 0.0, "max": 0.3 }
+  ]
+}

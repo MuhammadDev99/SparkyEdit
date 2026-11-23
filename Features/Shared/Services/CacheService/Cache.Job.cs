@@ -55,6 +55,13 @@ internal sealed partial class CacheJob
     private int _tileH;
     private double _aspectRatio;
 
+    // What the probe read (set by ProbeAsync, used by ProcessAsync).
+    private JsonNode? _format;
+    private List<JsonObject> _videoStreams = new();
+    private List<JsonObject> _audioStreams = new();
+    private string _mediaType = "Unknown";
+    private Task? _probeTask;
+
     public CacheJob(
         CacheTarget primary, IReadOnlyList<CacheTarget> duplicates, string contentHash, string cacheRoot,
         bool force, Action<CacheEvent> emit, CancellationToken ct)
@@ -93,6 +100,62 @@ internal sealed partial class CacheJob
 
     private void SetTiming(string key, long start) => _timings[key] = CacheMetadata.RoundSeconds(Since(start));
 
+    /// <summary>
+    /// Reads the file with ffprobe and tells the editor what it found (<see cref="CacheEventType.Probed"/>). Runs once: the result (or the
+    /// failure) is kept, so the generator can probe every file of a batch first and <see cref="ProcessAsync"/> still gets the same answer.
+    /// </summary>
+    public Task ProbeAsync() => _probeTask ??= ProbeCoreAsync();
+
+    private async Task ProbeCoreAsync()
+    {
+        string source = _primary.FullPath;
+
+        string? probeFailure = null;
+        JsonNode? probe = await FfmpegTools.ProbeAsync(source, _ct, reason => probeFailure = reason);
+        if (probe == null)
+            throw new CacheJobException(
+                "ffprobe could not read this file (corrupt or unsupported format)." + (probeFailure == null ? "" : " Details: " + probeFailure));
+
+        CacheProbe.ProbedMedia info = CacheProbe.Describe(probe, source)
+            ?? throw new CacheJobException("No video, audio or image stream found in this file.");
+        _format = info.Format;
+        _videoStreams = info.VideoStreams;
+        _audioStreams = info.AudioStreams;
+        _totalDuration = info.DurationSeconds;
+        _isImage = info.IsImage;
+        _isVideo = info.IsVideo;
+        _isAudio = info.IsAudio;
+        _mediaType = info.MediaType;
+
+        foreach (CacheTarget t in Targets)
+            _emit(new CacheEvent(CacheEventType.Start, t.Name, t.Source, t.Id));
+
+        if (_isVideo)
+        {
+            _wVideo = 0.60;
+            _wAudio = _audioStreams.Count > 0 ? 0.20 : 0.0;
+            _wFilm = 0.17;
+        }
+        else if (_isAudio)
+        {
+            _wVideo = 0.0;
+            _wAudio = 0.90;
+            _wFilm = 0.0;
+        }
+
+        (_dispW, _dispH, _special) = (info.Width, info.Height, info.Special);
+        (_tileW, _tileH) = CacheProbe.CalculateTileDimensions(_dispW, _dispH);
+        _aspectRatio = Math.Round(_dispW / (double)Math.Max(1, _dispH), 4);
+
+        // Everything the editor needs to PLACE this file on the timeline is known now. It can use the original until the proxy is made.
+        foreach (CacheTarget t in Targets)
+        {
+            _emit(new CacheEvent(CacheEventType.Probed, t.Name, t.Source, t.Id,
+                DurationSeconds: _totalDuration, AudioTracks: _audioStreams.Count, MediaType: _mediaType,
+                Width: _isAudio ? 0 : _dispW, Height: _isAudio ? 0 : _dispH));
+        }
+    }
+
     /// <summary>Never throws except for cancellation. A failure sends one error event per file and writes no metadata.</summary>
     public async Task RunAsync()
     {
@@ -125,50 +188,12 @@ internal sealed partial class CacheJob
         string source = _primary.FullPath;
         string metaPath = Path.Combine(_cacheRoot, "Metadata", _primary.Id + ".json");
 
-        string? probeFailure = null;
-        JsonNode? probe = await FfmpegTools.ProbeAsync(source, _ct, reason => probeFailure = reason);
-        if (probe == null)
-            throw new CacheJobException(
-                "ffprobe could not read this file (corrupt or unsupported format)." + (probeFailure == null ? "" : " Details: " + probeFailure));
-
-        JsonArray streamArray = probe["streams"] as JsonArray ?? new JsonArray();
-        JsonNode? format = probe["format"];
-        List<JsonObject> streams = streamArray.OfType<JsonObject>().ToList();
-
-        List<JsonObject> videoStreams = streams
-            .Where(s => CacheProbe.Str(s["codec_type"]) == "video" && !CacheProbe.IsAttachedPic(s))
-            .ToList();
-        List<JsonObject> audioStreams = streams.Where(s => CacheProbe.Str(s["codec_type"]) == "audio").ToList();
-        _totalDuration = CacheProbe.GetDuration(format, streamArray);
-
-        string ext = Path.GetExtension(source).ToLowerInvariant();
-        _isImage = CacheGenerator.ImageExtensions.Contains(ext)
-                   || (videoStreams.Count == 1 && audioStreams.Count == 0 && videoStreams[0]["duration"] is null);
-        _isVideo = videoStreams.Count > 0 && !_isImage;
-        _isAudio = audioStreams.Count > 0 && !_isVideo && !_isImage;
-        if (!(_isImage || _isVideo || _isAudio))
-            throw new CacheJobException("No video, audio or image stream found in this file.");
-        string mediaType = _isVideo ? "Video" : _isAudio ? "Audio" : "Image";
-
-        foreach (CacheTarget t in Targets)
-            _emit(new CacheEvent(CacheEventType.Start, t.Name, t.Source, t.Id));
-
-        if (_isVideo)
-        {
-            _wVideo = 0.60;
-            _wAudio = audioStreams.Count > 0 ? 0.20 : 0.0;
-            _wFilm = 0.17;
-        }
-        else if (_isAudio)
-        {
-            _wVideo = 0.0;
-            _wAudio = 0.90;
-            _wFilm = 0.0;
-        }
-
-        (_dispW, _dispH, _special) = CacheProbe.GetDisplaySize(videoStreams.Count > 0 ? videoStreams[0] : null);
-        (_tileW, _tileH) = CacheProbe.CalculateTileDimensions(_dispW, _dispH);
-        _aspectRatio = Math.Round(_dispW / (double)Math.Max(1, _dispH), 4);
+        // Normally done already: the generator reads every file of a batch before it makes anything (see ProbeAsync).
+        await ProbeAsync();
+        JsonNode? format = _format;
+        List<JsonObject> videoStreams = _videoStreams;
+        List<JsonObject> audioStreams = _audioStreams;
+        string mediaType = _mediaType;
 
         try
         {

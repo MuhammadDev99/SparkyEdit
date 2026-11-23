@@ -1,0 +1,96 @@
+{
+  "id": "dissolvefront",
+  "name": "Dissolve Front",
+  "description": "A moving line sweeps over the picture and everything behind it is gone (Invert: everything behind it stays, in front of it is gone). Progress is where the line is (keyframe it 0 to 100 %), Mode 1 sweeps in a straight line, 2 sweeps with a ragged organic edge (Roughness), 3 grows a ring from the middle (a Direction of 180 shrinks it to the middle). Direction is degrees, 0 = the line moves right, 90 = down. Scale and Seed shape the ragged edge, Softness is the edge width, Edge Glow lights the line itself in the Edge colour. It is made for the Picture particle emitter, which is born ON the same line (same noise, seed, direction and softness), so the picture disappears exactly where particles appear: Sparky.Recipes.Disintegrate / Assemble set both up in one go. Pointwise: it costs no pass of its own.",
+  "category": "Particles",
+  "shader": "dissolvefront.hlsl",
+  "params": [
+    {
+      "name": "Edge",
+      "type": "color",
+      "default": [
+        1.0,
+        0.45,
+        0.1,
+        1.0
+      ]
+    },
+    {
+      "name": "Progress",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "step": 0.5,
+      "decimals": 1,
+      "unit": "%"
+    },
+    {
+      "name": "Mode",
+      "default": 2,
+      "min": 1,
+      "max": 3,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Direction",
+      "default": 0,
+      "min": -360,
+      "max": 360,
+      "step": 1,
+      "decimals": 0,
+      "unit": "\u00b0"
+    },
+    {
+      "name": "Roughness",
+      "default": 35,
+      "min": 0,
+      "max": 85,
+      "step": 1,
+      "decimals": 0,
+      "unit": "%"
+    },
+    {
+      "name": "Scale",
+      "default": 5,
+      "min": 0.5,
+      "max": 40,
+      "step": 0.5,
+      "decimals": 1
+    },
+    {
+      "name": "Seed",
+      "default": 1,
+      "min": 0,
+      "max": 1000,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Softness",
+      "default": 8,
+      "min": 1,
+      "max": 50,
+      "step": 1,
+      "decimals": 0,
+      "unit": "%"
+    },
+    {
+      "name": "Invert",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Edge Glow",
+      "default": 0,
+      "min": 0,
+      "max": 300,
+      "step": 1,
+      "decimals": 0,
+      "unit": "%"
+    }
+  ]
+}

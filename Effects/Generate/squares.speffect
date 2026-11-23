@@ -1,0 +1,83 @@
+{
+  "id": "squares",
+  "name": "Squares",
+  "description": "Generates a grid of squares. Put it on a Quad.",
+  "category": "Generate",
+  "shader": "squares.hlsl",
+  "params": [
+    {
+      "name": "Count",
+      "default": 8,
+      "min": 1,
+      "max": 100,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Size",
+      "default": 60,
+      "min": 1,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "type": "number",
+      "default": 0,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "°",
+      "decimals": 0
+    },
+    {
+      "name": "Offset",
+      "type": "number",
+      "default": 0,
+      "min": -10,
+      "max": 10,
+      "step": 0.01,
+      "decimals": 2
+    },
+    {
+      "name": "Square color",
+      "type": "color",
+      "default": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Background",
+      "type": "color",
+      "default": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Softness",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Scroll",
+      "type": "number",
+      "default": 0,
+      "min": -5,
+      "max": 5,
+      "step": 0.01,
+      "decimals": 2
+    }
+  ]
+}

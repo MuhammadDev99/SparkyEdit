@@ -1,0 +1,13 @@
+{
+  "id": "fold3d",
+  "name": "3D Fold",
+  "category": "3D",
+  "mode": "scene",
+  "template": "fold.cs",
+  "description": "3D hinged origami accordion fold: Clip A creases into angled 3D panels with directional studio lighting and folds aside to reveal Clip B.",
+  "params": [
+    { "name": "Panels", "type": "slider", "default": 4, "min": 2, "max": 8, "step": 1 },
+    { "name": "Direction", "type": "dropdown", "default": 0, "min": 0, "max": 1, "step": 1, "choices": ["Left", "Right"] },
+    { "name": "Sheen", "type": "slider", "default": 0.35, "min": 0.0, "max": 1.0 }
+  ]
+}

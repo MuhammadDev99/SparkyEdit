@@ -15,6 +15,8 @@ internal sealed unsafe class WavSource : IDisposable
     private readonly MemoryMappedViewAccessor _view;
     private byte* _basePtr;
     private readonly short* _samples;
+    private readonly object _lifetime = new(); // held while a thread reads the mapping; Dispose takes it, so the view is never unmapped under a reader
+    private bool _disposed;
 
     public string FilePath { get; }
     public long FrameCount { get; }
@@ -163,14 +165,75 @@ internal sealed unsafe class WavSource : IDisposable
         right = r;
     }
 
+    /// <summary>
+    /// <see cref="Read"/> for a source that is played at <paramref name="step"/> source samples per output sample. At |step| &lt;= 1 (normal speed or slowed down)
+    /// it is the plain linear interpolation. Sped up (|step| &gt; 1) the signal is read faster than it is sampled, and plain interpolation folds everything above
+    /// the new Nyquist back into the audible range (the harsh noise of a fast clip, worst while scrubbing). So the samples the output sample "covers" are
+    /// averaged: |step| evenly spaced taps over the window [pos - |step| / 2, pos + |step| / 2), a box low-pass that follows the speed.
+    /// </summary>
+    public void ReadBandLimited(double pos, double step, out float left, out float right)
+    {
+        double width = Math.Abs(step);
+        if (width <= 1.0 || double.IsNaN(width) || double.IsInfinity(width))
+        {
+            Read(pos, out left, out right);
+            return;
+        }
+
+        int taps = Math.Min(32, (int)Math.Ceiling(width));
+        double first = pos - width / 2.0 + width / (2.0 * taps); // the middle of each of the equal slices of the window
+        double gap = width / taps;
+        float sumL = 0f, sumR = 0f;
+        for (int k = 0; k < taps; k++)
+        {
+            Read(first + gap * k, out float l, out float r);
+            sumL += l;
+            sumR += r;
+        }
+
+        left = sumL / taps;
+        right = sumR / taps;
+    }
+
+    /// <summary>
+    /// Fills <paramref name="mono"/> with the mono (L+R)/2 band limited signal of <paramref name="count"/> output samples, for threads other than the
+    /// audio thread (the 3D speaker render). Reads in small chunks under the lifetime lock, so <see cref="Dispose"/> can never unmap the file while it is read.
+    /// False = the source was disposed meanwhile (the caller drops the job; it is rendered again when wanted).
+    /// </summary>
+    public bool TryReadMono(float[] mono, int count, double pos0, double step)
+    {
+        const int Chunk = 4096;
+        for (int start = 0; start < count; start += Chunk)
+        {
+            int end = Math.Min(count, start + Chunk);
+            lock (_lifetime)
+            {
+                if (_disposed)
+                    return false;
+                for (int i = start; i < end; i++)
+                {
+                    ReadBandLimited(pos0 + (step * i), step, out float l, out float r);
+                    mono[i] = (l + r) * 0.5f;
+                }
+            }
+        }
+        return true;
+    }
+
     public void Dispose()
     {
-        if (_basePtr != null)
+        lock (_lifetime)
         {
-            _view.SafeMemoryMappedViewHandle.ReleasePointer();
-            _basePtr = null;
+            if (_disposed)
+                return;
+            _disposed = true;
+            if (_basePtr != null)
+            {
+                _view.SafeMemoryMappedViewHandle.ReleasePointer();
+                _basePtr = null;
+            }
+            _view.Dispose();
+            _file.Dispose();
         }
-        _view.Dispose();
-        _file.Dispose();
     }
 }

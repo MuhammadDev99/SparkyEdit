@@ -1,0 +1,18 @@
+{
+  "id": "filmburn",
+  "name": "Film Burn",
+  "description": "The leaving shot catches fire like a strip of film stuck in the gate: a real burn plate decides where it burns first, the edge of the hole glows blackbody orange, the picture chars and curls dark just before it goes, and the arriving shot is revealed through the hole. Edge is how wide the burning rim is, Heat the colour of the fire in kelvin, Glow how bright it is, Char how much the picture darkens before it burns, Plate holds one of the four burn plates (0 = one per transition).",
+  "category": "Pair",
+  "mode": "pair",
+  "shader": "filmburn.hlsl",
+  "params": [
+    { "name": "Edge", "default": 0.22, "min": 0.05, "max": 0.5 },
+    { "name": "Heat", "unit": "K", "step": 100, "default": 1900, "min": 1000, "max": 4000 },
+    { "name": "Glow", "default": 3.0, "min": 0.0, "max": 8.0 },
+    { "name": "Char", "default": 0.7, "min": 0.0, "max": 1.0 },
+    { "name": "Plate", "default": 0, "min": 0, "max": 4, "step": 1 }
+  ],
+  "textures": [
+    { "name": "burns", "folder": "burns", "kind": "hdr", "channels": 4 }
+  ]
+}

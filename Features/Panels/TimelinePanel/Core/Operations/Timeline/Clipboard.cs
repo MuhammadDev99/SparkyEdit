@@ -20,7 +20,8 @@ internal static class TimelineClipboard
         int? LinkId,
         int? GroupId,
         bool FxEnabled,
-        ClipEffects? Effects
+        ClipEffects? Effects,
+        bool IsViewLocked = false
     );
 
     internal readonly record struct TransitionEntry(
@@ -29,7 +30,8 @@ internal static class TimelineClipboard
         int LeftIndex,
         int RightIndex,
         int LeftDuration,
-        int RightDuration
+        int RightDuration,
+        TransitionSettings? Settings
     );
 
     internal sealed record Snapshot(ClipEntry[] Clips, TransitionEntry[] Transitions);
@@ -94,7 +96,8 @@ public partial class TimelineOperations
                 c.LinkId,
                 c.GroupId,
                 c.FxEnabled,
-                c.Effects
+                c.Effects,
+                c.IsViewLocked
             );
 
             indexOf[c] = i;
@@ -126,7 +129,8 @@ public partial class TimelineOperations
                         left,
                         right,
                         tr.LeftDuration,
-                        tr.RightDuration
+                        tr.RightDuration,
+                        tr.Settings
                     )
                 );
             }
@@ -142,6 +146,90 @@ public partial class TimelineOperations
             return;
 
         PasteSnapshot(snapshot, ActiveTimeline.PlayheadPosition, 0, "Paste", movePlayhead: true);
+    }
+
+    /// <summary>True when the clipboard holds at least one copied clip whose attributes can be pasted onto other clips.</summary>
+    public bool CanPasteAttributes() => TimelineClipboard.Current != null && TimelineClipboard.Current.Clips.Length > 0;
+
+    /// <summary>
+    /// "Paste Attributes": gives every selected clip the attributes of the copied clip (the clipboard is NOT consumed and no clip is created or moved).
+    /// What is taken over: ALL effect values and keyframes (Transform, Opacity, Volume, the Effects-panel effects and their order, the text look ...),
+    /// the Effects on/off switch, the clip on/off switch, the label colour and the viewer lock.
+    /// What stays: position, length, track, source media, speed, links and groups (they define WHICH media plays WHEN, not how it looks).
+    /// With several copied clips the first one of the same type as the target is the source (the first copied clip when none matches).
+    /// A source of another type gives only what the target can have (an effect that does not apply to its type is left out). One undo step.
+    /// </summary>
+    public void PasteAttributes()
+    {
+        TimelineClipboard.Snapshot? snapshot = TimelineClipboard.Current;
+        if (snapshot == null || snapshot.Clips.Length == 0)
+            return;
+
+        IReadOnlyList<Clip> targets = TimelineEditor.Clips.GetSelected();
+        if (targets.Count == 0)
+            return;
+
+        using var _ = ChangeTracker.Track(label: "Paste Attributes");
+        for (int i = 0; i < targets.Count; i++)
+        {
+            Clip clip = targets[i];
+            if (clip.Track == null || clip.Track.IsLocked)
+                continue;
+
+            TimelineClipboard.ClipEntry source = PickAttributeSource(snapshot.Clips, clip.Type);
+
+            ClipEffects? effects = AttributeEffects(source, clip);
+            if (!Equals(effects, clip.Effects))
+                clip.Effects = effects;
+
+            clip.FxEnabled = source.FxEnabled;
+            clip.IsEnabled = source.IsEnabled;
+            clip.Color = source.Color;
+            clip.IsViewLocked = source.IsViewLocked;
+        }
+    }
+
+    private static TimelineClipboard.ClipEntry PickAttributeSource(TimelineClipboard.ClipEntry[] entries, ClipType targetType)
+    {
+        for (int i = 0; i < entries.Length; i++)
+        {
+            if (entries[i].Type == targetType)
+                return entries[i];
+        }
+        return entries[0];
+    }
+
+    /// <summary>The effects the target gets from the source entry: all of them for a clip of the same type, otherwise only the ones that apply to the target.</summary>
+    private static ClipEffects? AttributeEffects(TimelineClipboard.ClipEntry source, Clip target)
+    {
+        ClipEffects? effects = source.Effects;
+
+        // A text made before the Text effect existed carries its look in the asset: seed it, so the look travels with the effects (the words themselves stay with the target's asset)
+        if (source.Type == ClipType.Text && target.Type == ClipType.Text && source.Asset is TextAsset textAsset)
+            effects = TextStyling.Seed(textAsset, effects);
+
+        if (effects == null || source.Type == target.Type)
+            return effects;
+
+        List<EffectInstance> kept = new(effects.Items.Count);
+        foreach (EffectInstance inst in effects.Items)
+        {
+            EffectDef? def = EffectRegistry.Find(inst.Ref.DefId);
+            if (def == null || !def.AppliesToClip(target))
+                continue;
+            if (def.IsApplied && !EffectOperations.CanApply(target, SparkyEdit.EffectsPanel.EffectLibrary.Find(inst.Ref.DefId)))
+                continue;
+
+            List<ParamEntry> entries = new(inst.Entries.Count);
+            foreach (ParamEntry entry in inst.Entries)
+            {
+                if (EffectRegistry.FindParam(inst.Ref.DefId, entry.Key)?.AppliesToClip(target) == false)
+                    continue;
+                entries.Add(entry);
+            }
+            kept.Add(inst with { Entries = entries });
+        }
+        return ClipEffects.Create(kept);
     }
 
     private void PasteSnapshot(
@@ -195,6 +283,7 @@ public partial class TimelineOperations
                     GroupId = Remap(groupMap, e.GroupId),
                     FxEnabled = e.FxEnabled,
                     Effects = e.Effects,
+                    IsViewLocked = e.IsViewLocked,
                 }
             );
             optionToEntry.Add(i);
@@ -278,6 +367,7 @@ public partial class TimelineOperations
                     ClipRight = right,
                     LeftDuration = ld,
                     RightDuration = rd,
+                    Settings = e.Settings,
                 }
             );
 

@@ -1,0 +1,26 @@
+{
+  "id": "sharpen",
+  "name": "Sharpen",
+  "description": "Brings out fine detail (unsharp mask).",
+  "category": "Stylize",
+  "shader": "sharpen.hlsl",
+  "params": [
+    {
+      "name": "Amount",
+      "default": 80,
+      "min": 0,
+      "max": 300,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Radius",
+      "default": 1.0,
+      "min": 0.3,
+      "max": 4,
+      "step": 0.1,
+      "decimals": 1
+    }
+  ]
+}

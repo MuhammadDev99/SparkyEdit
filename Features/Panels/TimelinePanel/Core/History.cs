@@ -134,6 +134,13 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
 
         TimelineStack stack = GetOrCreate(entry.TimelineId);
 
+        // Typing: a run of keystrokes in a Text box is one undo step, not one per letter
+        if (TryMergeTextTyping(stack, entry))
+        {
+            Changed?.Invoke();
+            return;
+        }
+
         // Linear history: recording a new entry drops the redo tail.
         if (stack.Cursor < stack.Entries.Count)
         {
@@ -148,10 +155,67 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
 
         stack.Entries.Add(entry);
         stack.Cursor++;
+        _lastTyping = IsTextTyping(entry) ? entry : null;
+        _lastTypingTicks = Environment.TickCount64;
         stack.Bytes += entry.ApproxBytes;
 
         Trim(stack);
         Changed?.Invoke();
+    }
+
+    private HistoryEntry? _lastTyping;
+    private long _lastTypingTicks;
+
+    private static bool IsTextTyping(HistoryEntry e) =>
+        e.Label == "Edit Text" && e.TextEdits.Count > 0 && e.Transitions.Count == 0 && e.Markers.Count == 0 && e.Tracks.Count == 0 && e.SpanEdits.Count == 0 && e.TimelineBefore is null;
+
+    /// <summary>Folds a text-only keystroke entry into the previous one when it is the same texts and came right after (the first keystroke's entry also holds the copy of a shared text, which stays).</summary>
+    private bool TryMergeTextTyping(TimelineStack stack, HistoryEntry entry)
+    {
+        HistoryEntry? prev = _lastTyping;
+        if (prev == null || !IsTextTyping(entry) || entry.Clips.Count > 0)
+            return false;
+        if (stack.Cursor != stack.Entries.Count || stack.Cursor == 0 || !ReferenceEquals(stack.Entries[stack.Cursor - 1], prev))
+            return false;
+        if (stack.Saved == stack.Cursor || prev.TimelineId != entry.TimelineId || Environment.TickCount64 - _lastTypingTicks > 1500)
+            return false;
+        if (prev.TextEdits.Count != entry.TextEdits.Count)
+            return false;
+
+        List<TextContentChange> merged = [];
+        foreach (TextContentChange p in prev.TextEdits)
+        {
+            bool found = false;
+            foreach (TextContentChange n in entry.TextEdits)
+            {
+                if (!ReferenceEquals(n.Asset, p.Asset))
+                    continue;
+                merged.Add(p with { AfterText = n.AfterText, AfterName = n.AfterName, AfterSpans = n.AfterSpans });
+                found = true;
+                break;
+            }
+            if (!found)
+                return false;
+        }
+
+        var combined = new HistoryEntry
+        {
+            Label = prev.Label,
+            TimelineId = prev.TimelineId,
+            Clips = prev.Clips,
+            Transitions = prev.Transitions,
+            Markers = prev.Markers,
+            Tracks = prev.Tracks,
+            SpanEdits = prev.SpanEdits,
+            TextEdits = merged,
+            TimelineBefore = prev.TimelineBefore,
+            TimelineAfter = prev.TimelineAfter,
+            ApproxBytes = prev.ApproxBytes,
+        };
+        stack.Entries[stack.Cursor - 1] = combined;
+        _lastTyping = combined;
+        _lastTypingTicks = Environment.TickCount64;
+        return true;
     }
 
     /// <summary>Drops the oldest entries past the entry / byte budget. Always keeps the newest one.</summary>
@@ -231,6 +295,7 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
             return false;
 
         HistoryEntry entry = stack.Entries[index];
+        _lastTyping = null;
 
         // Phase 1: read-only. Verify the live timeline is exactly the state this entry expects.
         if (entry.TimelineId != timeline.Id || !VerifyIntegrity(entry, timeline, undo))
@@ -291,11 +356,12 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
             clip.LinkId,
             clip.GroupId,
             clip.Asset,
-            clip.Effects
+            clip.Effects,
+            clip.IsViewLocked
         );
 
     private static TransitionData ReadTransition(Transition tr) =>
-        new(tr.ClipLeft, tr.ClipRight, tr.LeftDuration, tr.RightDuration);
+        new(tr.ClipLeft, tr.ClipRight, tr.LeftDuration, tr.RightDuration, tr.Settings, tr.BakedSceneJson);
 
     private static MarkerData ReadMarker(Marker m) => new(m.Start, m.Name, m.Color);
 
@@ -322,6 +388,22 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
                 liveTransitions.Add(track.Transitions[i]);
         }
         HashSet<Marker> liveMarkers = [.. timeline.Markers];
+
+        // A text whose words were edited must still say what the entry expects
+        foreach (TextContentChange e in entry.TextEdits)
+        {
+            string expected = undo ? e.AfterText : e.BeforeText;
+            if (!string.Equals(e.Asset.Text, expected, StringComparison.Ordinal))
+                return false;
+        }
+
+        // A text whose spans were edited must still look the way the entry expects
+        foreach (TextSpansChange e in entry.SpanEdits)
+        {
+            var expected = undo ? e.After : e.Before;
+            if (global::SparkyEdit.AssetPanel.TextSpans.Key(e.Asset.Spans) != global::SparkyEdit.AssetPanel.TextSpans.Key(expected))
+                return false;
+        }
 
         // The live state must equal the side OPPOSITE to the one we are about to apply.
         foreach (var c in entry.Clips)
@@ -410,6 +492,22 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
 
     private static void Mutate(HistoryEntry entry, Timeline timeline, bool undo)
     {
+        // 0a. Words of a text (edited in place on the asset): the words first, then the looks of the parts that followed the letters, then the automatic name
+        foreach (TextContentChange e in entry.TextEdits)
+        {
+            e.Asset.Text = undo ? e.BeforeText : e.AfterText;
+            e.Asset.Spans = undo ? e.BeforeSpans : e.AfterSpans;
+            e.Asset.Name = undo ? e.BeforeName : e.AfterName;
+            global::SparkyEdit.AssetPanel.Core.Instance.NotifyTextChanged(e.Asset);
+        }
+
+        // 0b. Looks of parts of a text (edited in place on the asset)
+        foreach (TextSpansChange e in entry.SpanEdits)
+        {
+            e.Asset.Spans = undo ? e.Before : e.After;
+            global::SparkyEdit.AssetPanel.Core.Instance.NotifyTextChanged(e.Asset);
+        }
+
         // 1. Make sure every track we are about to write to exists.
         foreach (var c in entry.Clips)
         {
@@ -468,6 +566,7 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
             clip.GroupId = d.GroupId;
             clip.Asset = d.Asset;
             clip.Effects = d.Effects;
+            clip.IsViewLocked = d.IsViewLocked;
             // SelectType is deliberately never touched.
 
             clip.Track = track;
@@ -496,6 +595,8 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
             tr.ClipRight = d.ClipRight;
             tr.LeftDuration = d.LeftDuration;
             tr.RightDuration = d.RightDuration;
+            tr.Settings = d.Settings;
+            tr.BakedSceneJson = d.BakedSceneJson;
             // IsSelected is deliberately never touched.
 
             Track? owner = tr.Track;

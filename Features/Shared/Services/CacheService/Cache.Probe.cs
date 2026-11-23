@@ -1,7 +1,9 @@
 ﻿namespace SparkyEdit.Features;
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -109,6 +111,43 @@ internal static class CacheProbe
             special = true;
         }
         return (Math.Max(2, w), Math.Max(2, h), special);
+    }
+
+    /// <summary>What ffprobe found in a file, classified the way the cache job and the drop preview both need it.</summary>
+    /// <param name="MediaType">"Video", "Audio" or "Image" (the same text the metadata file has).</param>
+    /// <param name="Width">Display width of the picture (1920 when there is none).</param>
+    /// <param name="Height">Display height of the picture (1080 when there is none).</param>
+    internal sealed record ProbedMedia(
+        string MediaType, double DurationSeconds, int Width, int Height, bool Special, bool IsVideo, bool IsAudio, bool IsImage,
+        List<JsonObject> VideoStreams, List<JsonObject> AudioStreams, JsonNode? Format);
+
+    /// <summary>Classifies ffprobe's output for <paramref name="path"/>, or null when the file has no video, audio or image stream.</summary>
+    public static ProbedMedia? Describe(JsonNode probe, string path)
+    {
+        JsonArray streamArray = probe["streams"] as JsonArray ?? new JsonArray();
+        JsonNode? format = probe["format"];
+        List<JsonObject> streams = streamArray.OfType<JsonObject>().ToList();
+
+        List<JsonObject> videoStreams = streams
+            .Where(s => Str(s["codec_type"]) == "video" && !IsAttachedPic(s))
+            .ToList();
+        List<JsonObject> audioStreams = streams.Where(s => Str(s["codec_type"]) == "audio").ToList();
+        double duration = GetDuration(format, streamArray);
+
+        string ext = Path.GetExtension(path).ToLowerInvariant();
+        bool isGif = ext == ".gif"; // an animated picture: conformed to a video (see GifMedia), never a still
+        bool isImage = !isGif && (CacheGenerator.ImageExtensions.Contains(ext)
+                       || (videoStreams.Count == 1 && audioStreams.Count == 0 && videoStreams[0]["duration"] is null));
+        bool isVideo = videoStreams.Count > 0 && !isImage;
+        bool isAudio = audioStreams.Count > 0 && !isVideo && !isImage;
+        if (!(isImage || isVideo || isAudio))
+            return null;
+
+        if (isGif && duration <= 0)
+            duration = 0.1; // a one-picture GIF reports no length
+
+        (int w, int h, bool special) = GetDisplaySize(videoStreams.Count > 0 ? videoStreams[0] : null);
+        return new ProbedMedia(isVideo ? "Video" : isAudio ? "Audio" : "Image", duration, w, h, special, isVideo, isAudio, isImage, videoStreams, audioStreams, format);
     }
 
     /// <summary>Size of one filmstrip tile: 135 px high for landscape, 240 px for portrait, width even.</summary>

@@ -1,0 +1,92 @@
+{
+  "id": "chromakey",
+  "name": "Chroma Key",
+  "description": "Green screen / blue screen removal: makes every pixel of the Key Color transparent so the clips on the tracks below show through. Paint the screen with Paint Background (and what must stay with Paint Subject), then raise Similarity until the screen is gone and the subject is untouched, use Smoothness for soft edges, Spill Suppression to remove the screen's colour cast from the subject, and Edge Shrink / Feather to clean the outline. Turn on Show Matte to see the cut-out as black (removed) and white (kept). Put the clip on a track ABOVE the background clip. Or use painted mode: click Paint Background / Paint Subject in the effect and draw over the screen and over what must stay; the key then learns both colour ranges (brightness included), which separates a subject whose colour is close to the screen's.",
+  "category": "Keying",
+  "shader": "chromakey.hlsl",
+  "params": [
+    {
+      "name": "Key Color",
+      "type": "color",
+      "default": [
+        0.0,
+        1.0,
+        0.0,
+        1.0
+      ],
+      "hidden": true
+    },
+    {
+      "name": "Similarity",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Smoothness",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Spill Suppression",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Edge Shrink",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "step": 0.05,
+      "unit": "%",
+      "decimals": 2
+    },
+    {
+      "name": "Edge Feather",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "step": 0.05,
+      "unit": "%",
+      "decimals": 2
+    },
+    {
+      "name": "Show Matte",
+      "type": "checkbox",
+      "default": false
+    },
+    {
+      "name": "Paint Luma Range",
+      "key": "paintluma",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "step": 0.0001,
+      "decimals": 5,
+      "hidden": true
+    },
+    {
+      "name": "Paint Color Range",
+      "key": "paintchroma",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "step": 0.0001,
+      "decimals": 5,
+      "hidden": true
+    }
+  ]
+}

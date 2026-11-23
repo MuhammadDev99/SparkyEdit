@@ -1,0 +1,17 @@
+{
+  "id": "pixelate",
+  "name": "Pixelate",
+  "description": "Blocky mosaic.",
+  "category": "Distort",
+  "shader": "pixelate.hlsl",
+  "params": [
+    {
+      "name": "Blocks",
+      "default": 80,
+      "min": 8,
+      "max": 400,
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

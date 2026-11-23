@@ -1,0 +1,47 @@
+{
+  "id": "longshadow",
+  "name": "Long Shadow",
+  "description": "A flat, hard shadow that stretches away from the visible pixels (use on images with transparency). The colour's alpha is the opacity. The shadow is not confined to the picture: it runs out past its edges.",
+  "category": "Stylize",
+  "shader": "longshadow.hlsl",
+  "params": [
+    {
+      "name": "Color",
+      "type": "color",
+      "default": [
+        0.0,
+        0.0,
+        0.0,
+        0.5
+      ]
+    },
+    {
+      "name": "Direction",
+      "type": "number",
+      "default": 135,
+      "min": -360,
+      "max": 360,
+      "step": 1,
+      "unit": "°",
+      "decimals": 0
+    },
+    {
+      "name": "Length",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "step": 0.5,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Fade",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

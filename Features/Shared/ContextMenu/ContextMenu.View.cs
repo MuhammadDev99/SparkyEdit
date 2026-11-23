@@ -147,7 +147,7 @@ public class ContextMenuView : Canvas
         var stack = new StackPanel { MinWidth = MenuMinWidth };
         bool anyIcon = false;
         foreach (ContextMenuOption option in options)
-            anyIcon |= option.Icon != MenuIcon.None;
+            anyIcon |= option.Icon != MenuIcon.None || option.IconDraw != null;
         foreach (ContextMenuOption option in options)
             stack.Children.Add(BuildItem(option, anyIcon));
 
@@ -194,7 +194,7 @@ public class ContextMenuView : Canvas
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         if (anyIcon)
         {
-            var icon = new MenuIconView(option.Icon, !enabled ? ThemeColors.Neutral[7] : option.IsDestructive ? ThemeColors.Danger[9] : ThemeColors.Neutral[11])
+            var icon = new MenuIconView(option.Icon, option.IconDraw, !enabled ? ThemeColors.Neutral[7] : option.IsDestructive ? ThemeColors.Danger[9] : ThemeColors.Neutral[11])
             {
                 Margin = new Thickness(0, 0, 9, 0),
             };
@@ -260,20 +260,29 @@ public class ContextMenuView : Canvas
 internal sealed class MenuIconView : Control
 {
     private readonly MenuIcon _icon;
+    private readonly global::SparkyEdit.TimelinePanel.Helpers.IconDrawAction? _draw;
     private readonly IBrush _brush;
 
-    public MenuIconView(MenuIcon icon, IBrush brush)
+    public MenuIconView(MenuIcon icon, global::SparkyEdit.TimelinePanel.Helpers.IconDrawAction? draw, IBrush brush)
     {
         _icon = icon;
+        _draw = draw;
         _brush = brush;
-        Width = 14;
-        Height = 14;
+        Width = draw != null ? 16 : 14;
+        Height = draw != null ? 16 : 14;
         VerticalAlignment = VerticalAlignment.Center;
         IsHitTestVisible = false;
     }
 
     public override void Render(DrawingContext context)
     {
+        if (_draw != null)
+        {
+            using (context.PushTransform(Matrix.CreateScale(Bounds.Width / 24.0, Bounds.Height / 24.0)))
+                _draw(context, _brush);
+            return;
+        }
+
         var c = new Point(Bounds.Width / 2, Bounds.Height / 2);
         switch (_icon)
         {

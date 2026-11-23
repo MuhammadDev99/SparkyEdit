@@ -147,12 +147,16 @@ internal sealed partial class KeyframeLaneCanvas
         _wndProcDelegate = HookWndProc;
         _prevWndProc = SetWindowLongPtr(_hwnd, GWLP_WNDPROC, Marshal.GetFunctionPointerForDelegate(_wndProcDelegate));
 
+        global::SparkyEdit.Themes.ThemeColors.Changed += OnThemeChanged; // the lanes are drawn on the GPU: redraw in the new colours
         Dispatcher.UIThread.Post(Invalidate, DispatcherPriority.Loaded);
         return handle;
     }
 
+    private void OnThemeChanged() => Invalidate();
+
     protected override void DestroyNativeControlCore(IPlatformHandle control)
     {
+        global::SparkyEdit.Themes.ThemeColors.Changed -= OnThemeChanged;
         if (_prevWndProc != IntPtr.Zero)
         {
             SetWindowLongPtr(_hwnd, GWLP_WNDPROC, _prevWndProc);

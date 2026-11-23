@@ -1,0 +1,28 @@
+{
+  "id": "storm-clouds",
+  "name": "Storm Clouds",
+  "description": "Heavy, dark, slowly boiling thunderclouds.",
+  "category": "Sky & Weather",
+  "section": "storm",
+  "order": 34,
+  "extends": "cloud",
+  "settings": {
+    "emitY": 0.2,
+    "emitHeight": 0.22,
+    "rate": 4,
+    "prewarm": 40,
+    "maxParticles": 520,
+    "lifetime": 18,
+    "sizeStart": 0.24,
+    "sizeEnd": 0.4,
+    "sizeVariation": 0.5,
+    "opacity": 0.62,
+    "softness": 0.7,
+    "wispiness": 1.0,
+    "turbulence": 0.07,
+    "turbulenceSpeed": 0.15,
+    "wind": 0.05,
+    "colorStart": "#6B7284",
+    "colorEnd": "#2C313D"
+  }
+}

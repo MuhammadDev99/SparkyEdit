@@ -47,6 +47,21 @@ public class ScrollBarStyle
         Overlay = true,
     };
 
+    /// <summary>Thin, arrow-less bars for text boxes and lists: no track box, a rounded thumb that lights up on hover.</summary>
+    public static ScrollBarStyle Slim => new()
+    {
+        BarWidth = 10,
+        ThumbWidth = 6,
+        CornerRadius = 4,
+        Opacity = 1.0,
+        TrackColor = Brushes.Transparent,
+        ThumbColor = ThemeColors.Neutral[6],
+        ThumbHoverColor = ThemeColors.Neutral[9],
+        ThumbPressedColor = ThemeColors.Primary[8],
+        Margin = new(0),
+        Overlay = false,
+    };
+
     public static ScrollBarStyle Studio => new()
     {
         BarWidth = 10,
@@ -69,6 +84,61 @@ public static class ScrollBarExtensions
         var style = new ScrollBarStyle();
         configure(style);
         viewer.ConfigureScrollBar(style);
+    }
+
+    /// <summary>
+    /// Slim scroll bars for a control that scrolls inside its own template (TextBox, ListBox ...): no arrow buttons, no track box, a rounded thumb with hover / pressed colours.
+    /// Unlike <see cref="ConfigureScrollBar(ScrollViewer, ScrollBarStyle?)"/> it does not touch the layout of the template: the bars keep their place (a vertical one on the right,
+    /// a horizontal one at the bottom) and are always shown, so the text area does not jump when a bar appears.
+    /// </summary>
+    public static void UseSlimScrollBars(this Control host, ScrollBarStyle? style = null)
+    {
+        style ??= ScrollBarStyle.Slim;
+
+        ScrollViewer.SetAllowAutoHide(host, false); // always the same size: no expanding / collapsing bar, no arrows popping in on hover
+
+        // Colours: the Fluent resource tokens (idle, hover, pressed). The thumb states come from the theme, so the hover / pressed colours keep working.
+        host.Resources["ScrollBarSize"] = style.BarWidth;
+        host.Resources["ScrollBarTrackFill"] = style.TrackColor;
+        host.Resources["ScrollBarTrackFillPointerOver"] = style.TrackColor;
+        host.Resources["ScrollBarTrackStroke"] = Brushes.Transparent;
+        host.Resources["ScrollBarTrackStrokePointerOver"] = Brushes.Transparent;
+        host.Resources["ScrollBarThumbFill"] = style.ThumbColor;
+        host.Resources["ScrollBarThumbFillPointerOver"] = style.ThumbHoverColor;
+        host.Resources["ScrollBarThumbFillPressed"] = style.ThumbPressedColor;
+
+        // Thickness of the bars (a vertical bar is a width, a horizontal one a height)
+        host.Styles.Add(new Style(s => s.OfType<ScrollBar>().Class(":vertical"))
+        {
+            Setters =
+            {
+                new Setter(Layoutable.WidthProperty, style.BarWidth),
+                new Setter(Layoutable.MinWidthProperty, style.BarWidth),
+            }
+        });
+        host.Styles.Add(new Style(s => s.OfType<ScrollBar>().Class(":horizontal"))
+        {
+            Setters =
+            {
+                new Setter(Layoutable.HeightProperty, style.BarWidth),
+                new Setter(Layoutable.MinHeightProperty, style.BarWidth),
+            }
+        });
+
+        // Round thumb
+        host.Styles.Add(new Style(s => s.OfType<ScrollBar>().Template().OfType<Thumb>())
+        {
+            Setters = { new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(style.CornerRadius)) }
+        });
+
+        // No arrow buttons (the page-up / page-down hit areas inside the track stay, so clicking the track still pages)
+        foreach (string part in new[] { "PART_LineUpButton", "PART_LineDownButton", "PART_LineLeftButton", "PART_LineRightButton" })
+        {
+            host.Styles.Add(new Style(s => s.OfType<ScrollBar>().Template().OfType<RepeatButton>().Name(part))
+            {
+                Setters = { new Setter(Visual.IsVisibleProperty, false) }
+            });
+        }
     }
 
     public static void ConfigureScrollBar(this ScrollViewer viewer, ScrollBarStyle? style = null)

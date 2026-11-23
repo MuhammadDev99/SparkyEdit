@@ -1,0 +1,41 @@
+{
+  "id": "halftone",
+  "name": "Halftone",
+  "description": "Print style dots whose size follows the brightness.",
+  "category": "Stylize",
+  "shader": "halftone.hlsl",
+  "params": [
+    {
+      "name": "Dot size",
+      "default": 8,
+      "min": 3,
+      "max": 40,
+      "step": 1,
+      "unit": "px",
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "default": 45,
+      "min": 0,
+      "max": 90,
+      "step": 1,
+      "unit": "°",
+      "decimals": 0
+    },
+    {
+      "name": "Softness",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Colour dots",
+      "type": "checkbox",
+      "default": true
+    }
+  ]
+}

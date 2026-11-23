@@ -77,7 +77,7 @@ public static class SparkyFormat
     public const string Extension = ".sparky";
 
     /// <summary>The version this build WRITES. Reading older versions goes through migrations.</summary>
-    public const int CurrentVersion = 5; // 5: imported 3D model assets (glTF) with a "model" block; 4: 3D primitive assets (cube / sphere) with a "shape"; 2: clips can carry effects; 3: keyframes can carry a speed curve. Older builds would drop either on their next save, so they refuse the file
+    public const int CurrentVersion = 11; // 11: the project can carry the custom effects and transitions ("customEffects" / "customTransitions", each the self-contained JSON of one definition): older builds would drop them on their next save, so they refuse the file; 10: the project can carry the Assets panel's folders ("assetFolders", see AssetFolderDto): older builds would drop them on their next save, so they refuse the file; 9: the project can carry roto effects ("rotoAssets", see RotoAssetDto): older builds would drop them on their next save, so they refuse the file; 8: a track can carry a second point ("x2" / "y2" of TrackAssetDto: a two point track that also follows rotation and scale; older builds would read it as a one point track and drop the second point on their next save, so they refuse the file); 7: the project can carry tracks ("trackAssets", see TrackAssetDto) and clips the Tracking effect; 6: transitions can carry settings (shader parameters and a speed curve); 5: imported 3D model assets (glTF) with a "model" block; 4: 3D primitive assets (cube / sphere) with a "shape"; 2: clips can carry effects; 3: keyframes can carry a speed curve. Older builds would drop either on their next save, so they refuse the file
 
     /// <summary>Oldest version this build still knows how to migrate. Older files are rejected with a clear message.</summary>
     public const int OldestReadableVersion = 1;
@@ -101,6 +101,118 @@ public sealed record SparkyFile
     public ProjectDto Project { get; init; } = new();
     public IReadOnlyList<AssetDto> Assets { get; init; } = [];
     public IReadOnlyList<TimelineDto> Timelines { get; init; } = [];
+
+    /// <summary>The tracks of the Track panel (null / missing in a file from before version 7).</summary>
+    public IReadOnlyList<TrackAssetDto>? TrackAssets { get; init; }
+
+    /// <summary>The roto effects kept in the Assets panel (null / missing in a file from before version 9).</summary>
+    public IReadOnlyList<RotoAssetDto>? RotoAssets { get; init; }
+
+    /// <summary>The folders of the Assets panel with the assets in them (null / missing in a file from before version 10).</summary>
+    public IReadOnlyList<AssetFolderDto>? AssetFolders { get; init; }
+
+    /// <summary>The custom effects of the project, each the self-contained JSON of the definition with its HLSL (null / missing in a file from before version 11). They are not in the Effects panel.</summary>
+    public IReadOnlyList<string>? CustomEffects { get; init; }
+
+    /// <summary>The custom transitions of the project, same form as <see cref="CustomEffects"/> (null / missing in a file from before version 11).</summary>
+    public IReadOnlyList<string>? CustomTransitions { get; init; }
+}
+
+/// <summary>One folder of the Assets panel: its path ("Shots/Day 1") and the ids of the assets in it (an empty folder is kept).</summary>
+public sealed record AssetFolderDto
+{
+    public string Path { get; init; } = string.Empty;
+    public IReadOnlyList<int> Assets { get; init; } = [];
+}
+
+/// <summary>
+/// One roto effect (see <c>SparkyEdit.RotoPanel.RotoAsset</c>): the cutout outline of one video, frame by frame, plus the matte settings. Grid frame n shows the moment n / <see cref="GridFps"/> seconds
+/// of the video. <see cref="Counts"/> is one little-endian uint16 per grid frame (outline points of that frame, 0 = not rotoscoped), <see cref="Points"/> the outlines of all frames one after
+/// the other, two little-endian float32 (u, v in 0..1) per point; both base64.
+/// </summary>
+public sealed record RotoAssetDto
+{
+    public required int Id { get; init; }
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>The video asset the outlines belong to: the effect only goes on clips that play it.</summary>
+    public int SourceAssetId { get; init; }
+    public int SourceClipId { get; init; }
+    public int SourceWidth { get; init; }
+    public int SourceHeight { get; init; }
+    public double GridFps { get; init; }
+
+    /// <summary>Grid frame of the first entry of <see cref="Counts"/>.</summary>
+    public int FirstFrame { get; init; }
+    public string Counts { get; init; } = string.Empty;
+    public string Points { get; init; } = string.Empty;
+
+    public double Feather { get; init; }
+    public double Expansion { get; init; }
+    public double Opacity { get; init; } = 100.0;
+    public bool Invert { get; init; }
+    public bool Smooth { get; init; }
+}
+
+/// <summary>
+/// One track of the Track panel (see <c>SparkyEdit.Tracking.TrackAsset</c>): the samples of one point followed through one video clip. The arrays are base64 text to keep the file small:
+/// <see cref="X"/> and <see cref="Y"/> are one little-endian float32 per frame, <see cref="State"/> one byte per frame (0 not tracked, 1 found, 2 lost).
+/// </summary>
+public sealed record TrackAssetDto
+{
+    public required int Id { get; init; }
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>The clip the point was tracked on (the Tracking effect of a clip follows its timing).</summary>
+    public int SourceClipId { get; init; }
+
+    public int SourceWidth { get; init; }
+    public int SourceHeight { get; init; }
+    public int PatchSize { get; init; }
+    public string X { get; init; } = string.Empty;
+    public string Y { get; init; } = string.Empty;
+    public string State { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The second point of a two point track, in the same format as <see cref="X"/> / <see cref="Y"/> (same number of frames). Null / missing = a track of one point. <see cref="State"/> of a two point
+    /// track says "found" only where BOTH points were found.
+    /// </summary>
+    public string? X2 { get; init; }
+    public string? Y2 { get; init; }
+
+    /// <summary>
+    /// The video the point was tracked on (id of its asset) and how the samples map onto it: sample n shows the moment <see cref="MediaStartSeconds"/> + n * <see cref="MediaSecondsPerFrame"/> of the file.
+    /// Lets the cards show the real footage under the path. All missing in a track kept before this was remembered (the card then looks for the source clip on the timeline).
+    /// </summary>
+    public int? SourceAssetId { get; init; }
+    public double? MediaStartSeconds { get; init; }
+    public double? MediaSecondsPerFrame { get; init; }
+
+    /// <summary>Frame rate of the timeline the track was made in (only used for its length).</summary>
+    public double? FrameRate { get; init; }
+
+    /// <summary>
+    /// A camera track (the solved camera of the video, see <c>SparkyEdit.Tracking.CameraPath</c>); all missing in a track of a point. <see cref="X"/> / <see cref="Y"/> still hold where the origin of the solved world is seen.
+    /// <see cref="CamR"/> = 9 and <see cref="CamT"/> = 3 little-endian float32 per frame, base64 (a frame the solver could not solve is all zeros). Older builds ignore these and keep the track as a one point track.
+    /// </summary>
+    public double? CamFov { get; init; }
+    public double? CamHeight { get; init; }
+    public double? CamRms { get; init; }
+    public bool? CamGround { get; init; }
+    public string? CamR { get; init; }
+    public string? CamT { get; init; }
+
+    /// <summary>The 3D points of the camera solve (the point cloud the Scene Viewer shows): 3 little-endian float32 per point (x, y, z in the solved world, metres), base64. Missing in a track kept by an older build.</summary>
+    public string? CamPts { get; init; }
+
+    /// <summary>How bright the video was at each of the 3D points (the shade of the Gaussian splats): one little-endian float32 (0..1) per point, base64. Missing in a track kept by an older build.</summary>
+    public string? CamShade { get; init; }
+
+    /// <summary>The top view of the real ground (a GroundTexture): the brightness of every cell, one byte each, base64. Missing in a track kept by an older build.</summary>
+    public string? CamGroundTex { get; init; }
+
+    /// <summary>Where that texture lies and how big it is: "minX;minZ;cell;width;height" (invariant culture; metres of the solved world).</summary>
+    public string? CamGroundInfo { get; init; }
 }
 
 public sealed record ProjectDto
@@ -120,7 +232,7 @@ public sealed record ProjectDto
 public sealed record AssetDto
 {
     public required int Id { get; init; }
-    public required AssetType Kind { get; init; } // Video | Audio | Image | Sequence | Transition (others reserved)
+    public required AssetType Kind { get; init; } // Video | Audio | Image | Sequence | EditedClip | Transition (others reserved)
     public string Name { get; init; } = string.Empty;
 
     /// <summary>Where the media lives. Needed to relink when the project is moved to another machine / drive.</summary>
@@ -141,8 +253,15 @@ public sealed record AssetDto
     public FilmstripInfo? Filmstrip { get; init; }
     public string? PeaksPath { get; init; }
 
-    /// <summary>SequenceAsset only: id of the timeline (in <see cref="SparkyFile.Timelines"/>) the sequence plays.</summary>
+    /// <summary>AudioAsset only: true for Vocals / Noise stems produced by the Vocal Isolator so they are ignored when selecting clips to isolate. Omitted when false.</summary>
+    [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+    public bool IgnoreInVocalIsolator { get; init; }
+
+    /// <summary>SequenceAsset only (and EditedClipAsset, Kind EditedClip): id of the timeline (in <see cref="SparkyFile.Timelines"/>) the sequence plays / the edited clip's snapshot is.</summary>
     public int? TimelineId { get; init; }
+
+    /// <summary>ProjectAsset only: path of the other project file it plays. Present = the timeline is NOT in this file (it is read from there); missing = embedded (<see cref="TimelineId"/>).</summary>
+    public string? LinkedFile { get; init; }
 
     /// <summary>PrimitiveAsset (Kind ThreeD) only: which built-in object it is. Missing = Cube.</summary>
     public PrimitiveShape? Shape { get; init; }
@@ -150,8 +269,69 @@ public sealed record AssetDto
     /// <summary>ModelAsset (Kind ThreeD) only: the imported glTF. Present = a model (its file is <see cref="Source"/>), missing = a built-in <see cref="Shape"/>.</summary>
     public ModelDto? Model { get; init; }
 
+    /// <summary>TextAsset (Kind Text) only: the text and how it looks. Nothing here is a file reference.</summary>
+    public TextDto? Text { get; init; }
+
+    /// <summary>ImageAsset only: the settings of a particle emitter (JSON). Missing = an ordinary picture.</summary>
+    public string? ParticleJson { get; init; }
+
     /// <summary>VideoAsset only: ids of the audio assets that came out of its embedded audio (Asset.AudioProjectItems).</summary>
     public IReadOnlyList<int> EmbeddedAudioAssetIds { get; init; } = [];
+
+    /// <summary>TransitionAsset (Kind Transition) only: which built-in look it is. Missing = CrossDissolve (projects saved before the transitions panel).</summary>
+    public TransitionKind? Style { get; init; }
+
+    /// <summary>TransitionAsset only: the id of a shader transition (a .sptrans file). Missing = the built-in look <see cref="Style"/>.</summary>
+    public string? TransitionId { get; init; }
+
+    /// <summary>TransitionAsset only, shader transitions: the definition itself (id, name, parameters and HLSL), so the project plays on a machine that does not have the file.</summary>
+    public string? TransitionDefinition { get; init; }
+
+    /// <summary>TransitionAsset only, text transitions: the id of the Text Effects preset that plays (no shader, no definition). Missing = a picture or audio transition.</summary>
+    public string? TextPresetId { get; init; }
+}
+
+/// <summary>Everything a TextAsset is. Missing members in older / newer files fall back to the TextAsset defaults.</summary>
+public sealed record TextDto
+{
+    public string Text { get; init; } = "Your text";
+    public string FontFamily { get; init; } = "Segoe UI";
+    public double FontSize { get; init; } = 96;
+    public bool Bold { get; init; } = true;
+    public bool Italic { get; init; }
+    public int Align { get; init; } = (int)SparkyEdit.AssetPanel.TextAlign.Center;
+    public double LineSpacing { get; init; } = 1.1;
+    public uint Color { get; init; } = 0xFFFFFFFF;
+    public double OutlineWidth { get; init; }
+    public uint OutlineColor { get; init; } = 0xFF000000;
+    public bool Shadow { get; init; }
+
+    /// <summary>Parts of the text that look different from the rest (see TextSpan). Missing in older projects = none.</summary>
+    public IReadOnlyList<TextSpanDto> Spans { get; init; } = [];
+
+    /// <summary>When each word is spoken (seconds from the start of the clip), one per word of the text: what Word Sync follows. Missing in older projects = none (the words are spread over the clip).</summary>
+    public IReadOnlyList<WordTimeDto> WordTimes { get; init; } = [];
+}
+
+/// <summary>The moment one word of a text is spoken, seconds counted from the start of its clip.</summary>
+public sealed record WordTimeDto
+{
+    public double Start { get; init; }
+    public double End { get; init; }
+}
+
+/// <summary>One part of a text with its own look; every look member that is missing is "as the text itself".</summary>
+public sealed record TextSpanDto
+{
+    public int Start { get; init; }
+    public int End { get; init; }
+    public double? Size { get; init; }
+    public bool? Bold { get; init; }
+    public bool? Italic { get; init; }
+    public string? FontFamily { get; init; }
+    public uint? Color { get; init; }
+    public double? OutlineWidth { get; init; }
+    public uint? OutlineColor { get; init; }
 }
 
 /// <summary>What a ModelAsset keeps besides its source file (the .zip / .gltf / .glb in <see cref="AssetDto.Source"/>).</summary>
@@ -229,6 +409,7 @@ public sealed record ClipDto
     public double Speed { get; init; } = 1.0;
     public bool IsReversed { get; init; }
     public bool IsEnabled { get; init; } = true;
+    public bool IsViewLocked { get; init; }
     public bool FxEnabled { get; init; } = true;
     public LabelColor? Color { get; init; }
     public int? LinkId { get; init; }
@@ -246,6 +427,13 @@ public sealed record EffectDto
     public int Instance { get; init; }
     public bool Enabled { get; init; } = true;
     public IReadOnlyList<ParamDto> Params { get; init; } = [];
+
+    /// <summary>
+    /// Only for an effect of the Effects panel (a shader, see EffectLibrary): its whole definition (parameters and HLSL), so the project opens on a machine that does not have the effect's file.
+    /// An effect the machine already has wins over this copy. Omitted for the built-in effects.
+    /// </summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public string? Definition { get; init; }
 }
 
 /// <summary>One parameter: Value = static value (x, y, z, w trimmed to the kind); Keys = keyframe track when animated (every key holds the WHOLE value).</summary>
@@ -274,6 +462,14 @@ public sealed record KeyframeDto
 
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
     public IReadOnlyList<double>? Curve { get; init; }
+
+    /// <summary>The bezier handle of a Smooth key (a displacement from Value, same layout as Value); absent = automatic.</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public IReadOnlyList<double>? Handle { get; init; }
+
+    /// <summary>The incoming bezier handle when it was bent on its own (Shift); absent = it mirrors Handle.</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public IReadOnlyList<double>? HandleIn { get; init; }
 }
 
 /// <summary>Clip references are clip ids; both clips must be on the same track as the transition.</summary>
@@ -286,6 +482,34 @@ public sealed record TransitionDto
     public int? ClipRightId { get; init; }
     public int LeftDuration { get; init; }
     public int RightDuration { get; init; }
+
+    /// <summary>
+    /// What the user changed on the look's shader parameters: the .sptrans name of the parameter -> its value. Only parameters that differ from the look's default are written,
+    /// and they are found by NAME (not position), so a transition file whose parameters were reordered still loads right. ("#0".."#3" when the look is unknown on this machine.)
+    /// Omitted when there are none.
+    /// </summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public Dictionary<string, double>? Params { get; init; }
+
+    /// <summary>The speed curve of the transition as flat pairs [t, p, t, p ...] (see <see cref="KeyframeDto.Curve"/>). Omitted = constant speed.</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public IReadOnlyList<double>? Curve { get; init; }
+
+    /// <summary>The sound effect of the transition (see <c>TransitionSfx</c>): a sound's id, or "auto" for the one that suits the look. Omitted = None (silent: what every project from before transition sounds means, and the default). An id this version does not know plays as Auto.</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public string? Sound { get; init; }
+
+    /// <summary>The level of the transition's sound effect in percent. Omitted = 100 (as generated).</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public double? SoundVolume { get; init; }
+
+    /// <summary>True = an audio-asset sound is stretched to the transition's length. Omitted = false (it plays at its own length).</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public bool? SoundStretch { get; init; }
+
+    /// <summary>Stage 11: baked 3D mini-scene JSON for <c>"mode": "scene"</c> transitions so projects reopen identically even if the template file changes later. Omitted for non-scene transitions.</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public string? BakedScene { get; init; }
 }
 
 public sealed record MarkerDto
@@ -468,6 +692,21 @@ internal sealed class LoadedProject
     /// <summary>View state per timeline id (zoom, scroll, track heights). Missing = defaults.</summary>
     public required IReadOnlyDictionary<int, TimelineViewDto> Views { get; init; }
 
+    /// <summary>The tracks of the Track panel. Empty for a new project.</summary>
+    public IReadOnlyList<SparkyEdit.Tracking.TrackAsset> TrackAssets { get; init; } = [];
+
+    /// <summary>The roto effects of the Assets panel. Empty for a new project.</summary>
+    public IReadOnlyList<SparkyEdit.RotoPanel.RotoAsset> RotoAssets { get; init; } = [];
+
+    /// <summary>The folders of the Assets panel with the ids of their assets. Empty for a new project.</summary>
+    public IReadOnlyList<AssetFolderDto> AssetFolders { get; init; } = [];
+
+    /// <summary>The custom effects of the project (self-contained JSON each). Empty for a new project: opening it removes the custom effects of the project that was open.</summary>
+    public IReadOnlyList<string> CustomEffects { get; init; } = [];
+
+    /// <summary>The custom transitions of the project (self-contained JSON each). Empty for a new project.</summary>
+    public IReadOnlyList<string> CustomTransitions { get; init; } = [];
+
     /// <summary>
     /// Assets whose media is there but whose cache files (proxy, thumbnail, filmstrip, peaks) are gone. Opening the project
     /// makes them again (SaveService starts <c>AssetCore.RegenerateAsync</c> for them after the project is swapped in).
@@ -517,6 +756,54 @@ internal sealed class MigrateV3ToV4 : ISparkyMigration
 internal sealed class MigrateV4ToV5 : ISparkyMigration
 {
     public int FromVersion => 4;
+
+    public void Apply(Newtonsoft.Json.Linq.JObject root) { }
+}
+
+/// <summary>v5 -> v6 only ADDS the optional "params" / "curve" of a transition, so a v5 tree is already a valid v6 tree.</summary>
+internal sealed class MigrateV5ToV6 : ISparkyMigration
+{
+    public int FromVersion => 5;
+
+    public void Apply(Newtonsoft.Json.Linq.JObject root) { }
+}
+
+/// <summary>v6 -> v7 only ADDS the optional "trackAssets" list of the file and the Tracking effect of a clip, so a v6 tree is already a valid v7 tree.</summary>
+internal sealed class MigrateV6ToV7 : ISparkyMigration
+{
+    public int FromVersion => 6;
+
+    public void Apply(Newtonsoft.Json.Linq.JObject root) { }
+}
+
+/// <summary>v7 -> v8 only ADDS the optional "x2" / "y2" of a track (a second point), so a v7 tree is already a valid v8 tree.</summary>
+internal sealed class MigrateV7ToV8 : ISparkyMigration
+{
+    public int FromVersion => 7;
+
+    public void Apply(Newtonsoft.Json.Linq.JObject root) { }
+}
+
+/// <summary>v8 -> v9 only ADDS the optional "rotoAssets" list of the file, so a v8 tree is already a valid v9 tree.</summary>
+internal sealed class MigrateV8ToV9 : ISparkyMigration
+{
+    public int FromVersion => 8;
+
+    public void Apply(Newtonsoft.Json.Linq.JObject root) { }
+}
+
+/// <summary>v9 -> v10 only ADDS the optional "assetFolders" list of the file, so a v9 tree is already a valid v10 tree.</summary>
+internal sealed class MigrateV9ToV10 : ISparkyMigration
+{
+    public int FromVersion => 9;
+
+    public void Apply(Newtonsoft.Json.Linq.JObject root) { }
+}
+
+/// <summary>v10 -> v11 only ADDS the optional "customEffects" / "customTransitions" lists of the file, so a v10 tree is already a valid v11 tree.</summary>
+internal sealed class MigrateV10ToV11 : ISparkyMigration
+{
+    public int FromVersion => 10;
 
     public void Apply(Newtonsoft.Json.Linq.JObject root) { }
 }

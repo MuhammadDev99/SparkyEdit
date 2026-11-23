@@ -1,0 +1,14 @@
+{
+  "id": "lumamatte",
+  "name": "Luma Matte",
+  "description": "The next clip appears through the brightness of a picture: dark areas (or bright ones) switch first, so the shapes of the shot itself draw the wipe, with a soft glowing edge. Direction picks dark-first or bright-first, Matte whose brightness is used, Softness the edge, Glow its heat.",
+  "category": "Pair",
+  "mode": "pair",
+  "shader": "lumamatte.hlsl",
+  "params": [
+    { "name": "Direction", "type": "dropdown", "choices": ["Dark first", "Bright first"], "default": 0 },
+    { "name": "Matte", "type": "dropdown", "choices": ["Leaving clip", "Arriving clip"], "default": 0 },
+    { "name": "Softness", "default": 0.15, "min": 0.01, "max": 0.6 },
+    { "name": "Glow", "default": 1.0, "min": 0.0, "max": 4.0 }
+  ]
+}

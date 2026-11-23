@@ -1,0 +1,64 @@
+{
+  "id": "refracttitle",
+  "name": "Refract Title",
+  "description": "Text or a shape that behaves like a piece of clear glass: it bends the picture UNDER it along its edges (like a lens, from the shape's own outline), with a little colour fringing. Bend is how far the picture is pushed at the strongest edge, Thickness how deep into the shape the lens reaches, Dispersion splits the colours, Tint Amount a slight glass colour, Shine a soft highlight on the rim. Works on titles, logos and PNG cut-outs; the shape's own colour is not used. Put it LAST in the layer's effect list; without a backdrop (adjustment layer, transition, blend mode) the layer shows plain.",
+  "category": "Backdrop",
+  "shader": "refracttitle.hlsl",
+  "params": [
+    {
+      "name": "Tint",
+      "type": "color",
+      "default": [
+        0.85,
+        0.93,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Bend",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Thickness",
+      "default": 1.8,
+      "min": 0.3,
+      "max": 8,
+      "step": 0.1,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Dispersion",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Tint Amount",
+      "default": 8,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Shine",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

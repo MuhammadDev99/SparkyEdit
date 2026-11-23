@@ -1,0 +1,43 @@
+{
+  "id": "audio-bitcrusher",
+  "name": "Lo-Fi",
+  "description": "Old video game and walkie-talkie sound: fewer bits make it grainy, a lower sample rate makes it crunchy.",
+  "category": "Fun",
+  "kind": "audio",
+  "audioMode": "bitcrusher",
+  "params": [
+    {
+      "name": "Bit Depth",
+      "key": "bits",
+      "type": "slider",
+      "default": 8,
+      "min": 1,
+      "max": 16,
+      "unit": "bit",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Sample Rate",
+      "key": "rate",
+      "type": "slider",
+      "default": 8000,
+      "min": 500,
+      "max": 48000,
+      "unit": "Hz",
+      "step": 50,
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "key": "mix",
+      "type": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

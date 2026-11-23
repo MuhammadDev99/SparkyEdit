@@ -1,0 +1,12 @@
+{
+  "id": "radialwipe",
+  "name": "Radial Wipe",
+  "description": "An edge turns around the centre like the hand of a clock and reveals the next clip.",
+  "category": "Wipe",
+  "shader": "radialwipe.hlsl",
+  "params": [
+    { "name": "Softness", "default": 0.01, "min": 0.0, "max": 0.2 },
+    { "name": "Start angle", "unit": "°", "step": 1, "default": 0.0, "min": 0.0, "max": 360.0 },
+    { "name": "Counter-clockwise", "type": "checkbox", "default": 0.0, "min": 0.0, "max": 1.0 }
+  ]
+}

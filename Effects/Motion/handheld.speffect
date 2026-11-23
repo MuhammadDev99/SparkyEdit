@@ -1,0 +1,17 @@
+{
+  "id": "handheld",
+  "name": "Handheld",
+  "description": "Hand-held camera feel: slow drift, a fine tremor, a little roll and a gentle breathing zoom.",
+  "category": "Motion",
+  "shader": "handheld.hlsl",
+  "params": [
+    { "name": "Amount", "default": 0.6, "min": 0, "max": 10, "unit": "%", "step": 0.05, "decimals": 2 },
+    { "name": "Speed", "default": 1, "min": 0.1, "max": 5, "step": 0.1, "decimals": 1 },
+    { "name": "Rotation", "default": 0.4, "min": 0, "max": 10, "unit": "°", "step": 0.05, "decimals": 2 },
+    { "name": "Tremor", "default": 30, "min": 0, "max": 100, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Breathing", "default": 0.4, "min": 0, "max": 5, "unit": "%", "step": 0.05, "decimals": 2 },
+    { "name": "Motion blur", "default": 15, "min": 0, "max": 100, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Seed", "default": 1, "min": 0, "max": 99, "step": 1, "decimals": 0 },
+    { "name": "Zoom to hide edges", "key": "hideedges", "type": "checkbox", "default": 1 }
+  ]
+}

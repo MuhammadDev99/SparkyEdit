@@ -70,7 +70,7 @@ public static class ModelSizeWindow
             ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = ThemeColors.Neutral[2],
-            RequestedThemeVariant = ThemeVariant.Dark,
+            RequestedThemeVariant = global::SparkyEdit.Features.ThemeService.CurrentVariant,
         };
 
         // The cameras: what is right and what is up in each picture, in the world (X right, Y up, Z toward the viewer)

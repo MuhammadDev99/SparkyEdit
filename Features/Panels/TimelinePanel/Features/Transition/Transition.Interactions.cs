@@ -14,9 +14,13 @@ using System.Collections.Generic;
 /// Edge  (resizable edge)  : drag = resize. The pressed transition and every selected transition that has the same
 ///                           edge are resized by the SAME delta (each one stops at its own limit, exactly like the
 ///                           engine clamps it, see <see cref="TransitionOperations.GetResizeLimits"/>).
+///                           A Between transition is resized from BOTH ends (it grows / shrinks by the same amount on
+///                           each side of its cut); holding Shift resizes only the dragged edge. Head and Tail
+///                           transitions only have one edge, so Shift changes nothing for them.
 /// Hotspot (centre handle) : click = select (plain = only this one, Shift = add, Ctrl = toggle). Drag = slide the
 ///                           cut between the two clips of a Between transition
-///                           (<see cref="TransitionOperations.GetSlideLimits"/>).
+///                           (<see cref="TransitionOperations.GetSlideLimits"/>). The slide snaps to the centre (the
+///                           transition centred on the cut, an amber guide marks the cut); holding Ctrl ignores that.
 ///
 /// Resizing an edge snaps it onto nearby snap targets (frame 0, playhead, work area, markers and clip edges, see
 /// <see cref="SnapSession"/>); holding Ctrl while dragging ignores snapping.
@@ -55,6 +59,8 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
     private int _maxDelta;
     private int _frameDelta;
     private readonly EdgeSnap _snap = new(); // magnetic snapping of a resized edge (Ctrl ignores it)
+    private readonly List<int> _slideGuides = []; // the cut the slide snapped its centre onto
+    private bool _bothEnds = true; // resize: a Between transition changes on both sides of its cut (Shift = only the dragged edge)
     private DispatcherTimer? _autoScrollTimer;
 
     private TransitionInteractions() { }
@@ -226,6 +232,7 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
 
         _lastRaw = raw;
         _snap.Bypass = ctx.Modifiers.HasFlag(Modifiers.Ctrl);
+        bool bothEndsChanged = SetBothEnds(!ctx.Modifiers.HasFlag(Modifiers.Shift));
 
         if (_pending)
         {
@@ -242,8 +249,54 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
         }
 
         TimelineInput.AutoScroll(raw, canvas.State);
-        Apply(canvas, raw, force: false);
+        Apply(canvas, raw, force: bothEndsChanged);
         canvas.Invalidate();
+    }
+
+    /// <summary>
+    /// Shift is read live: pressing / releasing it while dragging switches a Between resize between both ends and only the dragged edge. The limits
+    /// differ between the two, so they are rebuilt. Returns true when the mode changed during a running resize (the preview has to be redone).
+    /// </summary>
+    private bool SetBothEnds(bool bothEnds)
+    {
+        if (_bothEnds == bothEnds)
+            return false;
+
+        _bothEnds = bothEnds;
+        if (!_active || _mode != Mode.Resize)
+            return false;
+
+        ComputeLimits();
+        return true;
+    }
+
+    /// <summary>The limits of every item for the current mode, and the shared range (the union: a transition that hits its own limit stops, the others keep following).</summary>
+    private void ComputeLimits()
+    {
+        _limits.Clear();
+
+        int lo = int.MaxValue;
+        int hi = int.MinValue;
+        for (int i = 0; i < _items.Count; i++)
+        {
+            var tr = _items[i];
+            (int Min, int Max) limit = _mode == Mode.Resize
+                ? TransitionOperations.GetResizeLimits(tr, _edge, _bothEnds)
+                : TransitionOperations.GetSlideLimits(tr);
+
+            _limits.Add(limit);
+            lo = Math.Min(lo, limit.Min);
+            hi = Math.Max(hi, limit.Max);
+        }
+
+        if (_items.Count == 0)
+        {
+            lo = 0;
+            hi = 0;
+        }
+
+        _minDelta = Math.Min(lo, 0);
+        _maxDelta = Math.Max(hi, 0);
     }
 
     /// <summary>Builds the set of transitions that move together, their limits, and enters the active state.</summary>
@@ -264,35 +317,24 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
         _views.Clear();
         _limits.Clear();
 
-        int lo = int.MaxValue;
-        int hi = int.MinValue;
-
         foreach (var tr in set)
         {
             if (tr.Track is not { IsLocked: false })
                 continue;
 
             // Eligible = it really has this edge (resize) / can slide (Between with both clips)
-            (int Min, int Max) limit;
             if (_mode == Mode.Resize)
             {
                 if (!TransitionOperations.CanResizeEdge(tr, _edge))
                     continue;
-                limit = TransitionOperations.GetResizeLimits(tr, _edge);
             }
-            else
+            else if (tr.Type != TransitionType.Between || tr.ClipLeft == null || tr.ClipRight == null)
             {
-                if (tr.Type != TransitionType.Between || tr.ClipLeft == null || tr.ClipRight == null)
-                    continue;
-                limit = TransitionOperations.GetSlideLimits(tr);
+                continue;
             }
 
             _items.Add(tr);
             _views.Add(TransitionSync.Instance.TryGetView(tr, out var view) ? view : null);
-            _limits.Add(limit);
-
-            lo = Math.Min(lo, limit.Min);
-            hi = Math.Max(hi, limit.Max);
         }
 
         if (_items.Count == 0 || !_items.Contains(pressed))
@@ -303,9 +345,7 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
             return false;
         }
 
-        // The shared range is the union: a transition that hits its own limit stops, the others keep following
-        _minDelta = Math.Min(lo, 0);
-        _maxDelta = Math.Max(hi, 0);
+        ComputeLimits();
         _frameDelta = 0;
         _collapseOnClick = false; // it became a drag
         _pending = false;
@@ -336,6 +376,8 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
         int delta = Math.Clamp((int)MathF.Round(curFrame - _anchorFrame), _minDelta, _maxDelta);
         if (_mode == Mode.Resize)
             delta = _snap.Apply(canvas, delta, _minDelta, _maxDelta); // magnetic snapping (Ctrl bypasses it)
+        else
+            delta = SnapSlideToCentre(canvas, delta); // the transition centred on its cut (Ctrl bypasses it)
 
         if (!force && delta == _frameDelta)
             return;
@@ -352,20 +394,16 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
             int d = Math.Clamp(delta, _limits[i].Min, _limits[i].Max); // this transition's own limit
 
             // Same maths as the engine (TransitionOperations.Resize / Slide)
-            int left = tr.LeftDuration;
-            int right = tr.RightDuration;
+            int left;
+            int right;
             if (_mode == Mode.Slide)
             {
-                left -= d;
-                right += d;
-            }
-            else if (_edge == TransitionEdge.Right)
-            {
-                right += d;
+                left = tr.LeftDuration - d;
+                right = tr.RightDuration + d;
             }
             else
             {
-                left -= d;
+                (left, right) = TransitionOperations.GetResizeResult(tr, _edge, d, _bothEnds);
             }
 
             view.IsPreview = true;
@@ -386,6 +424,43 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
         SessionManager.Instance.Update(session);
     }
 
+    /// <summary>
+    /// Slide: pulls <paramref name="delta"/> onto the delta that puts the pressed transition exactly in the middle of its cut (as much before the cut as after it;
+    /// with an odd length the nearest of the two middle positions). The amber guide marks the cut. Ctrl, or snapping turned off, leaves the delta alone,
+    /// and so does a centre that lies outside what the engine honours (the committed slide must match the preview).
+    /// </summary>
+    private int SnapSlideToCentre(ITimelineCanvas canvas, int delta)
+    {
+        var state = canvas.State;
+        _slideGuides.Clear();
+        state.SnapGuideFrames = _slideGuides;
+
+        if (_snap.Bypass || !TimelineContext.Instance.IsSnapping)
+            return delta;
+        if (_pressed is not { ClipRight: { } rightClip, ClipLeft: not null } pressed)
+            return delta;
+
+        int index = _items.IndexOf(pressed);
+        if (index < 0)
+            return delta;
+
+        // Sliding by d leaves Left - d before the cut and Right + d after it: centred when d = (Left - Right) / 2
+        int diff = pressed.LeftDuration - pressed.RightDuration;
+        int lower = (int)MathF.Floor(diff / 2f);
+        int upper = (diff & 1) != 0 ? lower + 1 : lower;
+        int centre = Math.Abs(delta - lower) <= Math.Abs(delta - upper) ? lower : upper;
+
+        if (Math.Abs(delta - centre) > SnapSession.ThresholdFrames(state.Zoom))
+            return delta;
+
+        (int min, int max) = _limits[index];
+        if (centre < Math.Max(min, _minDelta) || centre > Math.Min(max, _maxDelta))
+            return delta;
+
+        _slideGuides.Add(rightClip.Start); // the cut
+        return centre;
+    }
+
     // =====================================================================
     // Release / cancel
     // =====================================================================
@@ -398,12 +473,14 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
         {
             // Honour the release position (it may differ from the last move event)
             _snap.Bypass = ctx.Modifiers.HasFlag(Modifiers.Ctrl);
+            bool bothEndsChanged = SetBothEnds(!ctx.Modifiers.HasFlag(Modifiers.Shift));
             if (canvas != null && TimelineInput.TryGetCanvasPointUnchecked(ctx, out Point raw))
-                Apply(canvas, raw, force: false);
+                Apply(canvas, raw, force: bothEndsChanged);
 
             int delta = _frameDelta;
             var mode = _mode;
             var edge = _edge;
+            bool bothEnds = _bothEnds;
             var items = new List<Transition>(_items);
 
             ClearPreview();
@@ -411,7 +488,7 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
             Reset();
 
             if (delta != 0)
-                Commit(mode, items, edge, delta);
+                Commit(mode, items, edge, delta, bothEnds);
         }
         else if (_pending)
         {
@@ -455,13 +532,13 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
         TimelineCursorController.Instance.EndGesture();
     }
 
-    private static void Commit(Mode mode, List<Transition> items, TransitionEdge edge, int delta)
+    private static void Commit(Mode mode, List<Transition> items, TransitionEdge edge, int delta, bool bothEnds)
     {
         try
         {
             // The one engine write of the whole gesture (a single StateChange)
             if (mode == Mode.Resize)
-                TimelineEditor.Transitions.Resize(items, edge, delta);
+                TimelineEditor.Transitions.Resize(items, edge, delta, bothEnds);
             else
                 TimelineEditor.Transitions.Slide(items, delta);
         }
@@ -500,6 +577,8 @@ public class TransitionInteractions : IInputListener, ISingleton<TransitionInter
     {
         StopAutoScroll();
         _snap.Reset();
+        _slideGuides.Clear();
+        _bothEnds = true;
 
         _pending = false;
         _active = false;

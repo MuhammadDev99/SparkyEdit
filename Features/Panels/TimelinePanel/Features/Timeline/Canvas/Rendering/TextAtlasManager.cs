@@ -16,6 +16,101 @@ public sealed class TextAtlasManager : IDisposable
     private string _cachedTitlesKey = string.Empty;
     private readonly Dictionary<string, float> _titleWidthCache = new();
 
+    /// <summary>First atlas row of the transition names (after the 24 fixed rows and the 128 clip title rows).</summary>
+    public const int TransitionRowStart = 24 + 128;
+
+    /// <summary>Rows the transition names use. They are laid out in columns of this height, so the atlas stays as tall as the GPU's max texture size allows.</summary>
+    public const int TransitionRowsPerColumn = 16;
+
+    /// <summary>Columns of transition names (each <see cref="TransitionColumnWidth"/> px wide, see TrackLane.frag).</summary>
+    public const int TransitionColumns = 3;
+
+    /// <summary>Width of one column of names, in logical px (the four slot widths of a name fit in 331).</summary>
+    public const float TransitionColumnWidth = 340.0f;
+
+    /// <summary>How many different transition names the atlas can show at once.</summary>
+    public const int TransitionSlotCount = TransitionRowsPerColumn * TransitionColumns;
+
+    private static readonly object _transLock = new();
+    private static readonly Dictionary<string, int> _transSlots = new(StringComparer.Ordinal);
+    private static readonly List<string> _transNames = [];
+    private int _drawnTransitionNames;
+
+    /// <summary>
+    /// The atlas slot of a transition's name (0..<see cref="TransitionSlotCount"/>-1), given out on first use; the name is drawn into the atlas by
+    /// <see cref="UpdateDynamicTitles"/>. When more names are in use than there are slots, the last slot is shared.
+    /// </summary>
+    public static int GetTransitionSlot(string name)
+    {
+        lock (_transLock)
+        {
+            if (_transSlots.TryGetValue(name, out int slot))
+                return slot;
+
+            slot = Math.Min(_transNames.Count, TransitionSlotCount - 1);
+            if (_transNames.Count < TransitionSlotCount)
+            {
+                _transNames.Add(name);
+                _transSlots[name] = slot;
+            }
+            return slot;
+        }
+    }
+
+    private void UpdateTransitionTitles(GraphicsDevice gd, float dpi)
+    {
+        string[] names;
+        lock (_transLock)
+        {
+            if (_transNames.Count == _drawnTransitionNames)
+                return;
+            names = [.. _transNames];
+        }
+
+        int atlasW = (int)MathF.Round(1024.0f * dpi);
+        int rowH = (int)MathF.Round(32.0f * dpi);
+        float headerH = MathF.Round(18.0f * dpi);
+
+        int blockH = Math.Min(names.Length, TransitionRowsPerColumn) * rowH;
+        using var layer = new TextLayer(atlasW, blockH);
+        using (var font = new TextStyle(10.5f * dpi))
+        {
+            for (int t = 0; t < names.Length; t++)
+            {
+                int yOffset = (t % TransitionRowsPerColumn) * rowH;
+                float xBase = MathF.Floor(TransitionColumnWidth * dpi) * (t / TransitionRowsPerColumn);
+                string title = names[t];
+                // Four copies for the four widths the shader picks from (TrackLane.frag: 92 / 73 / 51 / 35 px). Each rect is exactly
+                // as wide as the shader's slot and the text is centred in it, so the name is centred on the transition.
+                layer.Draw(title, font, new RectangleF(xBase, yOffset, MathF.Floor(92.0f * dpi), headerH), TextAlign.CenterEllipsis);
+                layer.Draw(title, font, new RectangleF(xBase + MathF.Floor(150.0f * dpi), yOffset, MathF.Floor(73.0f * dpi), headerH), TextAlign.CenterEllipsis);
+                layer.Draw(title, font, new RectangleF(xBase + MathF.Floor(235.0f * dpi), yOffset, MathF.Floor(51.0f * dpi), headerH), TextAlign.CenterEllipsis);
+                layer.Draw(title, font, new RectangleF(xBase + MathF.Floor(295.0f * dpi), yOffset, MathF.Floor(35.0f * dpi), headerH), TextAlign.CenterEllipsis);
+            }
+        }
+
+        int totalBytes = atlasW * blockH * 4;
+        byte[] pixels = new byte[totalBytes];
+        unsafe
+        {
+            byte* mask = layer.Mask;
+            for (int i = 0, px = 0; i < totalBytes; i += 4, px++)
+            {
+                pixels[i] = 255;
+                pixels[i + 1] = 255;
+                pixels[i + 2] = 255;
+                pixels[i + 3] = mask[px];
+            }
+
+            fixed (byte* ptr = pixels)
+            {
+                gd.UpdateTexture(_atlasTex!, (IntPtr)ptr, (uint)totalBytes, 0, (uint)(TransitionRowStart * rowH), 0, (uint)atlasW, (uint)blockH, 1, 0, 0);
+            }
+        }
+
+        _drawnTransitionNames = names.Length;
+    }
+
     public Texture? AtlasTexture => _atlasTex;
     public TextureView? AtlasView => _atlasView;
 
@@ -26,17 +121,68 @@ public sealed class TextAtlasManager : IDisposable
         _atlasView = factory.CreateTextureView(_atlasTex);
     }
 
+    /// <summary>How many clip names the atlas holds at once (rows 24..151). Must match the shader's titleSlot range.</summary>
+    public const int ClipTitleSlotCount = 128;
+
+    private readonly List<ClipViewState> _titled = [];
+
+    /// <summary>
+    /// Gives every clip that has to show its name a row of the atlas (<see cref="ClipViewState.TitleSlot"/>); the others get -1.
+    /// Up to <see cref="ClipTitleSlotCount"/> clips every clip keeps the row of its index (nothing moves while scrolling). With more clips than rows the
+    /// rows go to the clips that are on screen (plus the one being dragged), so a clip further along the timeline still shows its name.
+    /// </summary>
+    private void AssignTitleSlots(TimelineViewState state)
+    {
+        _titled.Clear();
+        int count = state.Clips.Count;
+
+        if (count <= ClipTitleSlotCount)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                state.Clips[i].TitleSlot = i;
+                _titled.Add(state.Clips[i]);
+            }
+            return;
+        }
+
+        float zoom = Math.Max(0.0001f, state.Zoom);
+        float pad = 100.0f / zoom;
+        float minFrame = (state.ScrollOffsetX / zoom) - pad;
+        float maxFrame = ((state.ScrollOffsetX + state.ViewportWidth) / zoom) + pad;
+
+        for (int i = 0; i < count; i++)
+        {
+            ClipViewState cv = state.Clips[i];
+            cv.TitleSlot = -1;
+            if (_titled.Count >= ClipTitleSlotCount)
+                continue;
+
+            int start = cv.IsPreview ? cv.StartFramePreview : cv.Model.Start;
+            int end = cv.IsPreview ? cv.EndFramePreview : cv.Model.End;
+            if (cv.IsPreview || (end >= minFrame && start <= maxFrame))
+            {
+                cv.TitleSlot = _titled.Count;
+                _titled.Add(cv);
+            }
+        }
+    }
+
     public void UpdateDynamicTitles(GraphicsDevice gd, TimelineViewState state, float dpi)
     {
         if (_atlasTex == null)
             return;
 
+        UpdateTransitionTitles(gd, dpi);
+
         int atlasW = (int)MathF.Round(1024.0f * dpi);
         int rowH = (int)MathF.Round(32.0f * dpi);
         float headerH = MathF.Round(18.0f * dpi);
 
+        AssignTitleSlots(state);
+
         // Populate cached TitleWidth on all clips
-        for (int i = 0; i < state.Clips.Count && i < 128; i++)
+        for (int i = 0; i < state.Clips.Count; i++)
         {
             var cv = state.Clips[i];
             string t = cv.Title;
@@ -47,18 +193,18 @@ public sealed class TextAtlasManager : IDisposable
                 cv.TitleWidth = cachedW;
         }
 
-        // Avoid re-rendering if title set hasn't changed
+        // Avoid re-rendering if title set (and the row each one sits in) hasn't changed
         var sb = new StringBuilder();
-        for (int i = 0; i < state.Clips.Count && i < 128; i++)
+        for (int k = 0; k < _titled.Count; k++)
         {
-            sb.Append(i).Append(':').Append(state.Clips[i].Title).Append(';');
+            sb.Append(k).Append(':').Append(_titled[k].Title).Append(';');
         }
         string key = sb.ToString();
         if (key == _cachedTitlesKey)
             return;
         _cachedTitlesKey = key;
 
-        int titleCount = Math.Min(state.Clips.Count, 128);
+        int titleCount = _titled.Count;
         if (titleCount == 0)
             return;
 
@@ -66,14 +212,14 @@ public sealed class TextAtlasManager : IDisposable
         using var layer = new TextLayer(atlasW, blockH);
         using (var font = new TextStyle(10.5f * dpi))
         {
-            for (int i = 0; i < titleCount; i++)
+            for (int k = 0; k < titleCount; k++)
             {
-                var cv = state.Clips[i];
+                var cv = _titled[k];
                 string title = cv.Title;
                 if (string.IsNullOrWhiteSpace(title))
                     title = ClipViewFactory.ResolveTitle(cv.Model);
 
-                layer.Draw(title, font, new RectangleF(0, i * rowH, atlasW, headerH), TextAlign.Left);
+                layer.Draw(title, font, new RectangleF(0, k * rowH, atlasW, headerH), TextAlign.Left);
                 float measuredW = font.Measure(title);
                 _titleWidthCache[title] = measuredW;
                 cv.TitleWidth = measuredW;
@@ -121,7 +267,7 @@ public sealed class TextAtlasManager : IDisposable
     {
         int rowH = (int)MathF.Round(32.0f * dpi);
         int atlasW = (int)MathF.Round(1024.0f * dpi);
-        int atlasH = (24 + 128) * rowH;
+        int atlasH = (TransitionRowStart + TransitionRowsPerColumn) * rowH;
         float headerH = MathF.Round(18.0f * dpi);
 
         using var textLayer = new TextLayer(atlasW, atlasH);
@@ -149,8 +295,8 @@ public sealed class TextAtlasManager : IDisposable
             };
 
 
-            // ROWS 0..15: Clip type icons
-            for (int type = 0; type < 8; type++)
+            // ROWS 0..17: Clip type icons (two rows per type; type 8 = Particles sits in rows 16 / 17, which nothing else uses)
+            for (int type = 0; type < 9; type++)
                 for (int var = 0; var < 2; var++)
                 {
                     int row = (type * 2) + var;
@@ -351,6 +497,13 @@ public sealed class TextAtlasManager : IDisposable
                             2.4f * dpi
                         );
                     }
+                    else if (type == 8) // Particles: three soft puffs rising
+                    {
+                        g.FillEllipse(whiteBrush, iconX + (1.0f * dpi), iconY + (5.6f * dpi), 6.4f * dpi, 6.4f * dpi);
+                        g.FillEllipse(whiteBrush, iconX + (6.2f * dpi), iconY + (3.6f * dpi), 5.0f * dpi, 5.0f * dpi);
+                        g.FillEllipse(whiteBrush, iconX + (8.6f * dpi), iconY + (8.0f * dpi), 4.0f * dpi, 4.0f * dpi);
+                        g.FillEllipse(whiteBrush, iconX + (4.0f * dpi), iconY + (0.6f * dpi), 3.0f * dpi, 3.0f * dpi);
+                    }
                     else // Vector
                     {
                         float cx = iconX + (7.5f * dpi);
@@ -375,20 +528,7 @@ public sealed class TextAtlasManager : IDisposable
                     }
                 }
 
-            // ROWS 16..19: Transition stepped titles
-            string[] transTitles = ["Cross Dissolve", "Dip to Black", "Dip to White", "Wipe"];
-
-            for (int t = 0; t < transTitles.Length; t++)
-            {
-                int yOffset = (16 + t) * rowH;
-                string title = transTitles[t];
-                textLayer.Draw(title, font, new RectangleF(0, yOffset, 140.0f * dpi, headerH), TextAlign.LeftEllipsis);
-                textLayer.Draw(title, font, new RectangleF(150.0f * dpi, yOffset, 75.0f * dpi, headerH), TextAlign.LeftEllipsis);
-                textLayer.Draw(title, font, new RectangleF(235.0f * dpi, yOffset, 52.0f * dpi, headerH), TextAlign.LeftEllipsis);
-                textLayer.Draw(title, font, new RectangleF(295.0f * dpi, yOffset, 36.0f * dpi, headerH), TextAlign.LeftEllipsis);
-            }
-
-            // ROW 20: Tabular digits & glyphs
+            // ROW 20: Tabular digits & glyphs (the old "Clip #" label at x = 92 is gone: see ROW 19)
             int digitRowY = 20 * rowH;
             float charW = MathF.Round(7.0f * dpi);
 
@@ -413,10 +553,11 @@ public sealed class TextAtlasManager : IDisposable
                     MathF.Round(5.0f * dpi),
                     headerH
                 ), TextAlign.Center);
-            textLayer.Draw("Clip #", font, new RectangleF(
-                    MathF.Round(92.0f * dpi),
-                    digitRowY,
-                    MathF.Round(36.0f * dpi),
+            // ROW 19: the label of a clip that has no name row (shader: UnknownTitleW wide, from x = 0)
+            textLayer.Draw("Unknown", font, new RectangleF(
+                    0,
+                    19 * rowH,
+                    MathF.Round(56.0f * dpi),
                     headerH
                 ), TextAlign.Left);
             textLayer.Draw(":", font, new RectangleF(
@@ -544,6 +685,24 @@ public sealed class TextAtlasManager : IDisposable
                     boxX + boxW - (1.0f * dpi),
                     boxY + boxH - (1.5f * dpi)
                 );
+            }
+
+            // 5. Locked-in-the-viewers badge: a padlock (slot 4, after the fx badge; TrackLane.frag reads it at 4 * icon width)
+            {
+                float lockCx = MathF.Round(64.0f * dpi) + (8.0f * dpi);
+                float bodyW = 9.0f * dpi;
+                float bodyH = 6.5f * dpi;
+                float bodyX = lockCx - (bodyW * 0.5f);
+                float bodyY = badgeCenterY - (0.2f * dpi);
+                g.FillPath(whiteBrush, CreateRoundedRectPath(bodyX, bodyY, bodyW, bodyH, 1.2f * dpi));
+
+                float shackleW = 5.8f * dpi;
+                float shackleTop = bodyY - (4.8f * dpi);
+                float shackleArcH = shackleW; // a half circle on top of two short legs
+                g.DrawArc(iconPen, lockCx - (shackleW * 0.5f), shackleTop, shackleW, shackleArcH, 180, 180);
+                float legTop = shackleTop + (shackleArcH * 0.5f);
+                g.DrawLine(iconPen, lockCx - (shackleW * 0.5f), legTop, lockCx - (shackleW * 0.5f), bodyY);
+                g.DrawLine(iconPen, lockCx + (shackleW * 0.5f), legTop, lockCx + (shackleW * 0.5f), bodyY);
             }
         }
 

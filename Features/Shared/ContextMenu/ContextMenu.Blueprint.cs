@@ -22,6 +22,9 @@ public class ContextMenuOption
     /// <summary>Optional small icon left of the text. When any row of a menu has one, every row reserves the space so the texts stay aligned.</summary>
     public MenuIcon Icon { get; init; } = MenuIcon.None;
 
+    /// <summary>Optional icon drawn on the shared 24 x 24 icon grid (e.g. an <c>AssetIcons</c> member); used instead of <see cref="Icon"/> when set. Drawn 16 x 16.</summary>
+    public global::SparkyEdit.TimelinePanel.Helpers.IconDrawAction? IconDraw { get; init; }
+
     /// <summary>Delete-style row: icon and text are tinted red.</summary>
     public bool IsDestructive { get; init; }
 

@@ -1,0 +1,14 @@
+{
+  "id": "flythrough3d",
+  "name": "3D Fly-Through",
+  "category": "3D",
+  "mode": "scene",
+  "template": "flythrough.cs",
+  "description": "Spatial 3D camera fly-through: the camera banks and dives past Clip A's floating 3D plane with parallax and studio lighting, landing cleanly on Clip B deeper in space.",
+  "params": [
+    { "name": "Depth", "type": "slider", "default": 18.0, "min": 6.0, "max": 40.0 },
+    { "name": "Bank", "type": "slider", "default": 18.0, "min": -45.0, "max": 45.0, "unit": "°" },
+    { "name": "Side Offset", "type": "slider", "default": 0.45, "min": -1.0, "max": 1.0 },
+    { "name": "FOV", "type": "slider", "default": 52.0, "min": 30.0, "max": 85.0, "unit": "°" }
+  ]
+}

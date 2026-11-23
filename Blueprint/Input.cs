@@ -26,6 +26,9 @@ public enum ShortcutAction
     GoToEnd,
     GoToNextEdit,
     GoToPreviousEdit,
+    PlaybackFaster,
+    PlaybackSlower,
+    PlaybackNormalSpeed,
 
     // Timeline In / Out
     MarkIn,

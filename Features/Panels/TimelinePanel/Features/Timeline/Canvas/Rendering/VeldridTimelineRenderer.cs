@@ -64,6 +64,9 @@ public sealed class VeldridTimelineRenderer : IDisposable
     // Slot caches mapping file paths to GPU array layer / row slots
     private readonly Dictionary<string, int> _thumbSlotMap = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, float> _thumbAspectMap = new(StringComparer.OrdinalIgnoreCase);
+    // Layers of the thumbnail array are handed out one by one (_nextThumbSlot); a released one (ReleaseThumbs) is used again before a new one is taken
+    private int _nextThumbSlot;
+    private readonly Stack<int> _freeThumbSlots = new();
     private WaveformStore? _waveStore;
     private readonly Vector2[] _waveScratch = new Vector2[WaveformAtlasWidth];
     private int _waveRowCursor;
@@ -184,7 +187,7 @@ public sealed class VeldridTimelineRenderer : IDisposable
 
         _atlasManager.UpdateDynamicTitles(_gd, state, dpi);
 
-        int requiredCapacity = state.Clips.Count + state.Tracks.Count + state.Transitions.Count + state.GapViewState.Count + state.CutViewState.Count + 1 + 512;
+        int requiredCapacity = state.Clips.Count + state.Tracks.Count + state.Transitions.Count + (state.Clips.Count * 2) + state.GapViewState.Count + state.CutViewState.Count + 1 + 512;
         if (_sceneBuffer.Length < requiredCapacity)
         {
             Array.Resize(ref _sceneBuffer, Math.Max(requiredCapacity * 2, 65536));
@@ -216,7 +219,8 @@ public sealed class VeldridTimelineRenderer : IDisposable
 
         _cl.Begin();
         _cl.SetFramebuffer(_swapchain.Framebuffer);
-        _cl.ClearColorTarget(0, new RgbaFloat(0.07f, 0.07f, 0.09f, 1.0f));
+        Vector4 clear = TimelinePalette.Clear; // follows the light / dark theme
+        _cl.ClearColorTarget(0, new RgbaFloat(clear.X, clear.Y, clear.Z, clear.W));
 
         // ⚡ Only issue draw calls when there is visible content,
         //    but ALWAYS submit + present so resize never shows a stale frame.
@@ -254,9 +258,6 @@ public sealed class VeldridTimelineRenderer : IDisposable
         if (_thumbSlotMap.TryGetValue(path, out int existingSlot))
             return existingSlot;
 
-        if (_thumbSlotMap.Count >= MaxThumbLayers)
-            return 0;
-
         string resolved = ResolvePath(path);
         if (!File.Exists(resolved))
         {
@@ -264,7 +265,13 @@ public sealed class VeldridTimelineRenderer : IDisposable
             return -1;
         }
 
-        int slot = _thumbSlotMap.Count;
+        if (!_freeThumbSlots.TryPop(out int slot))
+        {
+            if (_nextThumbSlot >= MaxThumbLayers)
+                return 0;
+            slot = _nextThumbSlot++;
+        }
+
         float aspect = UploadImageToLayer(resolved, (uint)slot);
         _thumbAspectMap[path] = aspect;
         _thumbSlotMap[path] = slot;
@@ -280,6 +287,23 @@ public sealed class VeldridTimelineRenderer : IDisposable
         foreach (var key in _thumbSlotMap.Where(kv => kv.Value == -1).Select(kv => kv.Key).ToList())
             _thumbSlotMap.Remove(key);
         _waveStore?.ForgetFailed();
+    }
+
+    /// <summary>
+    /// Gives the thumbnail layers of these files back (temporary pictures, like the ghost clips of a drop from Explorer): the layers are few
+    /// and otherwise never freed. Whatever is still drawn from them is uploaded again the next time it is looked up.
+    /// </summary>
+    public void ReleaseThumbs(IEnumerable<string> paths)
+    {
+        foreach (string path in paths)
+        {
+            if (!_thumbSlotMap.Remove(path, out int slot))
+                continue;
+
+            _thumbAspectMap.Remove(path);
+            if (slot >= 0)
+                _freeThumbSlots.Push(slot);
+        }
     }
 
     /// <summary>Source aspect ratio (w/h) of an uploaded thumbnail/filmstrip tile; 0 if unknown.</summary>

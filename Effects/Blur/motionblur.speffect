@@ -1,0 +1,15 @@
+{
+  "id": "motionblur",
+  "name": "Motion Blur",
+  "description": "A camera-shutter smear, on by default. Direction blurs along an angle; Zoom and Spin streak from a centre; Follow Motion blurs along the clip's own movement (position / scale / rotation keys, 3D turns, tracking, a camera clip's moves on an Adjustment layer) and leaves a clip that stands still sharp. The smear spills out past the picture's own edges.",
+  "category": "Blur",
+  "shader": "motionblur.hlsl",
+  "params": [
+    { "name": "Mode", "type": "dropdown", "choices": [ "Direction", "Follow Motion", "Zoom", "Spin" ], "default": 0 },
+    { "name": "Amount", "default": 6, "min": 0, "max": 100, "step": 0.1, "decimals": 1 },
+    { "name": "Angle", "default": 0, "min": -360, "max": 360, "unit": "°", "step": 1, "decimals": 0 },
+    { "name": "Shutter angle", "key": "shutter", "default": 180, "min": 0, "max": 720, "unit": "°", "step": 1, "decimals": 0 },
+    { "name": "Centre", "type": "point", "default": [ 0.5, 0.5 ], "min": 0, "max": 1, "step": 0.01, "decimals": 2 },
+    { "name": "Highlights", "default": 0, "min": 0, "max": 100, "unit": "%", "step": 1, "decimals": 0 }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "audio-chorus",
+  "name": "Chorus",
+  "description": "Makes one voice sound like a small choir by layering slightly detuned copies on top of it.",
+  "category": "Modulation",
+  "kind": "audio",
+  "audioMode": "chorus",
+  "params": [
+    {
+      "name": "Rate",
+      "key": "rate",
+      "type": "slider",
+      "default": 0.8,
+      "min": 0.05,
+      "max": 5,
+      "unit": "Hz",
+      "step": 0.01,
+      "decimals": 2
+    },
+    {
+      "name": "Depth",
+      "key": "depth",
+      "type": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Voices",
+      "key": "voices",
+      "type": "slider",
+      "default": 3,
+      "min": 1,
+      "max": 4,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "key": "mix",
+      "type": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

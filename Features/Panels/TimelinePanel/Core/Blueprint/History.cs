@@ -49,18 +49,35 @@ public readonly record struct ClipData(
     int? LinkId,
     int? GroupId,
     Asset? Asset, // changes only when a sequence clip is made unique (see ClipOperations.MakeSequencesUnique)
-    ClipEffects? Effects // immutable, held by reference; compared structurally
+    ClipEffects? Effects, // immutable, held by reference; compared structurally
+    bool IsViewLocked = false
 ); // deliberately no SelectType
 
 public readonly record struct TransitionData(
     Clip? ClipLeft,
     Clip? ClipRight,
     int LeftDuration,
-    int RightDuration
+    int RightDuration,
+    TransitionSettings? Settings, // immutable, compared by value
+    string? BakedSceneJson = null // Stage 11: baked 3D mini-scene JSON (null for non-scene transitions)
 ); // deliberately no IsSelected
 
 public readonly record struct MarkerData(int Start, string Name, LabelColor Color);
 // deliberately no IsSelected
+
+/// <summary>The part-of-the-text looks (spans) of a <see cref="TextAsset"/> before / after an edit: the asset is edited in place, so its change is recorded by value here (the spans are immutable).</summary>
+public readonly record struct TextSpansChange(TextAsset Asset, IReadOnlyList<TextSpan> Before, IReadOnlyList<TextSpan> After);
+
+/// <summary>The words of a <see cref="TextAsset"/> before / after an edit (with its automatic name and the looks of the parts, which follow the letters): the asset is edited in place, so the change is recorded by value here.</summary>
+public readonly record struct TextContentChange(
+    TextAsset Asset,
+    string BeforeText,
+    string AfterText,
+    string BeforeName,
+    string AfterName,
+    IReadOnlyList<TextSpan> BeforeSpans,
+    IReadOnlyList<TextSpan> AfterSpans
+);
 
 public readonly record struct TrackData(
     bool IsEnabled,
@@ -112,6 +129,8 @@ public sealed class HistoryEntry
     public IReadOnlyList<Change<Transition, TransitionData>> Transitions { get; init; } = [];
     public IReadOnlyList<Change<Marker, MarkerData>> Markers { get; init; } = [];
     public IReadOnlyList<TrackChange> Tracks { get; init; } = [];
+    public IReadOnlyList<TextSpansChange> SpanEdits { get; init; } = [];
+    public IReadOnlyList<TextContentChange> TextEdits { get; init; } = [];
 
     public TimelineData? TimelineBefore { get; init; }
     public TimelineData? TimelineAfter { get; init; }
@@ -124,6 +143,8 @@ public sealed class HistoryEntry
         && Transitions.Count == 0
         && Markers.Count == 0
         && Tracks.Count == 0
+        && SpanEdits.Count == 0
+        && TextEdits.Count == 0
         && TimelineBefore is null;
 }
 

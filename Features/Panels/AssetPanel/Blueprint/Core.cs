@@ -38,5 +38,7 @@ public class AssetsResult
     public IReadOnlyList<ImageAsset> Images { get; init; } = [];
     public IReadOnlyList<SequenceAsset> Sequences { get; init; } = [];
     public IReadOnlyList<PrimitiveAsset> Primitives { get; init; } = [];
+    public IReadOnlyList<TextAsset> Texts { get; init; } = [];
+    public IReadOnlyList<AdjustmentAsset> Adjustments { get; init; } = [];
     public IReadOnlyList<ModelAsset> Models { get; init; } = [];
 }

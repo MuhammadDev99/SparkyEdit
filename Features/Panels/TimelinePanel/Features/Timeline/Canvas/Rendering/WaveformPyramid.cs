@@ -100,52 +100,79 @@ public sealed class WaveformPyramid
             }
 
             if (done <= 0) return null;
-
-            int channels = identical ? 1 : 2;
-            ushort[] level0;
-            if (channels == 2)
-            {
-                level0 = done == buckets ? stereo : stereo[..(done * 2)];
-            }
-            else
-            {
-                level0 = new ushort[done];
-                for (int i = 0; i < done; i++) level0[i] = stereo[i * 2];
-            }
-
-            var levels = new List<ushort[]> { level0 };
-            var lengths = new List<int> { done };
-            while (lengths[^1] > Factor)
-            {
-                ushort[] src = levels[^1];
-                int srcLen = lengths[^1];
-                int dstLen = (srcLen + Factor - 1) / Factor;
-                var dst = new ushort[dstLen * channels];
-                for (int d = 0; d < dstLen; d++)
-                {
-                    int s0 = d * Factor;
-                    int s1 = Math.Min(srcLen, s0 + Factor);
-                    for (int c = 0; c < channels; c++)
-                    {
-                        ushort m = 0;
-                        for (int s = s0; s < s1; s++)
-                        {
-                            ushort v = src[s * channels + c];
-                            if (v > m) m = v;
-                        }
-                        dst[d * channels + c] = m;
-                    }
-                }
-                levels.Add(dst);
-                lengths.Add(dstLen);
-            }
-
-            return new WaveformPyramid([.. levels], [.. lengths], channels, (double)samplesPerBucket / sampleRate);
+            return Build(stereo, done, identical, (double)samplesPerBucket / sampleRate);
         }
         catch
         {
             return null;
         }
+    }
+
+
+    /// <summary>
+    /// A pyramid made in memory (the mixed audio of a sequence): <paramref name="stereo"/> holds <paramref name="count"/> buckets of (left, right) amplitude 0..32768, interleaved.
+    /// Identical channels collapse to one, like a loaded file.
+    /// </summary>
+    public static WaveformPyramid? FromStereo(ushort[] stereo, int count, double bucketSeconds)
+    {
+        if (count <= 0 || bucketSeconds <= 0 || stereo.Length < count * 2)
+            return null;
+
+        bool identical = true;
+        for (int i = 0; i < count; i++)
+        {
+            if (stereo[i * 2] != stereo[(i * 2) + 1])
+            {
+                identical = false;
+                break;
+            }
+        }
+        return Build(stereo, count, identical, bucketSeconds);
+    }
+
+    private static WaveformPyramid Build(ushort[] stereo, int done, bool identical, double bucketSeconds)
+    {
+        int buckets = stereo.Length / 2;
+        int channels = identical ? 1 : 2;
+        ushort[] level0;
+        if (channels == 2)
+        {
+            level0 = done == buckets ? stereo : stereo[..(done * 2)];
+        }
+        else
+        {
+            level0 = new ushort[done];
+            for (int i = 0; i < done; i++) level0[i] = stereo[i * 2];
+        }
+
+        var levels = new List<ushort[]> { level0 };
+        var lengths = new List<int> { done };
+        while (lengths[^1] > Factor)
+        {
+            ushort[] src = levels[^1];
+            int srcLen = lengths[^1];
+            int dstLen = (srcLen + Factor - 1) / Factor;
+            var dst = new ushort[dstLen * channels];
+            for (int d = 0; d < dstLen; d++)
+            {
+                int s0 = d * Factor;
+                int s1 = Math.Min(srcLen, s0 + Factor);
+                for (int c = 0; c < channels; c++)
+                {
+                    ushort m = 0;
+                    for (int s = s0; s < s1; s++)
+                    {
+                        ushort v = src[s * channels + c];
+                        if (v > m) m = v;
+                    }
+                    dst[d * channels + c] = m;
+                }
+            }
+            levels.Add(dst);
+            lengths.Add(dstLen);
+        }
+
+        return new WaveformPyramid([.. levels], [.. lengths], channels, bucketSeconds);
     }
 
     // ------------------------------------------------------------------ querying
@@ -283,7 +310,7 @@ public sealed class WaveformStore : IDisposable
 
         Task.Run(() =>
         {
-            var pyramid = WaveformPyramid.Load(_resolvePath(path));
+            var pyramid = SequenceWaveforms.IsSequencePath(path) ? SequenceWaveforms.Build(path, _resolvePath) : WaveformPyramid.Load(_resolvePath(path));
             if (pyramid == null)
             {
                 entry.FailedAtMs = Environment.TickCount64;

@@ -1,0 +1,15 @@
+{
+  "id": "inkbleed",
+  "name": "Ink Bleed",
+  "description": "Ink spreads over the picture in organic, slowly moving blots with a darker rim. Amount sets how much is covered (0 = nothing, 100 = all), Scale the size of the blots, Warp how twisted their outline is, Speed how fast they drift.",
+  "category": "Stylize",
+  "shader": "inkbleed.hlsl",
+  "params": [
+    { "name": "Amount", "default": 45, "min": 0, "max": 100, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Scale", "default": 2.5, "min": 0.5, "max": 10, "step": 0.1, "decimals": 1 },
+    { "name": "Warp", "default": 0.8, "min": 0, "max": 2.5, "step": 0.05, "decimals": 2 },
+    { "name": "Speed", "default": 0.6, "min": 0, "max": 4, "step": 0.1, "decimals": 1 },
+    { "name": "Softness", "default": 4, "min": 0.5, "max": 20, "unit": "%", "step": 0.5, "decimals": 1 },
+    { "name": "Ink", "type": "color", "default": [0.02, 0.02, 0.05, 1.0] }
+  ]
+}

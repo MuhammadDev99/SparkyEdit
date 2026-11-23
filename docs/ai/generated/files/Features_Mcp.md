@@ -1,0 +1,39 @@
+# Features/Mcp (generated file list)
+
+## Features/Mcp/
+- `AudioHooks.cs` (77) MixdownResult, MixdownPlan, AudioHooks - The audible timeline as one mono signal.
+- `BeatAnalysis.cs` (620) BeatOptions, BeatOnset, BeatSection, BeatResult, BeatAnalysis, FftPlan - What the caller may tune.
+- `FrameCapture.cs` (286) ShotResult, RawShot, FrameCapture, Png - A picture for the AI (PNG) with a line of text about it, or the reason there is none.
+- `McpAiImage.cs` (250) McpAiImage - AI image generation tool for SparkyEdit's MCP server: exposes local Krea-2-Turbo (W4A4 Nunchaku) as generate_ai_image , importing the generated PNG into Assets and optionally placing it on the timeline.
+- `McpAudio.cs` (1062) McpAudio - Audio AI tools for SparkyEdit's MCP server: exposes IndexTTS-2.5 speech generation ( list_tts_voices , generate_speech ) and Qwen3-ASR + ForcedAligner + MossFormer2 transcription into standard TextAsset clips ( transcrib
+- `McpBeats.cs` (197) McpBeats - The agent's EARS. analyze_audio mixes what is audible on the timeline, finds the tempo, the beat times, the strong hits, the loudness over time and the big section changes (BeatAnalysis), and answers in plain numbers so 
+- `McpCreate.cs` (1338) McpCreate - The "make new things" tools of the MCP server: the AI writes a shader effect, a transition, a particle preset or a 3D model, and it appears in the editor's own panels (Effects, Transitions, Particles, Assets) ready to us
+- `McpFonts.cs` (269) McpFonts - Font tools for SparkyEdit's MCP server: the same things the Fonts panel does.
+- `McpGuide.cs` (203) McpGuide - The text get_script_guide returns to an AI connected through MCP: an MCP header (the in-app assistant's "reply with ONLY a code block" rule does not apply here), the shared Sparky API reference (ScriptGuide, from "## Gro
+- `McpImage.cs` (469) McpImage - The 2D maker: preview_image draws a picture from a JSON description (see ImageBuilder) and sends it back, create_image also saves it as a PNG in Documents\SparkyEdit\MCP Images , imports it into the asset panel and, when
+- `McpInput.cs` (426) McpInput - OPTIONAL mouse and keyboard tools (only registered with --mcp-input): for things the scripting API cannot do, such as using a panel the way a person would.
+- `McpListen.cs` (295) McpListen - listen : lets an AI client HEAR the project.
+- `McpMotion.cs` (312) McpMotion - The agent's eyes for MOTION.
+- `McpPose.cs` (335) McpPose - Skeleton inspection and pose preview for rigged 3D models: get_skeleton returns the bone hierarchy, exact names, b0..b127 keys, rest positions and rest-axis directions in model space; preview_pose skins the model with a 
+- `McpScene.cs` (428) McpScene - Whole scenes in few calls.
+- `McpServer.cs` (448) McpOptions, McpServer - What the command line / environment asked for.
+- `McpSketchfab.cs` (387) McpSketchfab - Lets the AI find, download, look at and use models from Sketchfab, through the same client and download queue as the Sketchfab window: sketchfab_search : the public search, with the preview pictures of the results sent b
+- `McpTools.cs` (818) McpResult, McpTool, Args, McpTools - What a tool hands back: text and / or images (the MCP "content" list) and whether it failed.
+- `McpZFighting.cs` (346) McpZFighting - Detects coplanar / near-depth overlapping geometry (Z-fighting) on a 3D model or at a timeline time, highlighting every conflicting pixel in bright red over a neutral grayscale render and listing the conflicting part pai
+- `MotionAnalysis.cs` (246) MotionSample, MotionClip, MotionIssue, MotionAnalysis - A clip's Transform and Opacity at one moment.
+- `ShaderDiagnostics.cs` (20) ShaderDiagnostics - Where the renderer leaves the reason a shader did not compile, so the MCP tools can hand it to the AI (the renderer otherwise only writes it to the log window).
+- `StripComposer.cs` (119) StripCell, StripComposer - One frame of a filmstrip: RGB pixels (top row first) and the label drawn above it.
+- `WindowCapture.cs` (321) WindowCapture - Screenshots of the editor's own windows (panels, timeline, dialogs) for the AI.
+
+## Features/Mcp/Creator/
+- `CreatorGuide.cs` (703) CreatorGuide - The text get_creator_guide returns: how to write effects, transitions, particle presets and 3D models for the create_* tools.
+- `EffectTextureSources.cs` (690) EffectTextureSources - The "textures" argument of create_effect / create_transition / preview_* and the list_effect_textures tool (VFX Unlock, Stage 04).
+- `HtmlRasterizer.cs` (752) HtmlRenderException : Exception(message), HtmlRenderOptions, HtmlRendered : IDisposable, HtmlRasterizer - The HTML could not be drawn (no browser, a bad selector, a timeout ...).
+- `ImageBuilder.cs` (1196) BuiltImage : IDisposable, ImageBuilder - A finished picture: straight pixels in Bitmap (premultiplied BGRA inside Skia), what the AI should know about it, and a PNG encoder.
+- `ModelBuilder.Shapes.cs` (349) ModelBuilder - Soft shapes and variation: sweep (a tube along a path), the deform field (bend, twist, taper, noise) and jitter for repeats.
+- `ModelBuilder.Textures.cs` (429) ModelBuilder - Textures of the model builder: a part can carry "texture": { "type": "wood", "colors": [...], "scale": 1, "rotation": 0, "seed": 1 } .
+- `ModelBuilder.cs` (1392) ModelSpecException : Exception(message), BuiltModel, ModelBuilder - The problem is in the spec the AI sent: the message says which part and what to change.
+- `PreviewAnalysis.cs` (119) PreviewAnalysis - The text the preview tools add under the picture (VFX Unlock, Stage 02): what kind of shader this is, what it costs, and whether it moves.
+- `PreviewOptions.cs` (280) PreviewOptions - The optional preview argument of create_effect / create_transition / preview_effect / preview_transition (VFX Unlock, Stage 02).
+- `PreviewPictures.cs` (357) PreviewPicture, PreviewPictures - One picture a preview draws: straight-alpha BGRA, top row first, any size (the renderer fits it to its cell).
+- `SparkyStdApi.cs` (141) SparkyStdApi - The list of functions of the Sparky standard shader library (SparkyStd, Stage 01 of the VFX unlock plan), read from the library's own source so the creator guide can never drift from the code.

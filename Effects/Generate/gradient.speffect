@@ -1,0 +1,65 @@
+{
+  "id": "gradient",
+  "name": "Gradient",
+  "description": "Generates a two colour gradient. Put it on a Quad.",
+  "category": "Generate",
+  "shader": "gradient.hlsl",
+  "params": [
+    {
+      "name": "Angle",
+      "type": "number",
+      "default": 0,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "°",
+      "decimals": 0
+    },
+    {
+      "name": "Repeat",
+      "default": 1,
+      "min": 1,
+      "max": 20,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Offset",
+      "type": "number",
+      "default": 0,
+      "min": -10,
+      "max": 10,
+      "step": 0.01,
+      "decimals": 2
+    },
+    {
+      "name": "Start color",
+      "type": "color",
+      "default": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "name": "End color",
+      "type": "color",
+      "default": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Scroll",
+      "type": "number",
+      "default": 0,
+      "min": -5,
+      "max": 5,
+      "step": 0.01,
+      "decimals": 2
+    }
+  ]
+}

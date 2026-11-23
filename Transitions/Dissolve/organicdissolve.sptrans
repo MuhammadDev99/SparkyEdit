@@ -1,0 +1,13 @@
+{
+  "id": "organicdissolve",
+  "name": "Organic Dissolve",
+  "description": "The next clip eats the current one through fractal noise, and the eating front burns: a glowing ember-to-white-hot edge with the old picture charring just before it. Scale sets the size of the blots, Edge Width how thick the burning front is, Glow its brightness (0 = plain noise dissolve), Detail how fine the noise is.",
+  "category": "Dissolve",
+  "shader": "organicdissolve.hlsl",
+  "params": [
+    { "name": "Scale", "default": 3.0, "min": 0.5, "max": 10.0 },
+    { "name": "Edge Width", "default": 0.14, "min": 0.02, "max": 0.4 },
+    { "name": "Glow", "default": 2.0, "min": 0.0, "max": 4.0 },
+    { "name": "Detail", "step": 1, "default": 5.0, "min": 1.0, "max": 7.0 }
+  ]
+}

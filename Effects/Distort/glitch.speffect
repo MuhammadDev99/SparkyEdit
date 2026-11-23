@@ -1,0 +1,44 @@
+{
+  "id": "glitch",
+  "name": "Glitch",
+  "description": "Sliding bands, channel tearing and blocky jumps.",
+  "category": "Distort",
+  "shader": "glitch.hlsl",
+  "params": [
+    {
+      "name": "Intensity",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Band size",
+      "default": 6,
+      "min": 1,
+      "max": 30,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Speed",
+      "default": 1,
+      "min": 0,
+      "max": 5,
+      "step": 0.1,
+      "decimals": 1
+    },
+    {
+      "name": "Colour tear",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "id": "stripes",
+  "name": "Stripes",
+  "description": "Generates stripes. Put it on a Quad.",
+  "category": "Generate",
+  "shader": "stripes.hlsl",
+  "params": [
+    {
+      "name": "Count",
+      "default": 10,
+      "min": 1,
+      "max": 100,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "type": "number",
+      "default": 0,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "°",
+      "decimals": 0
+    },
+    {
+      "name": "Thickness",
+      "default": 50,
+      "min": 1,
+      "max": 99,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Offset",
+      "type": "number",
+      "default": 0,
+      "min": -10,
+      "max": 10,
+      "step": 0.01,
+      "decimals": 2
+    },
+    {
+      "name": "Stripe color",
+      "type": "color",
+      "default": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Background",
+      "type": "color",
+      "default": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Softness",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Scroll",
+      "type": "number",
+      "default": 0,
+      "min": -5,
+      "max": 5,
+      "step": 0.01,
+      "decimals": 2
+    }
+  ]
+}

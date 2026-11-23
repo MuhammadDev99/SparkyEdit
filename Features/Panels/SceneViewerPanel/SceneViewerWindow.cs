@@ -53,7 +53,7 @@ public sealed class SceneViewerWindow : ISingleton<SceneViewerWindow>
         // The native surface has the Win32 focus after a click; the panel hands the keyboard back to this window, which forwards the shortcuts
         window.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (panel.HandleKey(e.Key, e.KeyModifiers))
+            if (panel.HandleTextKey(e) || panel.HandleKey(e.Key, e.KeyModifiers))
                 e.Handled = true;
         }, RoutingStrategies.Tunnel);
 

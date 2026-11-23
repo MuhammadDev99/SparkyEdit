@@ -10,7 +10,7 @@ namespace SparkyEdit.TimelinePanel.Core;
 /// typing a value into an animated parameter) skips the clips too short to reach it; a plain (not animated) value is
 /// written to every clip, because it has no time.
 /// </summary>
-public sealed class EffectOperations : IEffectOperations
+public sealed partial class EffectOperations : IEffectOperations
 {
     public void SetParam(IReadOnlyList<Clip> clips, EffectRef fx, string key, ParamValue value, Components mask, int frame)
     {
@@ -40,6 +40,103 @@ public sealed class EffectOperations : IEffectOperations
             if (!Equals(next, clip.Effects))
                 clip.Effects = next;
         }
+
+        // A clip switched to 3D loses its transitions between two clips (a 3D clip refuses them)
+        if (key == SparkyEdit.PlaybackPipeline.SceneComposition.RenderMode.ParamKey)
+            TransitionOperations.RemoveBetweenOn3D(clips);
+    }
+
+    /// <summary>
+    /// True when a clip can take an effect of the Effects panel: a video, image or text clip (or an adjustment layer: its effects apply to everything under it), flat 2D or switched to 3D (effects are pixel shaders on the layer's picture, which a 3D clip maps onto its quad;
+    /// built-in 3D objects and models are meshes: the renderer draws the object alone and runs the effects on that, see IsObject3D).
+    /// </summary>
+    public static bool CanApply(Clip clip) => clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Adjustment or ClipType.Audio || IsObject3D(clip);
+
+    /// <summary>
+    /// True when this clip can take THIS effect: an audio effect (equalizer, echo ...) goes on audio clips and on adjustment layers (where it works on the sound of every audio clip on the tracks below,
+    /// while the layer lasts), a picture effect (a shader) on video, image and text clips and on adjustment layers.
+    /// With no effect given: whether the clip can take any effect of the Effects panel.
+    /// </summary>
+    public static bool CanApply(Clip clip, SparkyEdit.EffectsPanel.ShaderEffectDefinition? effect) =>
+        effect == null ? CanApply(clip) : effect.IsAudio ? clip.Type is ClipType.Audio or ClipType.Adjustment : effect.IsPhysics ? SparkyEdit.PlaybackPipeline.Physics.PhysicsOffset.CanCarry(clip) : (clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Adjustment || (effect.WorksOnObjects && IsObject3D(clip)));
+
+    /// <summary>
+    /// True for a built-in cube or sphere and for an imported 3D model: real geometry the renderer draws itself. A picture effect has no picture there, so the renderer draws the object alone
+    /// into a transparent canvas sized picture and runs the effect on that (every picture effect: <see cref="SparkyEdit.EffectsPanel.ShaderEffectDefinition.WorksOnObjects"/>).
+    /// A camera, a Sun and a Light are not objects.
+    /// </summary>
+    public static bool IsObject3D(Clip clip) =>
+        clip.Type == ClipType.ThreeD && (clip.Asset is SparkyEdit.AssetPanel.ModelAsset || clip.Asset is SparkyEdit.AssetPanel.PrimitiveAsset { Shape: SparkyEdit.AssetPanel.PrimitiveShape.Cube or SparkyEdit.AssetPanel.PrimitiveShape.Sphere });
+
+    public int AddEffect(IReadOnlyList<Clip> clips, EffectRef fx)
+    {
+        EffectDef def = RequireEffect(fx);
+        if (!def.IsApplied)
+            throw new ArgumentException($"'{def.Name}' is a built-in effect: it is on every clip already.");
+
+        using var _ = ChangeTracker.Track(label: "Add " + def.Name);
+        int added = 0;
+        for (int i = 0; i < clips.Count; i++)
+        {
+            Clip clip = clips[i];
+            bool exists = false;
+            if (fx.DefId == SparkyEdit.RotoPanel.RotoMask.DefId)
+            {
+                if (clip.Effects != null)
+                {
+                    foreach (EffectInstance item in clip.Effects.Items)
+                    {
+                        if (item.Ref == fx) { exists = true; break; }
+                    }
+                }
+            }
+            else
+            {
+                exists = ClipEffects.HasEffect(clip.Effects, fx.DefId);
+            }
+            if (clip.Track == null || clip.Track.IsLocked || !CanApply(clip, SparkyEdit.EffectsPanel.EffectLibrary.Find(fx.DefId)) || exists)
+                continue;
+            if (SparkyEdit.EffectsPanel.EffectLibrary.IsFull(clip, SparkyEdit.EffectsPanel.EffectLibrary.Find(fx.DefId)))
+                continue;
+
+            clip.Effects = ClipEffects.WithEffect(clip.Effects, fx);
+            added++;
+        }
+        return added;
+    }
+
+    public void RemoveEffect(IReadOnlyList<Clip> clips, EffectRef fx)
+    {
+        EffectDef def = RequireEffect(fx);
+        if (!def.IsApplied)
+            throw new ArgumentException($"'{def.Name}' is a built-in effect: it cannot be removed.");
+
+        using var _ = ChangeTracker.Track(label: "Remove " + def.Name);
+        for (int i = 0; i < clips.Count; i++)
+        {
+            Clip clip = clips[i];
+            if (clip.Track == null || clip.Track.IsLocked || !ClipEffects.HasEffect(clip.Effects, fx.DefId))
+                continue;
+            clip.Effects = ClipEffects.WithoutEffect(clip.Effects, fx);
+        }
+    }
+
+    public void MoveEffect(IReadOnlyList<Clip> clips, EffectRef fx, int delta)
+    {
+        EffectDef def = RequireEffect(fx);
+        if (!def.IsApplied)
+            throw new ArgumentException($"'{def.Name}' is a built-in effect: its place is fixed.");
+
+        using var _ = ChangeTracker.Track(label: "Move " + def.Name);
+        for (int i = 0; i < clips.Count; i++)
+        {
+            Clip clip = clips[i];
+            if (clip.Track == null || clip.Track.IsLocked || !ClipEffects.HasEffect(clip.Effects, fx.DefId))
+                continue;
+            ClipEffects? next = ClipEffects.WithEffectMoved(clip.Effects, fx, delta);
+            if (!ReferenceEquals(next, clip.Effects))
+                clip.Effects = next;
+        }
     }
 
     public void SetEnabled(IReadOnlyList<Clip> clips, EffectRef fx, bool enabled)
@@ -61,6 +158,8 @@ public sealed class EffectOperations : IEffectOperations
         ParamDef param = def.FindParam(key) ?? throw EffectErrors.UnknownParam(fx.DefId, key);
         using var _ = ChangeTracker.Track(label: "Reset " + param.Label);
         Apply(clips, def, c => NeedsKeyHere(c, fx, key, frame) ? c.Effects : ClipEffects.ResetParam(c.Effects, fx, key, LocalFrame(c, frame)));
+        if (key == SparkyEdit.PlaybackPipeline.SceneComposition.RenderMode.ParamKey)
+            TransitionOperations.RemoveBetweenOn3D(clips);
     }
 
     public void SetAnimated(IReadOnlyList<Clip> clips, EffectRef fx, string key, bool animated, int frame)
@@ -397,6 +496,7 @@ public sealed class EffectOperations : IEffectOperations
             }
             return next;
         });
+        TransitionOperations.RemoveBetweenOn3D(clips);
     }
 
     public void ClearKeyframes(IReadOnlyList<Clip> clips, EffectRef? fx, string? key, int frame)

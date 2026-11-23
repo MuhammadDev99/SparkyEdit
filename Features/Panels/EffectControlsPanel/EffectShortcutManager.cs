@@ -5,6 +5,7 @@ using SparkyEdit.TimelinePanel;
 using SparkyEdit.TimelinePanel.Core;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 /// <summary>What the keyboard can do in the Effect Controls panel. They act on the ACTIVE parameter (the row last hovered or clicked).</summary>
 public enum EffectShortcutAction
@@ -57,29 +58,8 @@ public interface IEffectLaneActions
 /// </summary>
 public sealed class EffectShortcutManager : IPanelShortcutHandler
 {
-    public static readonly Dictionary<KeyGesture, EffectShortcutAction> KeyMap = new()
-    {
-        [new KeyGesture(Key.A)] = EffectShortcutAction.ZoomIn,
-        [new KeyGesture(Key.D)] = EffectShortcutAction.ZoomOut,
-        [new KeyGesture(Key.OemBackslash)] = EffectShortcutAction.ZoomToFit,
-        [new KeyGesture(Key.R)] = EffectShortcutAction.DeleteKeyframes,
-        [new KeyGesture(Key.Delete)] = EffectShortcutAction.DeleteKeyframes,
-        [new KeyGesture(Key.Back)] = EffectShortcutAction.DeleteKeyframes,
-        [new KeyGesture(Key.Up)] = EffectShortcutAction.NextAnyKeyframe, // Up: left to right
-        [new KeyGesture(Key.Down)] = EffectShortcutAction.PreviousAnyKeyframe, // Down: right to left
-        [new KeyGesture(Key.C, KeyModifiers.Control)] = EffectShortcutAction.CopyKeyframes,
-        [new KeyGesture(Key.X, KeyModifiers.Control)] = EffectShortcutAction.CutKeyframes,
-        [new KeyGesture(Key.V, KeyModifiers.Control)] = EffectShortcutAction.PasteKeyframes,
-        [new KeyGesture(Key.K)] = EffectShortcutAction.ToggleKeyframe,
-        [new KeyGesture(Key.S)] = EffectShortcutAction.InsertKeyframe,
-        [new KeyGesture(Key.W)] = EffectShortcutAction.InsertKeyframesAll,
-        [new KeyGesture(Key.R, KeyModifiers.Shift)] = EffectShortcutAction.DeleteKeyframesAtPlayhead,
-        [new KeyGesture(Key.K, KeyModifiers.Shift)] = EffectShortcutAction.ToggleAnimation,
-        [new KeyGesture(Key.J)] = EffectShortcutAction.PreviousKeyframe,
-        [new KeyGesture(Key.L)] = EffectShortcutAction.NextKeyframe,
-        [new KeyGesture(Key.Back, KeyModifiers.Control)] = EffectShortcutAction.ResetParam,
-        [new KeyGesture(Key.Back, KeyModifiers.Control | KeyModifiers.Shift)] = EffectShortcutAction.ResetEffect,
-    };
+    /// <summary>The panel's keys: the defaults (Features/Windows/ShortcutsWindow/Shortcuts.Defaults.cs) with the user's own changes from the Keyboard Shortcuts window.</summary>
+    public static IReadOnlyDictionary<KeyGesture, EffectShortcutAction> KeyMap => global::SparkyEdit.Features.ShortcutRegistry.Effects.Active;
 
     /// <summary>The copied keys (their values and interpolation, local times). Shared by all panels, survives a selection change.</summary>
     private static IReadOnlyList<KeyCopy> _keyClipboard = [];
@@ -294,10 +274,12 @@ public sealed class EffectShortcutManager : IPanelShortcutHandler
     {
         int playhead = _commands.LocalPlayhead(targets);
         int? best = null;
-        foreach (EffectDef def in EffectRegistry.All)
+        foreach (EffectDef def in EffectRegistry.All.Concat(SparkyEdit.EffectsPanel.EffectLibrary.AppliedTo(targets)))
         {
             foreach (ParamDef param in def.Params)
             {
+                if (param.PanelHidden)
+                    continue;
                 if (KeyAggregation.NearestKey(targets, def.Ref, param.Key, playhead, forward) is not { } frame)
                     continue;
                 if (best == null || (forward ? frame < best : frame > best))

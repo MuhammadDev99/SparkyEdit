@@ -1,0 +1,76 @@
+{
+  "id": "audio-phaser",
+  "name": "Phaser",
+  "description": "Soft whooshing waves that travel through the sound, like a spaceship passing by.",
+  "category": "Modulation",
+  "kind": "audio",
+  "audioMode": "phaser",
+  "params": [
+    {
+      "name": "Rate",
+      "key": "rate",
+      "type": "slider",
+      "default": 0.5,
+      "min": 0.05,
+      "max": 5,
+      "unit": "Hz",
+      "step": 0.01,
+      "decimals": 2
+    },
+    {
+      "name": "Depth",
+      "key": "depth",
+      "type": "slider",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Stages",
+      "key": "stages",
+      "type": "dropdown",
+      "default": 1,
+      "choices": [
+        "4 stages",
+        "6 stages",
+        "8 stages"
+      ]
+    },
+    {
+      "name": "Feedback",
+      "key": "feedback",
+      "type": "slider",
+      "default": 40,
+      "min": -90,
+      "max": 90,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Center Frequency",
+      "key": "centre",
+      "type": "slider",
+      "default": 800,
+      "min": 100,
+      "max": 4000,
+      "unit": "Hz",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "key": "mix",
+      "type": "slider",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

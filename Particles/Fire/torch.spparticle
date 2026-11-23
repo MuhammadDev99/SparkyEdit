@@ -1,0 +1,20 @@
+{
+  "id": "torch",
+  "name": "Torch Cone",
+  "description": "Flames sprayed from a cone that opens upward: born inside a Cone emitter (narrow at the base, wide at the far end).",
+  "category": "Fire & Light",
+  "order": 22,
+  "extends": "fire",
+  "settings": {
+    "shape": "Cone",
+    "fill": "Inside",
+    "launch": "Outward",
+    "emitX": 0.5,
+    "emitY": 0.9,
+    "emitWidth": 0.03,
+    "emitTopWidth": 0.16,
+    "emitHeight": 0.2,
+    "direction": 0,
+    "spread": 8
+  }
+}

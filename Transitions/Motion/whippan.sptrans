@@ -1,0 +1,11 @@
+{
+  "id": "whippan",
+  "name": "Whip Pan",
+  "description": "Both clips are whipped across the screen with a motion blur.",
+  "category": "Motion",
+  "shader": "whippan.hlsl",
+  "params": [
+    { "name": "Blur", "default": 0.12, "min": 0.0, "max": 0.4 },
+    { "name": "Direction", "type": "dropdown", "choices": ["Right to left", "Left to right", "Bottom to top", "Top to bottom"], "default": 0.0, "min": 0.0, "max": 3.0 }
+  ]
+}

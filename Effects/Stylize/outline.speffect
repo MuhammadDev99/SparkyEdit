@@ -1,0 +1,38 @@
+{
+  "id": "outline",
+  "name": "Outline",
+  "description": "A coloured outline around the visible pixels (use on images with transparency). An outside outline is not confined to the picture: it is drawn past its edges.",
+  "category": "Stylize",
+  "shader": "outline.hlsl",
+  "params": [
+    {
+      "name": "Color",
+      "type": "color",
+      "default": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Width",
+      "default": 0.5,
+      "min": 0,
+      "max": 10,
+      "step": 0.05,
+      "unit": "%",
+      "decimals": 2
+    },
+    {
+      "name": "Position",
+      "type": "dropdown",
+      "choices": [
+        "Outside",
+        "Inside",
+        "Center"
+      ],
+      "default": 0
+    }
+  ]
+}

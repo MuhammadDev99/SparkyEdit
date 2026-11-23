@@ -1,5 +1,6 @@
 ﻿namespace SparkyEdit.Features;
 
+using SparkyEdit.AssetPanel;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -42,7 +43,11 @@ internal sealed partial class CacheJob
 
         bool filmOk = false;
         string filmError = string.Empty;
-        foreach (string[] hw in new[] { new[] { "-hwaccel", "cuda" }, Array.Empty<string>() })
+        // A GIF's proxy is tiny: decoding it on the CPU is quicker than starting a CUDA session
+        string[][] hwTries = GifMedia.IsGifPath(_primary.FullPath)
+            ? new[] { Array.Empty<string>() }
+            : new[] { new[] { "-hwaccel", "cuda" }, Array.Empty<string>() };
+        foreach (string[] hw in hwTries)
         {
             foreach (string stale in SheetFiles(scratchDir))
                 CacheFiles.Discard(stale);

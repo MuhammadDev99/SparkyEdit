@@ -1,4 +1,4 @@
-﻿namespace SparkyEdit.AssetPanel;
+namespace SparkyEdit.AssetPanel;
 
 using Avalonia;
 using Avalonia.Controls;
@@ -11,6 +11,7 @@ using SparkyEdit.TimelinePanel.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 public enum AssetViewMode { Grid, List }
 
@@ -29,6 +30,7 @@ public sealed class AssetCard : Border
     };
 
     private readonly Image _image;
+    private readonly SparkyEdit.TrackPanel.IScrubThumb? _trackThumb; // a track's / roto effect's picture: the real video with the path or outline over it
     private readonly IconView _glyph;
     private readonly Border _dim;
     private readonly TextBlock _stageText;
@@ -55,6 +57,7 @@ public sealed class AssetCard : Border
     private ProcessingStage _stage = ProcessingStage.Queued;
     private double _progress;
     private string? _error;
+    private bool _usable;
     private bool _hovered;
     private bool _thumbRequested;
     private bool _selected;
@@ -79,6 +82,12 @@ public sealed class AssetCard : Border
     public bool IsRenaming { get; private set; }
     public bool IsReady => _status == AssetStatus.Ready;
 
+    /// <summary>
+    /// Ready, or still being processed but already read (length and tracks known): it can be placed on the timeline, where it plays from
+    /// the original file until its cache is made. A card that failed is never usable.
+    /// </summary>
+    public bool IsUsable => IsReady || (_status == AssetStatus.Processing && _usable);
+
     public bool IsSelected
     {
         get => _selected;
@@ -87,6 +96,23 @@ public sealed class AssetCard : Border
             if (_selected == value) return;
             _selected = value;
             Refresh();
+        }
+    }
+
+    /// <summary>How see-through a cut card is.</summary>
+    private const double CutOpacity = 0.45;
+
+    private bool _cut;
+
+    /// <summary>Marked with Ctrl+X and waiting to be pasted into another folder: the card is drawn see-through until it is pasted or the cut is dropped.</summary>
+    public bool IsCut
+    {
+        get => _cut;
+        set
+        {
+            if (_cut == value) return;
+            _cut = value;
+            Opacity = value ? CutOpacity : 1.0;
         }
     }
 
@@ -136,7 +162,7 @@ public sealed class AssetCard : Border
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             IsHitTestVisible = false,
-            Child = new IconView(AssetIcons.For(asset.Type), 12) { IconColor = ThemeColors.Neutral[0] },
+            Child = new IconView(AssetIcons.For(asset.Type), 12) { IconColor = ThemeColors.OnAccent },
         };
 
         _stageText = new TextBlock
@@ -232,6 +258,22 @@ public sealed class AssetCard : Border
         };
         _thumb.Children.Add(_glyph);
         _thumb.Children.Add(_image);
+        if (asset is TrackItemAsset trackItem)
+        {
+            // The card draws the tracked video itself with the path and the crosshair over it; moving the pointer across it previews the track (see OnPointerMoved)
+            var trackThumb = new SparkyEdit.TrackPanel.TrackThumb(trackItem.Track, pad: 0, radius: 0) { IsHitTestVisible = false };
+            _trackThumb = trackThumb;
+            _glyph.IsVisible = false;
+            _thumb.Children.Add(trackThumb);
+        }
+        else if (asset is RotoItemAsset rotoItem)
+        {
+            // Same for a roto effect: the rotoscoped video with the cutout outline over it
+            var rotoThumb = new SparkyEdit.RotoPanel.RotoThumb(rotoItem.Roto) { IsHitTestVisible = false };
+            _trackThumb = rotoThumb;
+            _glyph.IsVisible = false;
+            _thumb.Children.Add(rotoThumb);
+        }
         _thumb.Children.Add(_badge);
         _thumb.Children.Add(_dim);
         _thumb.Children.Add(_bar);
@@ -294,6 +336,7 @@ public sealed class AssetCard : Border
     public void ClearHover()
     {
         _hovered = false;
+        _trackThumb?.ResetScrub();
         Refresh();
     }
 
@@ -312,6 +355,7 @@ public sealed class AssetCard : Border
         _stage = update.CurrentStage;
         _progress = Math.Clamp(update.Progress, 0.0, 1.0);
         _error = update.ErrorMessage;
+        _usable = update.Usable;
 
         // A card that goes back to work (cache rebuild) must look for its thumbnail again when it is Ready again:
         // the first Ready (project open) may have found no file, and that attempt must not be the last one.
@@ -391,6 +435,9 @@ public sealed class AssetCard : Border
 
     private string BuildInfo()
     {
+        if (Asset is TrackItemAsset or RotoItemAsset)
+            return DetailText(); // the card is narrow: how much of the video was tracked says more than the length
+
         var parts = new List<string>();
         var dur = DurationText();
         var detail = DetailText();
@@ -408,6 +455,10 @@ public sealed class AssetCard : Border
         VideoAsset v => v.Metadata?.Duration ?? TimeSpan.Zero,
         AudioAsset a => a.Metadata?.Duration ?? TimeSpan.Zero,
         SequenceAsset s => s.Duration,
+        TrackItemAsset t => TimeSpan.FromSeconds(t.Track.Seconds),
+        RotoItemAsset r => TimeSpan.FromSeconds(r.Roto.Seconds),
+        CaptionItemAsset c => TimeSpan.FromSeconds(c.DurationSec),
+        DepthItemAsset d => TimeSpan.FromSeconds(d.DurationSec),
         _ => TimeSpan.Zero,
     };
 
@@ -429,29 +480,77 @@ public sealed class AssetCard : Border
         ImageAsset { Metadata: { Width: > 0, Height: > 0 } m } => $"{m.Width}×{m.Height}",
         AudioAsset { Metadata: { SampleRateHz: > 0 } m } => $"{m.SampleRateHz / 1000.0:0.#} kHz",
         PrimitiveAsset p when p.Shape.IsLight() => $"Light: {p.Shape}",
+        PrimitiveAsset p when p.Shape.IsCamera() => "Camera",
+        PrimitiveAsset p when p.Shape.IsSky() => "Sky and weather",
         PrimitiveAsset p => $"3D {p.Shape}",
         ModelAsset { TriangleCount: > 0 } m => m.TriangleCount >= 1000 ? $"{m.TriangleCount / 1000.0:0.#}k tris" : $"{m.TriangleCount} tris",
         ModelAsset => "3D model",
+        TextAsset t => $"{t.FontFamily} {t.FontSize:0.#}px",
+        AdjustmentAsset => "Adjustment layer",
+        TrackItemAsset t => $"{t.Track.GoodFrames} of {t.Track.FrameCount} frames",
+        RotoItemAsset r => $"{r.Roto.CoveredFrames} frames",
+        CaptionItemAsset c => $"{c.CueCount} caption{(c.CueCount == 1 ? string.Empty : "s")}{(c.IsEdited ? " · edited" : string.Empty)}",
+        DepthItemAsset d => d.IsImage ? "Image depth" : $"{d.CoveredFrames} of {d.TotalFrames} frames",
         _ => string.Empty,
     };
 
     private string BuildTooltip()
     {
+        if (Asset is TrackItemAsset track)
+            return track.Describe();
+        if (Asset is RotoItemAsset roto)
+            return roto.Describe();
+        if (Asset is CaptionItemAsset caption)
+            return caption.Describe();
+        if (Asset is DepthItemAsset depthItem)
+            return depthItem.Describe();
+
         var text = $"{Asset.Name}  ({AssetFormat.TypeName(Asset.Type)})\n{Asset.SourcePath}\n{AssetFormat.Size(FileSizeBytes)}";
         if (IsFailed && !string.IsNullOrEmpty(_error))
             return $"{text}\n\n{_error}";
 
-        return IsReady ? $"{text}\n\nDrag to the timeline, or double-click to add at the playhead" : text;
+        return IsUsable ? $"{text}\n\nDrag to the timeline, or double-click to add at the playhead" : text;
     }
 
-    private string? ThumbnailPath() => Asset switch
+    private string? ThumbnailPath() => ThumbnailPathOf(Asset, 0);
+
+    /// <summary>
+    /// The picture file of an asset. An edited clip has none of its own: it shows the picture of what it holds - the poster of the topmost picture clip (a video's first frame, a still),
+    /// or the waveform of its sound when it has no picture. A clip with no picture of its own (text, 3D ...) is skipped for the next one; null when nothing has a picture (the icon stays).
+    /// </summary>
+    private static string? ThumbnailPathOf(Asset asset, int depth)
     {
-        VideoAsset v => v.ThumbnailMetadata?.FilePath,
-        AudioAsset a => a.ThumbnailMetadata?.FilePath,
-        ImageAsset i => (i.ThumbnailMetadata ?? i.ProxyMetadata)?.FilePath
-                        ?? (DecodableSources.Contains(Path.GetExtension(i.SourcePath)) ? i.SourcePath : null),
-        _ => null,
-    };
+        switch (asset)
+        {
+            case VideoAsset v:
+                return v.ThumbnailMetadata?.FilePath;
+            case AudioAsset a:
+                return a.ThumbnailMetadata?.FilePath;
+            case ImageAsset i:
+                return (i.ThumbnailMetadata ?? i.ProxyMetadata)?.FilePath
+                       ?? (DecodableSources.Contains(Path.GetExtension(i.SourcePath)) ? i.SourcePath : null);
+            case EditedClipAsset edited when depth < 4:
+            {
+                // Pictures first (the clip on the highest track is the one seen), then sound
+                var parts = edited.Timeline.Clips.Where(static c => c.Asset != null).ToList();
+                foreach (var part in parts.Where(static c => c.Type != SparkyEdit.TimelinePanel.Core.ClipType.Audio).OrderByDescending(static c => c.Track.Index).ThenBy(static c => c.Start))
+                {
+                    string? path = ThumbnailPathOf(part.Asset!, depth + 1);
+                    if (path != null)
+                        return path;
+                }
+                foreach (var part in parts.Where(static c => c.Type == SparkyEdit.TimelinePanel.Core.ClipType.Audio).OrderBy(static c => c.Start))
+                {
+                    string? path = ThumbnailPathOf(part.Asset!, depth + 1);
+                    if (path != null)
+                        return path;
+                }
+                return null;
+            }
+            default:
+                return null;
+        }
+    }
 
     /// <summary>A small picture of a built-in 3D object, drawn by the same rasterizer the viewer uses. Null when it cannot be made.</summary>
     private static async System.Threading.Tasks.Task<Avalonia.Media.Imaging.Bitmap?> RenderPrimitiveThumbnailAsync(PrimitiveAsset primitive)
@@ -508,31 +607,75 @@ public sealed class AssetCard : Border
         }
     }
 
+    /// <summary>What the card is showing as its picture (null while it only shows its icon). The folder cards use it for their preview mosaic.</summary>
+    public Avalonia.Media.IImage? PreviewImage => _image.Source;
+
+    /// <summary>How <see cref="PreviewImage"/> fits its frame (a text picture is shown whole, the rest fills it).</summary>
+    public Stretch PreviewStretch => _image.Stretch;
+
+    /// <summary>The picture was found or drawn again.</summary>
+    public event Action? PreviewChanged;
+
+    /// <summary>The icon the card shows while it has no picture.</summary>
+    public IconDrawAction GlyphIcon => Asset is PrimitiveAsset shape ? AssetIcons.ForPrimitive(shape.Shape) : AssetIcons.For(Asset.Type);
+
+    private void SetPreview(Avalonia.Media.IImage picture)
+    {
+        _image.Source = picture;
+        _glyph.IsVisible = false;
+        PreviewChanged?.Invoke();
+    }
+
     /// <summary>Draws the thumbnail again (a model whose texture filtering changed).</summary>
     public void RefreshThumbnail() => _ = LoadThumbnailAsync();
 
     private async System.Threading.Tasks.Task LoadThumbnailAsync()
     {
+        if (Asset is TrackItemAsset or RotoItemAsset)
+        {
+            // (Re)find the video behind the track (the project was just opened, the video's cache was rebuilt, the video was deleted ...)
+            _trackThumb?.ReloadFootage();
+            return;
+        }
+
         if (Asset is ModelAsset model)
         {
             var picture = await RenderModelThumbnailAsync(model);
             if (picture != null)
             {
-                _image.Source = picture;
+                SetPreview(picture);
                 _glyph.IsVisible = false;
             }
             return;
         }
 
-        if (Asset is PrimitiveAsset { Shape: PrimitiveShape.Sun or PrimitiveShape.Light })
-            return; // a light has no picture: the sun / bulb icon stays
+        if (Asset is TextAsset textAsset)
+        {
+            // The text's own picture (made by TextRasterizer, a transparent PNG), shown small on the card
+            var textBmp = await System.Threading.Tasks.Task.Run(() => SparkyEdit.PlaybackPipeline.SceneComposition.TextRasterizer.RenderThumbnail(textAsset));
+
+
+            if (textBmp != null)
+            {
+                _image.Stretch = Stretch.Uniform;
+                SetPreview(textBmp);
+                _glyph.IsVisible = false;
+            }
+            return;
+        }
+
+        if (Asset is AdjustmentAsset or CaptionItemAsset or DepthItemAsset)
+            return; // no picture: the card keeps its icon
+
+        if (Asset is PrimitiveAsset { Shape: PrimitiveShape.Sun or PrimitiveShape.Light or PrimitiveShape.Camera or PrimitiveShape.Sky })
+            return; // a light / the camera / the sky has no picture: the sun / bulb / camera / sky icon stays
 
         if (Asset is PrimitiveAsset primitive)
         {
             var picture = await RenderPrimitiveThumbnailAsync(primitive);
             if (picture != null)
             {
-                _image.Source = picture;
+                SetPreview(picture);
                 _glyph.IsVisible = false;
             }
             return;
@@ -542,7 +685,7 @@ public sealed class AssetCard : Border
         if (bmp == null)
             return;
 
-        _image.Source = bmp;
+        SetPreview(bmp);
         _glyph.IsVisible = false;
     }
 
@@ -631,6 +774,13 @@ public sealed class AssetCard : Border
         _row!.Children.Add(c);
     }
 
+    /// <summary>Grid cards stretch too: the panel works out how many fit per row and hands each card its share of the leftover width, so the row has no gap at the right.</summary>
+    public void SetGridWidth(double width)
+    {
+        if (_mode == AssetViewMode.Grid && width > 0)
+            Width = width;
+    }
+
     /// <summary>List rows stretch: the panel tells each row the width to take.</summary>
     public void SetListWidth(double width)
     {
@@ -711,9 +861,22 @@ public sealed class AssetCard : Border
         _dragTrigger = _dragOrigin != null ? e : null;
     }
 
+    /// <summary>A track card: the crosshair follows the pointer along the path while it is over the picture, and the video shows that moment.</summary>
+    private void ScrubTrackPreview(PointerEventArgs e)
+    {
+        if (_trackThumb == null || IsRenaming)
+            return;
+
+        // anywhere over the card counts (picture, name or details): the left edge is the start of the track, the right edge its end
+        double width = Bounds.Width;
+        if (width > 0)
+            _trackThumb.ScrubTo(e.GetPosition(this).X / width);
+    }
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        ScrubTrackPreview(e);
         if (_dragOrigin is not { } origin)
             return;
 
@@ -758,6 +921,7 @@ public sealed class AssetCard : Border
     {
         base.OnPointerExited(e);
         _hovered = false;
+        _trackThumb?.ResetScrub();
         Refresh();
     }
 }

@@ -1,0 +1,95 @@
+{
+  "id": "cartoon",
+  "name": "Cartoon",
+  "description": "Turns a picture, a 3D cube / sphere / imported model, or a whole scene (put it on an adjustment layer) into a cartoon: flattened detail, a few cel-shaded tone bands, punchy colours and ink outlines. Drag it on and it works; tune Color Levels and Line Width to taste.",
+  "category": "Stylize",
+  "shader": "cartoon.hlsl",
+  "params": [
+    {
+      "name": "Color Levels",
+      "default": 7,
+      "min": 2,
+      "max": 12,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Shade Softness",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Flatten Detail",
+      "default": 1.5,
+      "min": 0,
+      "max": 10,
+      "unit": "px",
+      "step": 0.1,
+      "decimals": 1
+    },
+    {
+      "name": "Saturation",
+      "default": 120,
+      "min": 0,
+      "max": 250,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Line Color",
+      "type": "color",
+      "default": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Line Width",
+      "default": 1.5,
+      "min": 0,
+      "max": 10,
+      "unit": "px",
+      "step": 0.1,
+      "decimals": 1
+    },
+    {
+      "name": "Line Detail",
+      "default": 65,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Outline Shape",
+      "type": "checkbox",
+      "default": true
+    },
+    {
+      "name": "Darkest Shade",
+      "default": 10,
+      "min": 0,
+      "max": 50,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Keep Detail",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

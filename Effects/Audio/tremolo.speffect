@@ -1,0 +1,53 @@
+{
+  "id": "audio-tremolo",
+  "name": "Tremolo",
+  "description": "Makes the volume pulse up and down. Auto-pan bounces the sound from one speaker to the other instead.",
+  "category": "Modulation",
+  "kind": "audio",
+  "audioMode": "tremolo",
+  "params": [
+    {
+      "name": "Rate",
+      "key": "rate",
+      "type": "slider",
+      "default": 5,
+      "min": 0.1,
+      "max": 20,
+      "unit": "Hz",
+      "step": 0.1,
+      "decimals": 1
+    },
+    {
+      "name": "Depth",
+      "key": "depth",
+      "type": "slider",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Shape",
+      "key": "shape",
+      "type": "dropdown",
+      "default": 0,
+      "choices": [
+        "Sine",
+        "Triangle",
+        "Square"
+      ]
+    },
+    {
+      "name": "Mode",
+      "key": "mode",
+      "type": "dropdown",
+      "default": 0,
+      "choices": [
+        "Pulse",
+        "Auto-pan"
+      ]
+    }
+  ]
+}

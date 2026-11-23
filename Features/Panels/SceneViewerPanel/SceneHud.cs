@@ -11,12 +11,12 @@ using System.Collections.Generic;
 using System.Globalization;
 
 /// <summary>The buttons of the scene viewer's toolbar and of its snap unit flyout.</summary>
-internal enum HudButton { Move, Rotate, Scale, Pin, Origin, Pivot, Space, Snap, SnapOptions, MoveDown, MoveUp, RotateDown, RotateUp, ScaleDown, ScaleUp }
+internal enum HudButton { Move, Rotate, Scale, Pin, Origin, Pivot, Space, Snap, SnapOptions, Text, Path, Particle, Pose, MoveDown, MoveUp, RotateDown, RotateUp, ScaleDown, ScaleUp, PhysicsStart }
 
 /// <summary>What the toolbar shows. <paramref name="PanelOpen"/>: the snap steps panel is shown (its own toggle next to the magnet).</summary>
-internal readonly record struct HudState(int Tool, bool Median, bool Local, bool Snap, float SnapMove, float SnapRotate, float SnapScale, HudButton? Hover, bool PanelOpen)
+internal readonly record struct HudState(int Tool, bool Median, bool Local, bool Snap, float SnapMove, float SnapRotate, float SnapScale, HudButton? Hover, bool PanelOpen, bool Text = false, bool PathMode = false, bool PathRound = true, bool PathEdit = false, bool Particle = false, bool PhysicsStart = false, bool Pose = false)
 {
-    public string Key => $"{Tool}|{Median}|{Local}|{Snap}|{SnapMove}|{SnapRotate}|{SnapScale}|{Hover}|{PanelOpen}";
+    public string Key => $"{Tool}|{Median}|{Local}|{Snap}|{SnapMove}|{SnapRotate}|{SnapScale}|{Hover}|{PanelOpen}|{Text}|{PathMode}|{PathRound}|{PathEdit}|{Particle}|{PhysicsStart}|{Pose}";
 }
 
 /// <summary>One HUD picture: BGRA pixels (straight alpha) the native renderer draws 1:1 over the 3D world, plus where it sits in the window.</summary>
@@ -55,6 +55,7 @@ internal sealed class SceneHud
     public readonly HudImage Toolbar = new();
     public readonly HudImage SnapBar = new();
     public readonly HudImage Tip = new();
+    public readonly HudImage Stats = new();
 
     /// <summary>True when the pixel is over the toolbar or the snap steps panel; <paramref name="button"/> is the button under it (null between buttons).</summary>
     public bool HitToolbar(float x, float y, out HudButton? button)
@@ -99,7 +100,7 @@ internal sealed class SceneHud
 
     // ---------------------------------------------------------------- icons ----------------------------------------------------------------
 
-    private enum Ico { Move, Rotate, Scale, Pin, Origin, PivotMedian, PivotIndividual, World, Local, Snap, Sliders }
+    private enum Ico { Move, Rotate, Scale, Pin, Origin, PivotMedian, PivotIndividual, World, Local, Snap, Sliders, Text, Path, Particle, PhysicsStart, Pose }
 
     /// <summary>Stroke icons on a 16 x 16 grid (round caps), plus filled dots (x, y, radius).</summary>
     private static (string[] Paths, (double X, double Y, double R)[] Dots) S(string path, params (double X, double Y, double R)[] dots) => ([path], dots);
@@ -116,6 +117,14 @@ internal sealed class SceneHud
         Ico.World => S("M2 8A6 6 0 0 1 14 8A6 6 0 0 1 2 8Z M2 8H14 M8 2C5.6 4.2 5.6 11.8 8 14C10.4 11.8 10.4 4.2 8 2Z"),
         Ico.Local => S("M8 1.8L13.6 4.9V11.1L8 14.2L2.4 11.1V4.9Z M8 8V14.2 M8 8L2.4 4.9 M8 8L13.6 4.9"),
         Ico.Sliders => S("M2.5 4.5H13.5 M2.5 11.5H13.5", (5.5, 4.5, 1.9), (10.5, 11.5, 1.9)),
+        Ico.Text => S("M3 4.5V2.8H13V4.5 M8 2.8V13.2 M5.8 13.2H10.2"),
+        Ico.Path => S("M2.5 12.5C5 12.5 4.5 3.5 8 3.5C11.5 3.5 11 12.5 13.5 12.5", (2.5, 12.5, 1.6), (8, 3.5, 1.6), (13.5, 12.5, 1.6)),
+        // an emitter: its mouth at the bottom, the cone of the particles opening upwards, three particles in it
+        Ico.Particle => S("M5.2 13.5H10.8 M8 13.5V10.2 M8 10.2L3.6 3 M8 10.2L12.4 3", (8, 6.6, 1.2), (6.1, 4.6, 0.9), (9.9, 4.6, 0.9)),
+        // a posed figure: head, spine, both arms and both legs
+        Ico.Pose => S("M5.6 3.2A1.6 1.6 0 1 1 8.8 3.2A1.6 1.6 0 1 1 5.6 3.2Z M7.2 4.9V9 M7.2 6.2L3.8 8 M7.2 6.2L10.6 4.8 M7.2 9L5 13.6 M7.2 9L9.9 12.8", (3.8, 8, 0.9), (10.6, 4.8, 0.9), (5, 13.6, 0.9), (9.9, 12.8, 0.9)),
+        // the start pose of a falling body: the ghost circle where it starts, the arrow of its fall under it
+        Ico.PhysicsStart => S("M5.5 4A2.5 2.5 0 1 1 10.5 4A2.5 2.5 0 1 1 5.5 4Z M8 8.5V13.5 M5.8 11.3L8 13.5L10.2 11.3"),
         _ => S("M3.5 2.5V7.5A4.5 4.5 0 0 0 12.5 7.5V2.5H9.7V7.5A1.7 1.7 0 0 1 6.3 7.5V2.5Z M3.5 5H6.3 M9.7 5H12.5"),
     };
 
@@ -191,15 +200,20 @@ internal sealed class SceneHud
             (HudButton.Origin, MakeButton(Ico.Origin, s.Tool == 4, false, false, H(HudButton.Origin))),
             (HudButton.Pivot, MakeButton(s.Median ? Ico.PivotMedian : Ico.PivotIndividual, false, false, true, H(HudButton.Pivot))),
             (HudButton.Space, MakeButton(s.Local ? Ico.Local : Ico.World, false, false, true, H(HudButton.Space))),
+            (HudButton.Text, MakeButton(Ico.Text, s.Text, false, false, H(HudButton.Text))),
+            (HudButton.Path, MakeButton(Ico.Path, s.PathMode, false, false, H(HudButton.Path))),
+            (HudButton.Particle, MakeButton(Ico.Particle, s.Particle, false, false, H(HudButton.Particle))),
+            (HudButton.Pose, MakeButton(Ico.Pose, s.Pose, false, false, H(HudButton.Pose))),
+            (HudButton.PhysicsStart, MakeButton(Ico.PhysicsStart, s.PhysicsStart, false, false, H(HudButton.PhysicsStart))),
             (HudButton.Snap, MakeButton(Ico.Snap, s.Snap, false, false, H(HudButton.Snap))),
             (HudButton.SnapOptions, MakeButton(Ico.Sliders, s.PanelOpen, false, false, H(HudButton.SnapOptions))),
         ];
 
-        // groups: transform tools | corner pin + origin | pivot + space | snap on/off + snap steps
+        // groups: transform tools | corner pin + origin | pivot + space | text editing + motion path + particle emitter + physics start pose | snap on/off + snap steps
         StackPanel bar = new() { Orientation = Orientation.Vertical, Spacing = 2 };
         for (int i = 0; i < buttons.Length; i++)
         {
-            if (i is 3 or 5 or 7)
+            if (i is 3 or 5 or 7 or 12)
                 bar.Children.Add(Divider());
             bar.Children.Add(buttons[i].Control);
         }
@@ -303,6 +317,21 @@ internal sealed class SceneHud
         HudButton.Origin => ("Origin (Anchor Point)", "O", "Hold Shift to snap to the corners and the centre."),
         HudButton.Pivot => ("Pivot: " + (s.Median ? "Median" : "Individual"), "P", s.Median ? "The selection turns and scales around its shared centre. Click for Individual." : "Every clip turns and scales around its own pivot. Click for Median."),
         HudButton.Space => ("Space: " + (s.Local ? "Local" : "World"), "X", s.Local ? "Handles follow each clip's own axes. Click for World." : "Handles follow the world axes. Click for Local."),
+        HudButton.Text => ("Edit Text: " + (s.Text ? "On" : "Off"), "T", "Click a text to type on it. Drag or double click to select letters, triple click for the line. Esc finishes."),
+        HudButton.Path => ("Motion Path: " + (s.PathMode ? (s.PathEdit ? "Editing" : "On") : "Off"), "M", s.PathMode
+            ? (s.PathEdit
+                ? "Editing the path: drag a point to move it. Click a point to show its handles, then drag a handle to bend the curve next to it (Alt+click a handle: automatic again). Drag on empty space to select several points. While dragging a point: Shift = keep to one axis, Ctrl = invert the snap, Alt = fine control. A handle: Shift = move only this side, Ctrl = keep its length, Alt = fine control. G / S / R move, scale or turn the selected points, W makes them sharp, V rounds their corners (move the mouse for how much), Delete removes them. No point is added here: place the object at another time for that. E: back to placing. Esc: back to placing."
+                : "Place the object: every move, turn or scale keys its pose at the playhead. Play, then click the scene to stop on a frame and place it again. Click a path point to move it or to bend the curve with its handles (Shift: one axis / only one side, Ctrl: invert snap / keep handle length, Alt: fine control). B: the path is " + (s.PathRound ? "rounded, B for straight" : "straight, B for rounded") + ". E: edit the path points. Esc: leave.")
+            : "Draw the way the selected clips travel in the scene, and key their pose as you place them. Click to switch on."),
+        HudButton.Particle => ("Particle Emitter: " + (s.Particle ? "On" : "Off"), "J", s.Particle
+            ? "Shape the selected particle clip: drag the centre to move the emitter, the squares on its axes to size it, the square at the end of the arrow to turn the direction, the two small squares on the cone to open or close the spread. Shift snaps or keeps to one axis, Alt sizes a box around its middle. Esc leaves."
+            : "A particle clip is an emitter, not a rectangle. Click to shape its emitter (point, line, disc or box), direction and spread in the scene."),
+        HudButton.Pose => ("Pose: " + (s.Pose ? "On" : "Off"), "H", s.Pose
+            ? "Pose the selected rigged model: click a joint to select a bone. With the Move tool, drag the joint: its parent bone swings to follow. With the Rotate tool, drag a ring (red X, green Y, blue Z, white = round the view) to turn the bone; Shift snaps to 15 degrees. With no bone selected the tools move / rotate the whole model. The turn is written to that bone's Rotation row of the Pose effect in the Effect Controls: switch its stopwatch on first to keyframe it. Esc leaves."
+            : "A model with a skeleton can be posed. Click to show its bones and turn them in the scene; every bone has a Rotation row in the Pose effect that you can keyframe."),
+        HudButton.PhysicsStart => ("Physics start pose: " + (s.PhysicsStart ? "On" : "Off"), null, s.PhysicsStart
+            ? "Every Physics clip is paused at its own Position / Rotation, so you can move, turn or scale it there. Click again to run the physics. Switch it off before you export (not saved: it is off again at the next start)."
+            : "Show every Physics clip where it starts (its own Position / Rotation) so you can edit it. While on, the physics does not run."),
         HudButton.Snap => ("Snap: " + (s.Snap ? "On" : "Off"), null, "Click to switch. Hold Ctrl while dragging to invert it."),
         HudButton.SnapOptions => ("Scene settings", null, "Lighting, what the viewport shows, and the snap step sizes."),
         HudButton.MoveDown => ("Move step", null, "Smaller grid step."),
@@ -357,6 +386,45 @@ internal sealed class SceneHud
             Child = col,
         };
         Rasterize(card, scale, Tip);
+    }
+
+    /// <summary>The performance counters in the top right corner: frames per second and the GPU time of the ray tracing setup alone.</summary>
+    public void BuildStats(string fps, string shadow, float scale)
+    {
+        TextBlock Line(string label, string value, string color) => new()
+        {
+            Inlines =
+            {
+                new Avalonia.Controls.Documents.Run(label) { Foreground = B("#9ca3af") },
+                new Avalonia.Controls.Documents.Run(value) { Foreground = B(color), FontWeight = FontWeight.SemiBold },
+            },
+            FontFamily = Mono,
+            FontSize = 11.5,
+        };
+
+        StackPanel col = new() { Spacing = 2, MinWidth = 150 };
+        col.Children.Add(Line("fps     ", fps, "#ffffff"));
+        col.Children.Add(Line("shadows ", shadow, "#fbbf24"));
+
+        Border card = new()
+        {
+            Background = B("#cc101014"),
+            BorderBrush = B("#3a3a45"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(9, 6),
+            Child = col,
+        };
+        Rasterize(card, scale, Stats);
+    }
+
+    public void HideStats()
+    {
+        if (Stats.Present)
+        {
+            Stats.Present = false;
+            Stats.Remove = true;
+        }
     }
 
     // ---------------------------------------------------------------- raster ----------------------------------------------------------------

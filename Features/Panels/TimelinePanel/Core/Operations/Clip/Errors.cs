@@ -47,7 +47,11 @@ public static class ClipErrors
 
     // Illegal operation: nothing to nest, or no unlocked track has room for the sequence clip
     public static InvalidOperationException NestBlocked() =>
-        new("Cannot nest: there is no unlocked track with room for the sequence clip.");
+        new("Cannot nest: there is no unlocked track with room for the sequence clip(s).");
+
+    // Illegal operation: save to assets needs clips (of the open timeline) that cover some time
+    public static InvalidOperationException NothingToSave() =>
+        new("Nothing to save: select one or more clips.");
 
     // Illegal operation: unnest needs sequence clips
     public static InvalidOperationException NoSequenceClips() =>

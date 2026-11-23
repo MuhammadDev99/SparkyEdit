@@ -28,6 +28,7 @@ public class Core : ICoreOperations, ISingleton<Core>
         public double Progress = 0.0;
         public int? TrackIndex;
         public string? ErrorMessage;
+        public bool Usable;
 
         public AssetProgressUpdate ToSnapshot() => new(
             Asset: Asset,
@@ -35,13 +36,14 @@ public class Core : ICoreOperations, ISingleton<Core>
             CurrentStage: CurrentStage,
             Progress: Progress,
             TrackIndex: TrackIndex,
-            ErrorMessage: ErrorMessage
+            ErrorMessage: ErrorMessage,
+            Usable: Usable
         );
     }
 
     public static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".mp4", ".mov", ".mkv", ".avi", ".webm", ".mxf", ".ts", ".m4v"
+        ".mp4", ".mov", ".mkv", ".avi", ".webm", ".mxf", ".ts", ".m4v", ".gif" // a .gif is conformed to a video by the cache job (see GifMedia)
     };
 
     public static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -56,6 +58,12 @@ public class Core : ICoreOperations, ISingleton<Core>
 
     /// <summary>Raised for every progress snapshot of every import, whoever started it (the asset panel listens to this).</summary>
     public event Action<AssetsProgressUpdate>? Progress;
+
+    /// <summary>
+    /// Raised (possibly from a background thread) when the cache of an asset that could be used before it was finished (see
+    /// <see cref="AssetProgressUpdate.Usable"/>) is complete: clips that already play the original now get the proxy, thumbnails and waveform.
+    /// </summary>
+    public event Action<Asset>? CacheFinishedAfterUse;
 
     /// <summary>Raised after assets were removed from the project (the asset panel drops their cards).</summary>
     public event Action<IReadOnlyList<Asset>>? Removed;
@@ -98,6 +106,26 @@ public class Core : ICoreOperations, ISingleton<Core>
     public void NotifyModelSizeChanged(ModelAsset model)
     {
         ArgumentNullException.ThrowIfNull(model);
+        BumpRevision();
+    }
+
+    /// <summary>
+    /// Call after changing a <see cref="TextAsset"/> (its text, font, colours ...): marks the project as unsaved. The viewers notice by themselves, because the text's
+    /// <see cref="TextAsset.RenderKey"/> is part of what decides their picture. Must be called on the UI thread.
+    /// </summary>
+    public void NotifyTextChanged(TextAsset text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        BumpRevision();
+    }
+
+    /// <summary>
+    /// Call after changing <see cref="ImageAsset.ParticleJson"/> (the particle panel calls it many times a second while a slider is dragged): marks the project as unsaved. The viewers notice by
+    /// themselves, because the settings are part of what decides their picture. Must be called on the UI thread.
+    /// </summary>
+    public void NotifyParticlesChanged(ImageAsset particles)
+    {
+        ArgumentNullException.ThrowIfNull(particles);
         BumpRevision();
     }
 
@@ -146,7 +174,23 @@ public class Core : ICoreOperations, ISingleton<Core>
         BumpRevision();
     }
 
+    /// <summary>The asset with <paramref name="id"/> in the project pool, or null.</summary>
+    public Asset? FindById(int id) => _projectItems.TryGetValue(id, out Asset? asset) ? asset : null;
+
     /// <summary>True when the file's extension is a video, audio, image or 3D model (.zip / .gltf / .glb) type we can import.</summary>
+    /// <summary>The media asset that was imported from this file (full path), or null. Compared without regard to case.</summary>
+    public Asset? FindBySourcePath(string fullPath)
+    {
+        foreach (var asset in _projectItems.Values)
+        {
+            if (asset is (VideoAsset or AudioAsset or ImageAsset or ModelAsset)
+                && string.Equals(asset.SourcePath, fullPath, StringComparison.OrdinalIgnoreCase))
+                return asset;
+        }
+
+        return null;
+    }
+
     public static bool IsSupported(string path)
     {
         var ext = Path.GetExtension(path);
@@ -262,7 +306,7 @@ public class Core : ICoreOperations, ISingleton<Core>
         try
         {
             if (itemMap.Count > 0)
-                await RunCliAsync(itemMap, states, MediaMetadataParser.LoadFromJson, onProgress, quietOnCancel: false, cancellationToken);
+                await RunCliAsync(itemMap, states, ApplyImported, onProgress, quietOnCancel: false, cancellationToken, onProbed: ApplyProbe);
         }
         finally
         {
@@ -347,7 +391,8 @@ public class Core : ICoreOperations, ISingleton<Core>
         Action<Asset, string> applyMetadata,
         Action<AssetsProgressUpdate>? onProgress,
         bool quietOnCancel,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Action<Asset, CacheEvent>? onProbed = null
     )
     {
         bool finishedDispatched = false;
@@ -425,6 +470,26 @@ public class Core : ICoreOperations, ISingleton<Core>
                         DispatchProgress();
                         break;
 
+                    case CacheEventType.Probed:
+                        // The file was read: its length and tracks are known, so it can be used now (it plays from the original file
+                        // until its cache is made). Nothing is made yet, so it stays Processing.
+                        if (onProbed != null && (state.Status is AssetStatus.Queued or AssetStatus.Processing))
+                        {
+                            try
+                            {
+                                onProbed(item, ev);
+                                state.Usable = true;
+                            }
+                            catch (Exception ex)
+                            {
+                                Debug.WriteLine($"[Cache] Could not use '{item.Name}' before its cache was made: {ex.Message}");
+                            }
+                        }
+
+                        state.Status = AssetStatus.Processing;
+                        DispatchProgress();
+                        break;
+
                     case CacheEventType.Progress:
                         var (stage, trackIdx) = MediaMetadataParser.ParseStage(ev.Stage ?? "");
 
@@ -448,6 +513,10 @@ public class Core : ICoreOperations, ISingleton<Core>
                             state.CurrentStage = ProcessingStage.Completed;
                             state.Progress = 1.0;
                             state.TrackIndex = null;
+
+                            // Clips may already play this asset's original: they pick up the proxy, thumbnails and waveform now
+                            if (state.Usable)
+                                CacheFinishedAfterUse?.Invoke(item);
                         }
                         catch (Exception ex)
                         {
@@ -614,6 +683,118 @@ public class Core : ICoreOperations, ISingleton<Core>
     }
 
     /// <summary>
+    /// The file was read but its cache is not made yet: gives the asset what placing it needs (length, size, one embedded audio asset per
+    /// audio stream). The audio assets are created HERE, with their final identity, so clips made now keep pointing at them when
+    /// <see cref="ApplyImported"/> fills them in later. Until then they have no conformed audio, so they are silent.
+    /// </summary>
+    private static void ApplyProbe(Asset item, CacheEvent ev)
+    {
+        var duration = TimeSpan.FromSeconds(Math.Max(0.0, ev.DurationSeconds));
+
+        switch (item)
+        {
+            case VideoAsset video when video.Metadata != null && string.Equals(ev.MediaType, "Video", StringComparison.OrdinalIgnoreCase):
+            {
+                var old = video.Metadata;
+                video.Metadata = new VideoMetadata
+                {
+                    FilePath = old.FilePath,
+                    FileName = old.FileName,
+                    FileSizeBytes = old.FileSizeBytes,
+                    Duration = duration,
+                    Width = ev.Width > 0 ? ev.Width : 1920,
+                    Height = ev.Height > 0 ? ev.Height : 1080,
+                };
+
+                var tracks = new List<AudioAsset>(ev.AudioTracks);
+                for (int i = 0; i < ev.AudioTracks; i++)
+                {
+                    tracks.Add(new AudioAsset
+                    {
+                        Name = $"{video.Name} [Track {i + 1}]",
+                        Metadata = new AudioMetadata
+                        {
+                            Duration = duration,
+                            Codec = AudioCodec.Pcm,
+                            SampleRateHz = 48000,
+                            Channels = 2,
+                            Layout = ChannelLayout.Stereo,
+                            BitDepth = 16,
+                        },
+                    });
+                }
+
+                video.AudioProjectItems = tracks;
+                break;
+            }
+
+            case AudioAsset audio when audio.Metadata != null && string.Equals(ev.MediaType, "Audio", StringComparison.OrdinalIgnoreCase):
+            {
+                var old = audio.Metadata;
+                audio.Metadata = new AudioMetadata
+                {
+                    FilePath = old.FilePath,
+                    FileName = old.FileName,
+                    FileSizeBytes = old.FileSizeBytes,
+                    Duration = duration,
+                    SampleRateHz = 48000,
+                    Channels = 2,
+                };
+                break;
+            }
+
+            case ImageAsset when string.Equals(ev.MediaType, "Image", StringComparison.OrdinalIgnoreCase):
+                break; // a still has no length: it is placed with a fixed duration, so it is usable as it is
+
+            default:
+                // A file the probe sees as another kind than its extension says is not used early: the asset stays unusable
+                // until its cache is complete, exactly like before.
+                throw new InvalidOperationException("The file is not what its extension says.");
+        }
+    }
+
+    /// <summary>
+    /// Fills a freshly imported asset from its finished metadata file. A video that was already given its audio assets by
+    /// <see cref="ApplyProbe"/> keeps them (clips may use them already): they are filled in instead of replaced.
+    /// </summary>
+    private static void ApplyImported(Asset item, string metadataFile)
+    {
+        if (item is VideoAsset { AudioProjectItems.Count: > 0 } video)
+            MergeFinished(video, metadataFile);
+        else
+            MediaMetadataParser.LoadFromJson(item, metadataFile);
+    }
+
+    private static void MergeFinished(VideoAsset video, string metadataFile)
+    {
+        var fresh = new VideoAsset { Name = video.Name, SourcePath = video.SourcePath, Metadata = video.Metadata };
+        MediaMetadataParser.LoadFromJson(fresh, metadataFile);
+
+        video.Metadata = fresh.Metadata;
+        video.VideoProxyMetadata = fresh.VideoProxyMetadata;
+        video.ThumbnailMetadata = fresh.ThumbnailMetadata;
+        video.FilmstripInfo = fresh.FilmstripInfo;
+
+        // The tracks match by position. One the cache could not make stays (it is silent); extra ones, if any, are added.
+        var tracks = new List<AudioAsset>(video.AudioProjectItems);
+        for (int i = 0; i < fresh.AudioProjectItems.Count; i++)
+        {
+            if (i < tracks.Count)
+            {
+                tracks[i].Metadata = fresh.AudioProjectItems[i].Metadata;
+                tracks[i].PeaksPath = fresh.AudioProjectItems[i].PeaksPath;
+                tracks[i].ThumbnailMetadata = fresh.AudioProjectItems[i].ThumbnailMetadata;
+            }
+            else
+            {
+                tracks.Add(fresh.AudioProjectItems[i]);
+            }
+        }
+
+        video.AudioProjectItems = tracks;
+    }
+
+    /// <summary>
     /// Copies freshly made cache data onto an existing asset WITHOUT replacing the asset or its embedded audio assets
     /// (<see cref="MediaMetadataParser.LoadFromJson"/> alone would create new audio assets with new ids and clips would lose them).
     /// The asset's own metadata (codec, size, ...) is kept as saved in the project.
@@ -706,6 +887,8 @@ public class Core : ICoreOperations, ISingleton<Core>
         var images = new List<ImageAsset>();
         var sequences = new List<SequenceAsset>();
         var primitives = new List<PrimitiveAsset>();
+        var texts = new List<TextAsset>();
+        var adjustments = new List<AdjustmentAsset>();
         var models = new List<ModelAsset>();
 
         foreach (var item in _projectItems.Values)
@@ -727,6 +910,12 @@ public class Core : ICoreOperations, ISingleton<Core>
                 case PrimitiveAsset p:
                     primitives.Add(p);
                     break;
+                case TextAsset t:
+                    texts.Add(t);
+                    break;
+                case AdjustmentAsset adj:
+                    adjustments.Add(adj);
+                    break;
                 case ModelAsset m:
                     models.Add(m);
                     break;
@@ -740,6 +929,8 @@ public class Core : ICoreOperations, ISingleton<Core>
             Images = images,
             Sequences = sequences,
             Primitives = primitives,
+            Texts = texts,
+            Adjustments = adjustments,
             Models = models,
         };
     }

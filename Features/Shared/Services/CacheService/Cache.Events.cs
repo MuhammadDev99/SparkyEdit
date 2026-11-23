@@ -7,6 +7,13 @@ internal enum CacheEventType
     Info,
     BatchStart,
     Start,
+    /// <summary>
+    /// The file was read (ffprobe): its length and streams are known, nothing is made yet. Sent once per file, for every file of a batch
+    /// before the first proxy is made, so the editor can already use the original while the cache is still being made. Not sent for
+    /// files that are cached already (they go straight to <see cref="Cached"/> / <see cref="Complete"/>).
+    /// <see cref="CacheEvent.DurationSeconds"/>, <see cref="CacheEvent.AudioTracks"/>, <see cref="CacheEvent.MediaType"/>, <see cref="CacheEvent.Width"/> and <see cref="CacheEvent.Height"/> are set.
+    /// </summary>
+    Probed,
     Progress,
     /// <summary>Everything the editor needs for this file was made now. <see cref="CacheEvent.MetadataFile"/> is set.</summary>
     Complete,
@@ -25,6 +32,11 @@ internal enum CacheEventType
 /// <param name="Stage">"VideoProxy", "AudioTrack_0", "Peaks_0", "ImageProxy", "Filmstrip", "Poster" or "Complete" (see MediaMetadataParser.ParseStage).</param>
 /// <param name="StagePercent">0-100 within <paramref name="Stage"/>.</param>
 /// <param name="Percent">0-100 for the whole file.</param>
+/// <param name="DurationSeconds"><see cref="CacheEventType.Probed"/> only: length of the media (0 for a still image).</param>
+/// <param name="AudioTracks"><see cref="CacheEventType.Probed"/> only: number of audio streams (the conformed audio tracks that will be made).</param>
+/// <param name="MediaType"><see cref="CacheEventType.Probed"/> only: "Video", "Audio" or "Image" (the same text the metadata file has).</param>
+/// <param name="Width"><see cref="CacheEventType.Probed"/> only: display width of the picture (0 when there is none).</param>
+/// <param name="Height"><see cref="CacheEventType.Probed"/> only: display height of the picture (0 when there is none).</param>
 internal sealed record CacheEvent(
     CacheEventType Type,
     string? File = null,
@@ -34,7 +46,12 @@ internal sealed record CacheEvent(
     int StagePercent = 0,
     int Percent = 0,
     string? MetadataFile = null,
-    string? Message = null);
+    string? Message = null,
+    double DurationSeconds = 0,
+    int AudioTracks = 0,
+    string? MediaType = null,
+    int Width = 0,
+    int Height = 0);
 
 internal sealed class CacheOptions
 {

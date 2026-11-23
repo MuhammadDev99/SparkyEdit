@@ -1,0 +1,17 @@
+{
+  "id": "frostedglass",
+  "name": "Frosted Glass",
+  "description": "The picture seen through a sheet of frosted glass: a soft blur, bent by a fine grain so edges wobble like refraction, with a faint sheen. Frost sets the blur size, Refraction how far the grain bends the picture, Grain Size the scale of the frost texture, Sheen the light catching the surface. Use it for glass panels, shower doors and privacy screens; put it on an adjustment layer or with a mask to frost only part of the frame.",
+  "category": "Distort",
+  "shader": "frostedglass.hlsl",
+  "passes": [
+    { "name": "blur",  "entry": "Blur",  "scale": 0.25, "input": "source" },
+    { "name": "final", "entry": "Final", "scale": 1.0,  "input": "source", "extra": ["blur"] }
+  ],
+  "params": [
+    { "name": "Frost",      "default": 2.5, "min": 0, "max": 10,  "step": 0.1, "unit": "%", "decimals": 1 },
+    { "name": "Refraction", "default": 0.6, "min": 0, "max": 3,   "step": 0.05, "unit": "%", "decimals": 2 },
+    { "name": "Grain Size", "default": 50,  "min": 5, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Sheen",      "default": 40,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

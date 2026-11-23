@@ -1,0 +1,46 @@
+{
+  "id": "roundcorners",
+  "name": "Round Corners",
+  "description": "Rounds the corners of the picture; the cut-away corners become transparent. Optional border along the new edge (the colour's alpha is its opacity).",
+  "category": "Transform",
+  "shader": "roundcorners.hlsl",
+  "params": [
+    {
+      "name": "Border color",
+      "type": "color",
+      "default": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Radius",
+      "default": 12,
+      "min": 0,
+      "max": 100,
+      "step": 0.5,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Feather",
+      "default": 0,
+      "min": 0,
+      "max": 10,
+      "step": 0.1,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Border",
+      "default": 0,
+      "min": 0,
+      "max": 10,
+      "step": 0.05,
+      "unit": "%",
+      "decimals": 2
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "automotionblur",
+  "name": "Auto Motion Blur",
+  "description": "A camera-shutter smear that finds its own direction: it measures how the footage moves between frames (a camera pan, tilt, zoom or roll, found in the picture itself) and how the clip is moved by its Position / Scale / Rotation keys, tracking or a camera clip, then blurs exactly along that movement and by exactly that much. A shot that stands still stays sharp. No angle to guess.",
+  "category": "Blur",
+  "shader": "automotionblur.hlsl",
+  "params": [
+    { "name": "Motion source", "key": "source", "type": "dropdown", "choices": [ "Footage + Position", "Footage only", "Position only" ], "default": 0 },
+    { "name": "Amount", "key": "amount", "default": 100, "min": 0, "max": 400, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Shutter angle", "key": "shutter", "default": 180, "min": 0, "max": 720, "unit": "°", "step": 1, "decimals": 0 },
+    { "name": "Smoothing (frames)", "key": "smoothing", "default": 2, "min": 0, "max": 8, "step": 1, "decimals": 0 },
+    { "name": "Max length", "key": "maxlength", "default": 30, "min": 1, "max": 100, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Highlights", "key": "highlights", "default": 0, "min": 0, "max": 100, "unit": "%", "step": 1, "decimals": 0 }
+  ]
+}

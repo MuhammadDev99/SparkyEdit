@@ -138,7 +138,7 @@ public sealed class MarkerOptionsWindow : IMarkerOptionsWindowOperations, ISingl
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = ThemeColors.Neutral[2],
             // The app is dark; without this the Fluent theme follows the OS and a light system gives black text on the dark window
-            RequestedThemeVariant = ThemeVariant.Dark,
+            RequestedThemeVariant = global::SparkyEdit.Features.ThemeService.CurrentVariant,
         };
 
         void Confirm()

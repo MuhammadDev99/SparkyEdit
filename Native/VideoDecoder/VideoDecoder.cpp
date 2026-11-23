@@ -27,6 +27,7 @@ extern "C" {
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <atomic>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -174,6 +175,48 @@ static ComPtr<ID3DBlob> CompileShader(const char *entry, const char *target)
     return code;
 }
 
+// Copies a window of the luma plane into a small R8 render target. Load (no filtering) with the coordinates clamped to the visible picture: a window that
+// reaches outside repeats the border pixels. Same fullscreen triangle as the colour pass.
+static const char *kLumaShaderSrc = R"HLSL(
+Texture2D texY : register(t0);        // luma plane (R8 / R16): one slice of the decoder's texture array
+
+cbuffer Window : register(b0)
+{
+    int4 win;       // xy: top left of the window in the picture
+    int4 last;      // xy: last visible pixel (width - 1, height - 1)
+};
+
+struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+
+VSOut VSMain(uint id : SV_VertexID)
+{
+    float2 t = float2((id << 1) & 2, id & 2);
+    VSOut o;
+    o.uv  = t;
+    o.pos = float4(t * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+    return o;
+}
+
+float4 PSMain(VSOut i) : SV_Target
+{
+    int2 p = clamp(win.xy + int2(i.pos.xy), int2(0, 0), last.xy);
+    return float4(texY.Load(int3(p, 0)).r, 0.0, 0.0, 1.0);
+}
+)HLSL";
+
+static ComPtr<ID3DBlob> CompileLumaShader(const char *entry, const char *target)
+{
+    ComPtr<ID3DBlob> code, err;
+    HRESULT hr = D3DCompile(kLumaShaderSrc, strlen(kLumaShaderSrc), "VideoDecoderLuma.hlsl", NULL, NULL, entry, target,
+        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, code.GetAddressOf(), err.GetAddressOf());
+    if (FAILED(hr)) {
+        std::string msg = "Luma shader compile failed";
+        if (err) msg += std::string(": ") + (const char *)err->GetBufferPointer();
+        throw std::runtime_error(msg);
+    }
+    return code;
+}
+
 // ---------------------------------------------------------------- views onto a decoder texture array
 
 // The decoder's frames are slices of one texture array. A shader view per slice is created lazily and then reused.
@@ -228,6 +271,8 @@ struct RgbSlot {
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
     UINT w = 0, h = 0;
     unsigned long long fenceValue = 0;   // fence value signalled after this slot was last written
+    unsigned long long id = 0;           // unique per texture (changes when the texture is recreated), see VdFrame::rgb_id
+    unsigned long long consumerStamp = 0; // VdDecoder::consumerCount when the slot was last written
 
     void Reset()
     {
@@ -236,6 +281,7 @@ struct RgbSlot {
         if (shared) { CloseHandle(shared); shared = NULL; }
         w = h = 0;
         fenceValue = 0;
+        id = 0;
     }
     ~RgbSlot() { Reset(); }
 };
@@ -268,7 +314,30 @@ struct VdDecoder {
     HANDLE fenceHandle = NULL;
     unsigned long long fenceValue = 0;
 
+    // Consumer -> producer sync (the renderer's own shared fence, see vd_set_consumer_fence). The counters are atomics because
+    // vd_consumer_submitted is called from the UI thread without taking `mu` (a decode can hold it for a while).
+    ComPtr<ID3D11Fence> consumerFence;
+    std::atomic<unsigned long long> consumerValue{0};   // highest value the host will signal on the consumer fence
+    std::atomic<unsigned long long> consumerCount{0};   // how many frames the host has submitted so far
+    std::atomic<unsigned long long> nextRgbId{1};
+    unsigned long long luid = 0;
+
     std::vector<VdClip *> clips;
+
+    // Luma window pass (vd_read_luma). Built on first use, so a decoder that never reads luma pays nothing.
+    struct LumaPass {
+        ComPtr<ID3D11DeviceContext> dctx;          // records the pass; executed with RestoreContextState like the colour pass
+        ComPtr<ID3DBlob> vsBlob, psBlob;           // compiled once in Init (see there); ReadLuma only creates the shader objects from them
+        ComPtr<ID3D11VertexShader> vs;
+        ComPtr<ID3D11PixelShader> ps;
+        ComPtr<ID3D11RasterizerState> rs;
+        ComPtr<ID3D11Buffer> cb;
+        ComPtr<ID3D11Texture2D> rt, staging;       // R8, capW x capH (grow only)
+        ComPtr<ID3D11RenderTargetView> rtv;
+        UINT capW = 0, capH = 0;
+    } luma;
+
+    void ReadLuma(const VdFrame &f, int x, int y, int w, int h, unsigned char *dst, int dstPitch);   // throws
 
     void Init(void *externalDevice, int gpuIndex, unsigned flagBits);   // throws; the destructor cleans up a half-built decoder
     ~VdDecoder();
@@ -326,6 +395,7 @@ void VdDecoder::Init(void *externalDevice, int gpuIndex, unsigned flagBits)
         char name[256] = "";
         WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, name, (int)sizeof name, NULL, NULL);
         gpuName = name;
+        luid = ((unsigned long long)(unsigned)d.AdapterLuid.HighPart << 32) | (unsigned long long)d.AdapterLuid.LowPart;
     }
 
     // FFmpeg's decoder and the host's drawing use the same immediate context: keep the runtime's own locking on.
@@ -340,6 +410,18 @@ void VdDecoder::Init(void *externalDevice, int gpuIndex, unsigned flagBits)
     d3->device = dev.Get();
     d3->device->AddRef();   // FFmpeg releases its own reference when the context is freed
     CheckAv(av_hwdevice_ctx_init(hwdev), "av_hwdevice_ctx_init");
+
+    // Compile the luma shader HERE, not on the first vd_read_luma. Init runs once, before the renderer exists, so nothing else is compiling. The lazy compile used to
+    // run on a background thread (Auto Motion Blur's ContentMotionCache, point tracking) under this decoder's own mutex only, i.e. at the same time as the
+    // renderer's CreateShader calls on the render thread: two D3DCompile calls in d3dcompiler_47.dll at once, which crashed inside the compiler at random places.
+    // A failure here is not fatal: ReadLuma then falls back to compiling lazily like before.
+    try {
+        luma.vsBlob = CompileLumaShader("VSMain", "vs_5_0");
+        luma.psBlob = CompileLumaShader("PSMain", "ps_5_0");
+    } catch (const std::exception &) {
+        luma.vsBlob.Reset();
+        luma.psBlob.Reset();
+    }
 
     if (!convert) return;
 
@@ -385,6 +467,7 @@ VdDecoder::~VdDecoder()
     if (fenceHandle) CloseHandle(fenceHandle);
     fence.Reset();
     dctx.Reset();
+    luma = LumaPass();
     if (hwdev) av_buffer_unref(&hwdev);   // clips are already gone (vd_destroy closes them first)
 }
 
@@ -414,6 +497,7 @@ void VdDecoder::EnsureSlot(RgbSlot &s, UINT w, UINT h, bool deep)
             "CreateSharedHandle(picture)");
     }
     s.w = w; s.h = h; s.format = fmt;
+    s.id = nextRgbId.fetch_add(1);
 }
 
 // YUV -> RGB for one decoded frame into `dst` (already sized by EnsureSlot).
@@ -450,14 +534,116 @@ void VdDecoder::Convert(RgbSlot &dst, TexViews &views, UINT slice, const AVFrame
 
     ComPtr<ID3D11CommandList> cl;
     CheckHr(dctx->FinishCommandList(FALSE, cl.GetAddressOf()), "FinishCommandList");
+
+    ComPtr<ID3D11DeviceContext4> ctx4;
+    if (shared) CheckHr(ctx.As(&ctx4), "QueryInterface(ID3D11DeviceContext4)");
+
+    // A renderer on another queue (D3D12) may still be sampling this slot: the frame(s) it submitted since the slot was last written could
+    // have read it. Make the GPU wait for the newest of them before the conversion overwrites the texture. GPU side wait: the CPU goes on.
+    if (shared && consumerFence && consumerCount.load() > dst.consumerStamp)
+        CheckHr(ctx4->Wait(consumerFence.Get(), consumerValue.load()), "ID3D11DeviceContext4::Wait(consumer fence)");
+
     ctx->ExecuteCommandList(cl.Get(), TRUE);   // TRUE: restore the immediate context's state afterwards
 
     if (shared) {
-        ComPtr<ID3D11DeviceContext4> ctx4;
-        CheckHr(ctx.As(&ctx4), "QueryInterface(ID3D11DeviceContext4)");
         dst.fenceValue = ++fenceValue;
         CheckHr(ctx4->Signal(fence.Get(), dst.fenceValue), "ID3D11DeviceContext4::Signal");
+        // A signal only reaches the other device once the commands before it were submitted: without this the D3D12 queue can wait for a
+        // value the D3D11 runtime is still holding back in its command buffer.
+        ctx->Flush();
+        dst.consumerStamp = consumerCount.load();
     }
+}
+
+// Copies a window of the luma plane of `f` to `dst` (8 bit). Runs one tiny pass on the GPU and reads back w x h bytes.
+void VdDecoder::ReadLuma(const VdFrame &f, int x, int y, int w, int h, unsigned char *dst, int dstPitch)
+{
+    if (!f.yuv_srv_luma) throw std::runtime_error("The picture has no luma view.");
+    LumaPass &L = luma;
+
+    if (!L.dctx) {
+        // L.dctx is assigned LAST: it is the "ready" mark, so a failure half way leaves the pass unbuilt and the next call builds it again
+        ComPtr<ID3D11DeviceContext> deferred;
+        CheckHr(dev->CreateDeferredContext(0, deferred.GetAddressOf()), "CreateDeferredContext(luma)");
+        ComPtr<ID3DBlob> vsb = L.vsBlob, psb = L.psBlob;
+        if (!vsb || !psb) { // the compile in Init failed: try again here (the old, lazy behaviour)
+            vsb = CompileLumaShader("VSMain", "vs_5_0");
+            psb = CompileLumaShader("PSMain", "ps_5_0");
+        }
+        CheckHr(dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(), NULL, L.vs.GetAddressOf()), "CreateVertexShader(luma)");
+        CheckHr(dev->CreatePixelShader(psb->GetBufferPointer(), psb->GetBufferSize(), NULL, L.ps.GetAddressOf()), "CreatePixelShader(luma)");
+
+        D3D11_RASTERIZER_DESC rd = {};
+        rd.FillMode = D3D11_FILL_SOLID;
+        rd.CullMode = D3D11_CULL_NONE;
+        rd.DepthClipEnable = TRUE;
+        CheckHr(dev->CreateRasterizerState(&rd, L.rs.GetAddressOf()), "CreateRasterizerState(luma)");
+
+        D3D11_BUFFER_DESC bd = {};
+        bd.ByteWidth = 32;                          // two int4
+        bd.Usage = D3D11_USAGE_DEFAULT;
+        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        CheckHr(dev->CreateBuffer(&bd, NULL, L.cb.GetAddressOf()), "CreateBuffer(luma constants)");
+        L.dctx = deferred;
+    }
+
+    if (L.capW < (UINT)w || L.capH < (UINT)h) {
+        const UINT cw = std::max<UINT>(L.capW, (UINT)((w + 63) / 64 * 64));
+        const UINT ch = std::max<UINT>(L.capH, (UINT)((h + 63) / 64 * 64));
+        L.rt.Reset(); L.rtv.Reset(); L.staging.Reset();
+        L.capW = L.capH = 0;
+
+        D3D11_TEXTURE2D_DESC td = {};
+        td.Width = cw; td.Height = ch;
+        td.MipLevels = 1; td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET;
+        CheckHr(dev->CreateTexture2D(&td, NULL, L.rt.GetAddressOf()), "CreateTexture2D(luma target)");
+        CheckHr(dev->CreateRenderTargetView(L.rt.Get(), NULL, L.rtv.GetAddressOf()), "CreateRenderTargetView(luma)");
+
+        td.Usage = D3D11_USAGE_STAGING;
+        td.BindFlags = 0;
+        td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        CheckHr(dev->CreateTexture2D(&td, NULL, L.staging.GetAddressOf()), "CreateTexture2D(luma staging)");
+        L.capW = cw; L.capH = ch;
+    }
+
+    const int params[8] = { x, y, 0, 0, f.width - 1, f.height - 1, 0, 0 };
+    L.dctx->UpdateSubresource(L.cb.Get(), 0, NULL, params, 0, 0);
+
+    ID3D11RenderTargetView *target = L.rtv.Get();
+    L.dctx->OMSetRenderTargets(1, &target, NULL);
+    D3D11_VIEWPORT vp = { 0.f, 0.f, (float)w, (float)h, 0.f, 1.f };
+    L.dctx->RSSetViewports(1, &vp);
+    L.dctx->RSSetState(L.rs.Get());
+    L.dctx->IASetInputLayout(NULL);
+    L.dctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    L.dctx->VSSetShader(L.vs.Get(), NULL, 0);
+    L.dctx->PSSetShader(L.ps.Get(), NULL, 0);
+    ID3D11ShaderResourceView *srv = static_cast<ID3D11ShaderResourceView *>(f.yuv_srv_luma);
+    L.dctx->PSSetShaderResources(0, 1, &srv);
+    ID3D11Buffer *cbuf = L.cb.Get();
+    L.dctx->PSSetConstantBuffers(0, 1, &cbuf);
+    L.dctx->Draw(3, 0);
+
+    ID3D11ShaderResourceView *none = NULL;
+    L.dctx->PSSetShaderResources(0, 1, &none);
+    L.dctx->OMSetRenderTargets(0, NULL, NULL);
+
+    const D3D11_BOX box = { 0, 0, 0, (UINT)w, (UINT)h, 1 };
+    L.dctx->CopySubresourceRegion(L.staging.Get(), 0, 0, 0, 0, L.rt.Get(), 0, &box);
+
+    ComPtr<ID3D11CommandList> cl;
+    CheckHr(L.dctx->FinishCommandList(FALSE, cl.GetAddressOf()), "FinishCommandList(luma)");
+    ctx->ExecuteCommandList(cl.Get(), TRUE);   // TRUE: the immediate context's state is restored afterwards
+
+    D3D11_MAPPED_SUBRESOURCE m = {};
+    CheckHr(ctx->Map(L.staging.Get(), 0, D3D11_MAP_READ, 0, &m), "Map(luma staging)");   // waits for the decode, the pass and the copy
+    for (int row = 0; row < h; row++)
+        memcpy(dst + (size_t)row * dstPitch, (const unsigned char *)m.pData + (size_t)row * m.RowPitch, (size_t)w);
+    ctx->Unmap(L.staging.Get(), 0);
 }
 
 // ---------------------------------------------------------------- clip (demux + D3D11VA decode + on-demand frames)
@@ -497,6 +683,7 @@ struct VdClip {
     double lastSec = 0.0;
     bool eof = false, draining = false;
     bool intra = false;                  // every packet is a keyframe
+    bool lumaOnly = false;               // set by vd_read_luma while it decodes: the RGB conversion is skipped (only the luma window is wanted)
 
     AVFrame *work = NULL;                // decoder output
     AVFrame *hold = NULL;                // last frame seen while decoding toward the wanted time
@@ -682,7 +869,7 @@ void VdClip::Place(AVFrame *src, double sec)
     UINT slice = (UINT)(uintptr_t)ring[next]->data[1];
     views.Ensure(owner->dev.Get(), tex, slice);   // also validates the surface format
 
-    if (owner->convert) {
+    if (owner->convert && !lumaOnly) {
         owner->EnsureSlot(rgb[next], (UINT)ring[next]->width, (UINT)ring[next]->height, views.deep);
         owner->Convert(rgb[next], views, slice, ring[next]);
     }
@@ -704,11 +891,12 @@ void VdClip::Fill(VdFrame *out)
         dw = dw * f->sample_aspect_ratio.num / f->sample_aspect_ratio.den;
     o.display_aspect = dw / (double)f->height;
 
-    if (owner->convert) {
+    if (owner->convert && !lumaOnly) {
         o.rgb_texture = rgb[cur].tex.Get();
         o.rgb_dxgi_format = (int)rgb[cur].format;
         o.rgb_shared_handle = rgb[cur].shared;
         o.fence_value = rgb[cur].fenceValue;
+        o.rgb_id = rgb[cur].id;
     }
 
     o.yuv_format = views.deep ? VD_YUV_P010 : VD_YUV_NV12;
@@ -855,6 +1043,63 @@ VD_API int vd_get_frame(VdDecoder *d, VdClip *c, double seconds, VdFrame *out)
         g_error = e.what();
         return -1;
     }
+}
+
+VD_API int vd_read_luma(VdDecoder *d, VdClip *c, double seconds, int x, int y, int w, int h, unsigned char *dst, int dst_pitch, double *pts_out)
+{
+    if (!d || !c || !dst) { g_error = "vd_read_luma: null argument."; return -1; }
+    if (w < 1 || h < 1 || w > 2048 || h > 2048 || dst_pitch < w) { g_error = "vd_read_luma: bad window size."; return -1; }
+    std::lock_guard<std::mutex> lk(d->mu);
+    try {
+        if (c->owner != d) throw std::runtime_error("The clip belongs to another decoder.");
+        VdFrame f = {};
+        // Analysis only needs luma: skip the full-frame YUV->RGB pass (and its shared textures / fence) for this decode.
+        struct LumaOnlyScope {
+            VdClip *c;
+            explicit LumaOnlyScope(VdClip *clip) : c(clip) { c->lumaOnly = true; }
+            ~LumaOnlyScope() { c->lumaOnly = false; }
+        } scope(c);
+        c->GetFrame(seconds, &f);
+        d->ReadLuma(f, x, y, w, h, dst, dst_pitch);
+        if (pts_out) *pts_out = f.pts;
+        // This picture has no RGB texture: make sure a later vd_get_frame of the same time decodes it again instead of reusing it.
+        c->cur = -1;
+        return 0;
+    } catch (const std::exception &e) {
+        g_error = e.what();
+        return -1;
+    }
+}
+
+VD_API unsigned long long vd_adapter_luid(VdDecoder *d)
+{
+    return d ? d->luid : 0;
+}
+
+VD_API int vd_set_consumer_fence(VdDecoder *d, void *shared_fence_handle)
+{
+    if (!d || !shared_fence_handle) { g_error = "vd_set_consumer_fence: null argument."; return -1; }
+    std::lock_guard<std::mutex> lk(d->mu);
+    try {
+        if (!d->shared) throw std::runtime_error("The decoder was not created with VD_SHARED_OUTPUT.");
+        ComPtr<ID3D11Device5> dev5;
+        CheckHr(d->dev.As(&dev5), "QueryInterface(ID3D11Device5)");
+        ComPtr<ID3D11Fence> f;
+        CheckHr(dev5->OpenSharedFence((HANDLE)shared_fence_handle, IID_PPV_ARGS(f.GetAddressOf())), "ID3D11Device5::OpenSharedFence(consumer fence)");
+        d->consumerFence = f;
+        return 0;
+    } catch (const std::exception &e) {
+        g_error = e.what();
+        return -1;
+    }
+}
+
+VD_API void vd_consumer_submitted(VdDecoder *d, unsigned long long fence_value)
+{
+    if (!d) return;
+    unsigned long long cur = d->consumerValue.load();
+    while (fence_value > cur && !d->consumerValue.compare_exchange_weak(cur, fence_value)) {}
+    d->consumerCount.fetch_add(1);
 }
 
 VD_API void *vd_texture_create(VdDecoder *d, int width, int height, int levels, const void *const *pixels, const int *row_pitches)

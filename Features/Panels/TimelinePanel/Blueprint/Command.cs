@@ -14,6 +14,8 @@ public interface IClipCommands
     void Copy();
     void Cut();
     void Paste();
+    bool CanPasteAttributes(); // a clip is on the clipboard
+    void PasteAttributes(); // gives the selected clips the effects, on/off switches and colour of the copied clip
 
     // Navigation
     void GoToNext();
@@ -43,6 +45,9 @@ public interface IClipCommands
     void Nest();
     void UnNest();
 
+    // Saves a copy of the selected clips (cuts, effects ...) as a new sequence in the assets panel; the timeline is left untouched
+    void SaveToAssets();
+
     // Gives the selected sequence clips their own copy of a sequence they share with other clips
     void MakeSequenceUnique();
     bool CanMakeSequenceUnique();
@@ -52,6 +57,7 @@ public interface IClipCommands
 
     // Properties & Modifiers
     void ToggleEnabled();
+    void ToggleViewLock(); // Lock / unlock the selected clips against being picked in the viewers (Viewport and Scene Viewer)
     void ToggleFx();
     void SetColor(LabelColor color);
     void SetSpeed(double speed, bool isReversed = false);

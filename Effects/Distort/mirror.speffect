@@ -1,0 +1,20 @@
+{
+  "id": "mirror",
+  "name": "Mirror",
+  "description": "Reflects one half of the picture onto the other.",
+  "category": "Distort",
+  "shader": "mirror.hlsl",
+  "params": [
+    {
+      "name": "Side",
+      "type": "dropdown",
+      "choices": [
+        "Left to right",
+        "Right to left",
+        "Top to bottom",
+        "Bottom to top"
+      ],
+      "default": 0
+    }
+  ]
+}

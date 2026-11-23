@@ -13,10 +13,15 @@ public sealed class ColorRamp
     public const int Degrees = 16;
     private readonly SolidColorBrush[] _brushes = new SolidColorBrush[Degrees];
 
+    /// <summary>The dark theme's 16 hex values this ramp was created with (null for a ramp generated from one base colour). The light theme is derived from these.</summary>
+    public string[]? DarkHexes { get; }
+
     public ColorRamp(string[] defaultHexes)
     {
         if (defaultHexes.Length != Degrees)
             throw new ArgumentException($"A color ramp requires exactly {Degrees} shades.", nameof(defaultHexes));
+
+        DarkHexes = (string[])defaultHexes.Clone();
 
         for (int i = 0; i < Degrees; i++)
         {
@@ -171,6 +176,62 @@ public static class ThemeColors
     ]);
 
     // ==========================================
+    // 1b. LIGHT / DARK SWITCH
+    // ==========================================
+    // Every control holds the brush objects of these ramps, and a brush's Color can be changed in place. So switching the theme
+    // just rewrites the colours of the same brushes and everything that uses them repaints by itself. The meaning of an index stays:
+    // Neutral[0..3] are surfaces, [4..8] raised surfaces / borders, [9..12] secondary text, [13..15] primary text.
+
+    /// <summary>Light counterpart of <see cref="Neutral"/>: surfaces near white, text near black, same index = same role.</summary>
+    private static readonly string[] LightNeutral = [
+        "#ffffff", "#f6f6f6", "#efefef", "#e7e7e7", "#dedede", "#d3d3d3",
+        "#c6c6c6", "#b4b4b4", "#9c9c9c", "#7e7e7e", "#626262", "#4d4d4d",
+        "#3a3a3a", "#2a2a2a", "#1a1a1a", "#0d0d0d"
+    ];
+
+    /// <summary>True while the light theme is active.</summary>
+    public static bool IsLight { get; private set; }
+
+    /// <summary>Raised (UI thread) after <see cref="Apply"/> changed the colours. GPU canvases and anything that copied a colour listen to it.</summary>
+    public static event Action? Changed;
+
+    /// <summary>Text / icons on a bright accent fill (Cyan[8], Primary[8]...). The same dark colour in both themes, because the fills are bright in both.</summary>
+    public static SolidColorBrush OnAccent { get; } = new SolidColorBrush(Color.Parse("#0d0d0d"));
+
+    /// <summary>Text / icons on a strong red or blue fill (the record button...). White in both themes.</summary>
+    public static SolidColorBrush OnStrong { get; } = new SolidColorBrush(Colors.White);
+
+    /// <summary>
+    /// Switches every ramp to the light or the dark colours (UI thread). Does nothing when the theme is already the requested one.
+    /// Accent ramps: the middle shades (5..9, the fills with their hover / pressed shades) stay; the dark tints (0..4) and the pale
+    /// text shades (10..15) trade places, so a "tinted background + readable text" pair stays readable on a light surface.
+    /// </summary>
+    public static void Apply(bool light)
+    {
+        if (light == IsLight)
+            return;
+        IsLight = light;
+
+        Neutral.SetRamp(light ? LightNeutral : Neutral.DarkHexes!);
+        foreach (ColorRamp accent in new[] { Primary, Danger, Warning, Cyan, Success })
+        {
+            string[] dark = accent.DarkHexes!;
+            if (!light)
+            {
+                accent.SetRamp(dark);
+                continue;
+            }
+
+            var mirrored = new string[ColorRamp.Degrees];
+            for (int i = 0; i < ColorRamp.Degrees; i++)
+                mirrored[i] = i is >= 5 and <= 9 ? dark[i] : dark[ColorRamp.Degrees - 1 - i];
+            accent.SetRamp(mirrored);
+        }
+
+        Changed?.Invoke();
+    }
+
+    // ==========================================
     // 2. 16 LABEL COLOR RAMPS (TimelineCore.LabelColor)
     // ==========================================
 
@@ -221,9 +282,11 @@ public static class ThemeColors
             Background: ramp[4],                                      // Muted base fill
             Border: isSelected ? Primary[9] : ramp[7],               // Accent if selected, else tinted edge
             HeaderBar: ramp[8],                                       // Slightly brighter top identity strip
-            Text: Neutral[14]                                         // High-contrast clean text
+            Text: ClipText                                            // Light text: clip fills stay dark-toned in both themes
         );
     }
+
+    private static readonly IBrush ClipText = new SolidColorBrush(Color.Parse("#f0f0f0"));
 
     /// <summary>
     /// Returns the primary pin/flag brush for a marker.
@@ -246,7 +309,9 @@ public static class ThemeColors
         ClipType.ThreeD => LabelColor.Purple,
         ClipType.Adjustment => LabelColor.Amber,
         ClipType.Sequence => LabelColor.Teal,
+        ClipType.Project => LabelColor.Indigo,
         ClipType.Vector => LabelColor.Lime,
+        ClipType.Particles => LabelColor.Emerald,
         _ => LabelColor.Blue
     };
 

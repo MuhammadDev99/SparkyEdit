@@ -85,6 +85,7 @@ public sealed class SketchfabClient : ISingleton<SketchfabClient>
                     Name = (string?)item["name"] ?? "Untitled",
                     Author = (string?)item["user"]?["displayName"] ?? (string?)item["user"]?["username"] ?? string.Empty,
                     ThumbnailUrl = PickThumbnail(item["thumbnails"]?["images"] as JArray),
+                    PreviewUrl = PickThumbnail(item["thumbnails"]?["images"] as JArray, 500),
                     ViewerUrl = (string?)item["viewerUrl"] ?? $"https://sketchfab.com/3d-models/{uid}",
                     FaceCount = (int?)item["faceCount"] ?? 0,
                     LikeCount = (int?)item["likeCount"] ?? 0,
@@ -99,7 +100,7 @@ public sealed class SketchfabClient : ISingleton<SketchfabClient>
     }
 
     /// <summary>The smallest thumbnail that is at least 200 px wide (cards are small), else the biggest there is.</summary>
-    private static string PickThumbnail(JArray? images)
+    private static string PickThumbnail(JArray? images, int minWidth = 200)
     {
         if (images == null || images.Count == 0)
             return string.Empty;
@@ -113,12 +114,33 @@ public sealed class SketchfabClient : ISingleton<SketchfabClient>
         if (sorted.Count == 0)
             return string.Empty;
 
-        return (sorted.FirstOrDefault(i => i.Width >= 200).Url is { Length: > 0 } fit) ? fit : sorted[^1].Url;
+        return (sorted.FirstOrDefault(i => i.Width >= minWidth).Url is { Length: > 0 } fit) ? fit : sorted[^1].Url;
     }
 
     // =========================================================================
     // DETAILS + DOWNLOAD
     // =========================================================================
+
+    /// <summary>One model by its uid (name, author, triangle count, downloadable, license). Throws <see cref="SketchfabException"/> when it cannot be read.</summary>
+    public async Task<SketchfabModelInfo> GetModelAsync(string uid, CancellationToken ct)
+    {
+        JObject m = await GetJsonAsync($"{ApiRoot}/models/{Uri.EscapeDataString(uid)}", token: null, ct);
+        string id = (string?)m["uid"] ?? uid;
+        var model = new SketchfabModel
+        {
+            Uid = id,
+            Name = (string?)m["name"] ?? "Untitled",
+            Author = (string?)m["user"]?["displayName"] ?? (string?)m["user"]?["username"] ?? string.Empty,
+            ThumbnailUrl = PickThumbnail(m["thumbnails"]?["images"] as JArray),
+            PreviewUrl = PickThumbnail(m["thumbnails"]?["images"] as JArray, 500),
+            ViewerUrl = (string?)m["viewerUrl"] ?? $"https://sketchfab.com/3d-models/{id}",
+            FaceCount = (int?)m["faceCount"] ?? 0,
+            LikeCount = (int?)m["likeCount"] ?? 0,
+            ViewCount = (int?)m["viewCount"] ?? 0,
+            IsDownloadable = (bool?)m["isDownloadable"] ?? false,
+        };
+        return new SketchfabModelInfo(model, (string?)m["license"]?["label"] ?? (string?)m["license"]?["fullName"] ?? string.Empty);
+    }
 
     /// <summary>License, author and preview picture of a model, for the files saved next to the download. Null when it could not be read (not worth failing a download for).</summary>
     public async Task<SketchfabDetails?> TryGetDetailsAsync(string uid, CancellationToken ct)

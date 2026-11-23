@@ -1,0 +1,66 @@
+{
+  "id": "audio-distortion",
+  "name": "Distortion",
+  "description": "Cranks the sound up until it growls. Soft is warm, Hard is aggressive, Fuzz is fuzzy and Fold is wild.",
+  "category": "Fun",
+  "kind": "audio",
+  "audioMode": "distortion",
+  "params": [
+    {
+      "name": "Drive",
+      "key": "drive",
+      "type": "slider",
+      "default": 12,
+      "min": 0,
+      "max": 48,
+      "unit": "dB",
+      "step": 0.5,
+      "decimals": 1
+    },
+    {
+      "name": "Type",
+      "key": "type",
+      "type": "dropdown",
+      "default": 0,
+      "choices": [
+        "Soft",
+        "Hard",
+        "Fuzz",
+        "Fold"
+      ]
+    },
+    {
+      "name": "Tone",
+      "key": "tone",
+      "type": "slider",
+      "default": 6000,
+      "min": 200,
+      "max": 20000,
+      "unit": "Hz",
+      "step": 10,
+      "decimals": 0
+    },
+    {
+      "name": "Output",
+      "key": "output",
+      "type": "slider",
+      "default": 0,
+      "min": -36,
+      "max": 12,
+      "unit": "dB",
+      "step": 0.5,
+      "decimals": 1
+    },
+    {
+      "name": "Mix",
+      "key": "mix",
+      "type": "slider",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "step": 1,
+      "decimals": 0
+    }
+  ]
+}

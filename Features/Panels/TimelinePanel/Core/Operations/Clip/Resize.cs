@@ -27,6 +27,7 @@ public partial class ClipOperations : IClipOperations
     private static int GetAssetNativeDurationFrames(Asset? asset)
     {
         if (asset == null) return 0;
+        if (GifMedia.IsGif(asset)) return 0; // 0 = "length unknown": no clamp, the clip loops
 
         TimeSpan duration = TimeSpan.Zero;
         if (asset is VideoAsset v && v.Metadata != null)

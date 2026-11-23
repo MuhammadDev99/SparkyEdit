@@ -187,5 +187,7 @@ public interface ITimelineOperations
     int? GetLastClipFrame(Timeline? timeline = null);
     void Copy();
     void Paste();
+    bool CanPasteAttributes();
+    void PasteAttributes();
     void DuplicateClips(IReadOnlyList<Clip> clips, int trackDelta, int frameDelta);
 }

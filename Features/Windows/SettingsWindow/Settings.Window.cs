@@ -98,9 +98,35 @@ public sealed class SettingsWindow : ISettingsWindowOperations, ISingleton<Setti
 
         generalPage.Children.Add(
             Setting(
+                "Theme",
+                "Dark or light colours for the whole editor. The change applies at once and is remembered the next time SparkyEdit starts.",
+                MakeChoice<AppThemeMode>(
+                    refreshers,
+                    [
+                        (AppThemeMode.Dark, "Dark"),
+                        (AppThemeMode.Light, "Light"),
+                    ],
+                    () => store.Current.Theme,
+                    v => store.Update(s => s with { Theme = v })
+                )
+            )
+        );
+
+        generalPage.Children.Add(
+            Setting(
                 "Startup window",
                 "When SparkyEdit starts, first show a window to create a new project or continue a recent one. Turn it off to start in an empty editor.",
                 MakeStartupSwitch(refreshers, store)
+            )
+        );
+
+        var openShortcuts = new Button { Content = "Keyboard shortcuts...", FontSize = 11, Padding = new Thickness(10, 4), HorizontalAlignment = HorizontalAlignment.Left };
+        openShortcuts.Click += (_, _) => ShortcutsWindow.Instance.Show();
+        generalPage.Children.Add(
+            Setting(
+                "Keyboard shortcuts",
+                "See every key of the Timeline, Effect Controls and Viewer, and change them. Your changes are saved in their own file (shortcuts.json), not in these settings, so \"Reset to defaults\" below does not touch them.",
+                openShortcuts
             )
         );
 
@@ -140,6 +166,18 @@ public sealed class SettingsWindow : ISettingsWindowOperations, ISingleton<Setti
             )
         );
 
+        // ---- Viewer page ----
+        var viewerPage = new StackPanel { Spacing = 22 };
+        viewerPage.Children.Add(PageTitle("Viewer"));
+
+        viewerPage.Children.Add(
+            Setting(
+                "Performance overlay",
+                "Show a small text overlay in the top right corner of the viewport with the frames per second, decode and present time, GPU and whether the proxy or the original file is used.",
+                MakeViewportPerformanceSwitch(refreshers, store)
+            )
+        );
+
         // ---- Storage page ----
         var storagePage = new StackPanel { Spacing = 22 };
         storagePage.Children.Add(PageTitle("Storage"));
@@ -162,6 +200,20 @@ public sealed class SettingsWindow : ISettingsWindowOperations, ISingleton<Setti
                     () => store.Current.ProjectsFolder,
                     () => SparkyPaths.DefaultProjectsRoot,
                     v => store.Update(s => s with { ProjectsFolder = v })
+                )
+            )
+        );
+
+        storagePage.Children.Add(
+            Setting(
+                "AI models folder",
+                "Where optional local AI models and their isolated Python runtimes live. Picking a drive or folder creates a \"SparkyEditAI\" subfolder inside it.",
+                MakeFolderChoice(
+                    refreshers,
+                    "Choose the AI models folder",
+                    () => string.IsNullOrWhiteSpace(store.Current.AiModelsFolder) ? string.Empty : SparkyPaths.AiModelsRoot,
+                    () => SparkyPaths.DefaultAiModelsRoot,
+                    v => store.Update(s => s with { AiModelsFolder = SparkyPaths.PrepareAiModelsFolder(v) })
                 )
             )
         );
@@ -228,6 +280,7 @@ public sealed class SettingsWindow : ISettingsWindowOperations, ISingleton<Setti
         {
             [SettingsPage.General] = (generalPage, "General"),
             [SettingsPage.Timeline] = (timelinePage, "Timeline"),
+            [SettingsPage.Viewer] = (viewerPage, "Viewer"),
             [SettingsPage.Storage] = (storagePage, "Storage"),
             [SettingsPage.Sketchfab] = (sketchfabPage, "Sketchfab"),
         };
@@ -493,6 +546,32 @@ public sealed class SettingsWindow : ISettingsWindowOperations, ISingleton<Setti
         return enabled;
     }
 
+    /// <summary>"Show performance overlay" checkbox. Writes straight to the store, like every setting.</summary>
+    private static Control MakeViewportPerformanceSwitch(List<Action> refreshers, ISettingsOperations store)
+    {
+        var enabled = new CheckBox { Content = "Show performance in the viewport", FontSize = 11 };
+        bool refreshing = false; // setting a control from the store must not write back to the store
+
+        void Refresh()
+        {
+            refreshing = true;
+            enabled.IsChecked = store.Current.ShowViewportPerformance;
+            refreshing = false;
+        }
+
+        enabled.IsCheckedChanged += (_, _) =>
+        {
+            if (refreshing)
+                return;
+            bool on = enabled.IsChecked == true;
+            store.Update(s => s with { ShowViewportPerformance = on });
+        };
+
+        refreshers.Add(Refresh);
+        Refresh();
+        return enabled;
+    }
+
     /// <summary>Auto save: an on / off checkbox and a slider for the interval (30 s to 5 min). Writes straight to the store.</summary>
     private static Control MakeAutoSave(List<Action> refreshers, ISettingsOperations store)
     {
@@ -734,7 +813,7 @@ public sealed class SettingsWindow : ISettingsWindowOperations, ISingleton<Setti
             {
                 bool on = EqualityComparer<T>.Default.Equals(value, current);
                 border.Background = on ? ThemeColors.Cyan[8] : ThemeColors.Neutral[3];
-                text.Foreground = on ? ThemeColors.Neutral[0] : ThemeColors.Neutral[13];
+                text.Foreground = on ? ThemeColors.OnAccent : ThemeColors.Neutral[13];
             }
         }
 

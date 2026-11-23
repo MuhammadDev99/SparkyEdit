@@ -1,0 +1,20 @@
+{
+  "id": "audio-crossfade",
+  "name": "Crossfade",
+  "description": "Between two audio clips: one fades out as the next fades in, keeping the loudness steady. On a single edge it is a fade out / fade in.",
+  "category": "Audio",
+  "kind": "audio",
+  "params": [
+    {
+      "name": "Curve",
+      "type": "dropdown",
+      "choices": [
+        "Constant power",
+        "Constant gain",
+        "Exponential",
+        "Smooth"
+      ],
+      "default": 0
+    }
+  ]
+}
