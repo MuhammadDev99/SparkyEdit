@@ -132,13 +132,7 @@ internal static class VocalIsolatorClient
         return null;
     }
 
-    public static string? FindFfmpeg()
-    {
-        string bundled = Path.Combine(AppContext.BaseDirectory, "ffmpeg-tools", "ffmpeg.exe");
-        if (File.Exists(bundled))
-            return bundled;
-        return FfmpegTools.Find("ffmpeg");
-    }
+    public static string? FindFfmpeg() => FfmpegTools.Find("ffmpeg");
 
     public static bool IsEnvironmentAvailable()
     {

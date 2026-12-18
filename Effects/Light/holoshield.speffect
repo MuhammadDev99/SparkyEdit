@@ -1,0 +1,45 @@
+{
+  "id": "holoshield",
+  "name": "Hex Energy Forcefield",
+  "description": "Glowing hexagonal sci-fi energy shield with animated impact ripple waves.",
+  "category": "Light",
+  "shader": "holoshield.hlsl",
+  "params": [
+    {
+      "name": "Shield Color",
+      "type": "color",
+      "default": [
+        0.15,
+        0.72,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Hex Scale",
+      "default": 16,
+      "min": 4,
+      "max": 48,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Intensity",
+      "default": 95,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Speed",
+      "default": 75,
+      "min": 0,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

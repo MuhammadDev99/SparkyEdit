@@ -101,6 +101,7 @@ public sealed partial class SceneViewerPanelControl
                 ClickButton(b);
             return false; // the toolbar swallows the click
         }
+        _hudMore = false; // a click on the scene closes the flyout (and goes on)
         if (_drag != null || _mode != Mode.None || SessionManager.Instance.IsActive)
             return false;
 
@@ -284,7 +285,7 @@ public sealed partial class SceneViewerPanelControl
         }
 
         // hover: the toolbar button / gizmo handle under the mouse
-        _hud.HitToolbar(pointer.X, pointer.Y, out HudButton? hover);
+        _hudOver = _hud.HitToolbar(pointer.X, pointer.Y, out HudButton? hover);
         _hudHover = hover;
         if (_particleMode)
             UpdateEmitterHover(pointer, hover != null); // the handle of an emitter under the mouse lights up
@@ -342,6 +343,7 @@ public sealed partial class SceneViewerPanelControl
     private void OnLeave()
     {
         _hudHover = null;
+        _hudOver = false;
         _hoverHandle = -1;
     }
 
@@ -459,7 +461,7 @@ public sealed partial class SceneViewerPanelControl
         return ids;
     }
 
-    /// <summary>Plain replaces the selection. Shift + click and Ctrl + click toggle the clip (like the reference), Shift + marquee adds, Ctrl + marquee toggles.</summary>
+    /// <summary>Plain replaces the selection (never with nothing). Shift + click and Ctrl + click toggle the clip (like the reference), Shift + marquee adds, Ctrl + marquee toggles.</summary>
     private static HashSet<int> Combine(HashSet<int> picked, SurfacePointer press, bool click)
     {
         HashSet<int> initial = CurrentSelection();
@@ -477,6 +479,9 @@ public sealed partial class SceneViewerPanelControl
             initial.UnionWith(picked);
             return initial;
         }
+        // Only the timeline (or a deselect key) clears the selection: a plain click / marquee on empty space keeps it, and so does a click on a selected clip
+        if (picked.Count == 0 || (click && picked.IsSubsetOf(initial)))
+            return initial;
         return picked;
     }
 
@@ -588,8 +593,10 @@ public sealed partial class SceneViewerPanelControl
 
     private void ClickButton(HudButton button)
     {
+        _hudMore = button == HudButton.More && !_hudMore; // the flyout of the hidden buttons: "more" toggles it, any other button closes it
         switch (button)
         {
+            case HudButton.More: break;
             case HudButton.Move: SetTool(Tool.Move); break;
             case HudButton.Rotate: SetTool(Tool.Rotate); break;
             case HudButton.Scale: SetTool(Tool.Scale); break;
@@ -695,8 +702,6 @@ public sealed partial class SceneViewerPanelControl
     public bool HandleKey(Key key, KeyModifiers modifiers)
     {
         SyncModifiers(key, modifiers, down: true);
-        if (key == Key.W)
-            SparkyLogger.Log($"W arrived: pathMode={_pathMode}, selectedPoints={_pathSelected.Count}, modifiers={modifiers}, modal={_modal}, keyHeld={_pathCornerKeyDown}", "W", "ScenePath");
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift)
         {
             RefreshDrag(); // the snap / the Origin tool's point snapping changes with the key, even when the mouse stands still

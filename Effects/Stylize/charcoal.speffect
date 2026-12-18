@@ -1,0 +1,16 @@
+{
+  "id": "charcoal",
+  "name": "Charcoal & Chalk Noir",
+  "description": "Fine-art white chalk highlights and velvety charcoal shadows on rough dark toned paper.",
+  "category": "Stylize",
+  "shader": "charcoal.hlsl",
+  "params": [
+    { "name": "Chalk Color", "type": "color", "default": [0.96, 0.95, 0.92, 1.0] },
+    { "name": "Paper Tone",  "type": "color", "default": [0.11, 0.11, 0.13, 1.0] },
+    { "name": "Chalk Glow",  "default": 85,  "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Edge Detail", "default": 75,  "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grain",       "default": 55,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",    "default": 130, "min": 50, "max": 220, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

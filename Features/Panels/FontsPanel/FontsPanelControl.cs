@@ -19,7 +19,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 /// <summary>
-/// The Fonts panel (a tab of <c>LeftPanelHost</c>): a search box, a category filter, an "installed only" switch and a wrapping grid of cards. Each card draws the family
+/// The Fonts panel (a tab of <c>ToolPanels</c>): a search box, a category filter, an "installed only" switch and a wrapping grid of cards. Each card draws the family
 /// name in the family's own letters (from a small preview file, loaded only for the cards that are made) and has an Install / Remove button.
 /// Cards are added 36 at a time as the list is scrolled, so the 1,500+ families never all load at once.
 /// </summary>
@@ -410,7 +410,7 @@ public sealed class FontsPanelControl : Grid
             Padding = new Thickness(12, 5),
             VerticalAlignment = VerticalAlignment.Center,
             Background = accent ? ThemeColors.Primary[8] : ThemeColors.Neutral[5],
-            Foreground = ThemeColors.Neutral[15],
+            Foreground = accent ? ThemeColors.OnStrong : ThemeColors.Neutral[15],
             Cursor = new Cursor(StandardCursorType.Hand),
         };
         button.Click += (_, _) => click();

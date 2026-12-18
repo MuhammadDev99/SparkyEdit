@@ -1,0 +1,21 @@
+{
+  "id": "neonedges",
+  "name": "Neon Edge Glow",
+  "description": "Multi-pass Sobel edge extraction colored with a 2-color neon gradient and soft HDR bloom over a dimmed background.",
+  "category": "Stylize",
+  "shader": "neonedges.hlsl",
+  "passes": [
+    { "name": "edges", "entry": "Edges", "scale": 1.0, "input": "source", "format": "r11g11b10f" },
+    { "name": "bloom", "entry": "Bloom", "scale": 0.5, "input": "edges",  "format": "r11g11b10f" },
+    { "name": "final", "entry": "Final", "scale": 1.0, "input": "source", "extra": ["edges", "bloom"] }
+  ],
+  "params": [
+    { "name": "Color 1",    "type": "color", "default": [0.05, 0.92, 1.0, 1.0] },
+    { "name": "Color 2",    "type": "color", "default": [1.0, 0.15, 0.65, 1.0] },
+    { "name": "Threshold",  "default": 20,  "min": 0, "max": 80,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity",  "default": 120, "min": 0, "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Glow",       "default": 85,  "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Background", "default": 20,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Hue Cycle",  "default": 0,   "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

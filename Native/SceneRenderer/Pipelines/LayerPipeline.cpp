@@ -80,6 +80,18 @@ bool SRRenderer::CreatePipeline()
     if (!Pso)
         return false;
 
+    // 1x MSAA, no-depth flat layer pipeline for direct-to-swapchain 2D frames (skips CanvasMS, CanvasDS, and Blit).
+    {
+        GraphicsPipelineStateCreateInfo dci = ci;
+        dci.PSODesc.Name                                = "Sparky layer PSO (direct 2D)";
+        dci.GraphicsPipeline.DSVFormat                  = TEX_FORMAT_UNKNOWN;
+        dci.GraphicsPipeline.SmplDesc.Count             = 1;
+        dci.GraphicsPipeline.DepthStencilDesc.DepthEnable = False;
+        Device->CreateGraphicsPipelineState(dci, &PsoDirect);
+        if (!PsoDirect)
+            g_lastError.clear();
+    }
+
     // Pictures of the 3D scene: same shaders and resources (so the same SRBs), but depth tested against the meshes and written like them.
     // Optional: without it they are drawn flat in painter's order, as before.
     ci.PSODesc.Name = "Sparky layer PSO (depth)";
@@ -132,7 +144,10 @@ bool SRRenderer::CreatePipeline()
     td.Format    = TEX_FORMAT_R8_UNORM;
     td.BindFlags = BIND_SHADER_RESOURCE;
     td.Usage     = USAGE_DEFAULT;
-    Device->CreateTexture(td, nullptr, &Dummy);
+    const uint8_t     dummyZero = 0;
+    TextureSubResData dummySub{&dummyZero, 1};
+    TextureData       dummyInit{&dummySub, 1};
+    Device->CreateTexture(td, &dummyInit, &Dummy);
     g_stage = "CreatePipeline: background + blit pipelines";
     if (!(Dummy != nullptr && CreateBackground() && CreateBlitPipelines()))
         return false;

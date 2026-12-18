@@ -214,4 +214,23 @@ public sealed class TimelineNavigatorBar : Control
         double target = Math.Clamp((leftCenterX - g.Radius) / g.TrackWidth, 0, 1) * widthPx;
         TimelineCommands.Instance.ScrollHorizontal((float)(target - _state.ScrollOffsetX));
     }
+
+    public void FitRange(double startFrame, double endFrame)
+    {
+        if (_state.ViewportWidth <= 0)
+            return;
+        double span = Math.Max(1.0, endFrame - startFrame);
+        (float minZoom, float maxZoom) = TimelineCommands.GetZoomLimits(_state);
+        _state.Zoom = Math.Clamp((float)(_state.ViewportWidth * 0.92 / span), minZoom, maxZoom);
+        _state.ScrollOffsetX = Math.Clamp((float)(startFrame * _state.Zoom), 0f, TimelineCommands.GetMaxHorizontalScroll(_state));
+        InvalidateVisual();
+        TimelineContext.Instance.ActiveCanvas?.Invalidate();
+    }
+
+    public void ScrollToFrame(double frame)
+    {
+        _state.ScrollOffsetX = Math.Clamp((float)(frame * Math.Max(0.0001f, _state.Zoom)), 0f, TimelineCommands.GetMaxHorizontalScroll(_state));
+        InvalidateVisual();
+        TimelineContext.Instance.ActiveCanvas?.Invalidate();
+    }
 }

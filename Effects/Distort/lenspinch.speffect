@@ -1,0 +1,35 @@
+{
+  "id": "lenspinch",
+  "name": "Hyperbolic Lens Pinch",
+  "description": "Smooth inward implosion/pinch lens warp around a movable center with edge chroma.",
+  "category": "Distort",
+  "shader": "lenspinch.hlsl",
+  "params": [
+    {
+      "name": "Centre",
+      "type": "point",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "name": "Amount",
+      "default": 65,
+      "min": -100,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Radius",
+      "default": 55,
+      "min": 15,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

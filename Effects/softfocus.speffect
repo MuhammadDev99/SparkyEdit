@@ -1,0 +1,68 @@
+{
+  "id": "softfocus",
+  "name": "Soft Focus",
+  "description": "Multi-pass dreamy optical soft-focus diffusion that blends a wide separable Gaussian glow over crisp underlying detail.",
+  "category": "Blur",
+  "shader": "softfocus.hlsl",
+  "params": [
+    {
+      "name": "Radius",
+      "default": 10,
+      "min": 1,
+      "max": 32,
+      "step": 0.5,
+      "unit": "px",
+      "decimals": 1
+    },
+    {
+      "name": "Diffusion",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Highlight Lift",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Warmth",
+      "default": 15,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ],
+  "passes": [
+    {
+      "name": "BLUR_H",
+      "entry": "PassBlurH",
+      "input": "source",
+      "scale": 0.5,
+      "format": "rgba16f"
+    },
+    {
+      "name": "BLUR_V",
+      "entry": "PassBlurV",
+      "input": "prev",
+      "scale": 0.5,
+      "format": "rgba16f"
+    },
+    {
+      "name": "COMPOSITE",
+      "entry": "PassComposite",
+      "input": "source",
+      "scale": 1.0,
+      "format": "rgba16f"
+    }
+  ]
+}

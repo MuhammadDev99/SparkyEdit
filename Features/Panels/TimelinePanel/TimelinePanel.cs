@@ -34,7 +34,10 @@ public partial class TimelinePanelControl : UserControl
     private TimelineNavigatorBar? _navBar;
     private TimelineVerticalNavigatorBar? _vNavBar;
     private TextBlock? _playheadTime;
-    private IconToggleButton? _snapBtn;
+    private (float ScrollX, float Zoom, float ViewportW, double TotalFrames) _lastHNavKey;
+    private (float ScrollY, float ViewportH, int TrackCount) _lastVNavKey;
+    private long _lastTimecodeUpdateTicks;
+    private TimelineChip? _snapBtn;
     private TimelineChip? _selectTypeBtn;
     private TimelineChip? _toolBtn;
 
@@ -94,7 +97,7 @@ public partial class TimelinePanelControl : UserControl
 
         foreach (string name in new[]
         {
-            "RootPlace", "TimelineResizeHandlePlace", "TabsPlace", "TabsScrollPlace", "Tab1Place", "TabsListButtonPlace",
+            "RootPlace", "TabsPlace", "TabsScrollPlace", "Tab1Place", "TabsListButtonPlace",
             "BodyPlace", "BodyGridPlace", "SidebarPlace", "PlayheadTimePlace", "RulerPlace", "TracksPlace", "CanvasPlace",
             "VerticalScrollBarPlace", "HorizontalScrollBar",
         })
@@ -102,9 +105,6 @@ public partial class TimelinePanelControl : UserControl
 
         Slot<Border>("BodyPlace").Background = ThemeColors.Neutral[1];
         Slot<Grid>("SidebarPlace").Background = ThemeColors.Neutral[2];
-
-        // --- Top edge: drag to resize the whole panel ---
-        Slot<Border>("TimelineResizeHandlePlace").Child = new PanelResizeHandle(this);
 
         // --- Tabs ---
         var tabsListButton = Slot<Border>("TabsListButtonPlace");
@@ -118,28 +118,36 @@ public partial class TimelinePanelControl : UserControl
         };
         InitTabs(Slot<Border>("Tab1Place"), tabsListButton, timeline);
 
-        // --- Sidebar playhead-time slot: current playhead timecode ---
+        // --- Playhead-time slot: current playhead timecode. It sits in the tab row, above the track headers (the tabs start
+        //     at the canvas), so it gets the whole 160px column and a larger font. ---
         _playheadTime = new TextBlock
         {
-            FontSize = 11,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = ThemeColors.Cyan[8],
-            Margin = new Avalonia.Thickness(8, 0, 0, 0),
+            FontSize = 17,
+            FontWeight = FontWeight.Bold,
+            FontFeatures = FontFeatureCollection.Parse("+tnum"), // equal-width digits: the text does not wobble while the playhead runs
+            Foreground = ThemeColors.Cyan[10],
+            TextAlignment = TextAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalAlignment = HorizontalAlignment.Center,
         };
+        // A tinted card filling the column (same side margins as the buttons below); Cyan[3] + Cyan[10] is the theme's "tint + readable text" pair
         var playheadSlot = Slot<Border>("PlayheadTimePlace");
-        playheadSlot.Background = ThemeColors.Neutral[2];
+        playheadSlot.Margin = new Avalonia.Thickness(6, 4, 6, 4);
+        playheadSlot.CornerRadius = new Avalonia.CornerRadius(3);
+        playheadSlot.Background = ThemeColors.Cyan[3];
+        playheadSlot.BorderBrush = ThemeColors.Cyan[4];
+        playheadSlot.BorderThickness = new Avalonia.Thickness(1);
         playheadSlot.Child = _playheadTime;
         UpdatePlayheadTime();
 
-        // --- Sidebar ruler slot: snapping + view buttons ---
-        // Snapping toggle. Lit magnet = snapping on.
-        _snapBtn = new IconToggleButton(22) { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
-        _snapBtn.Click += () => TimelineContext.Instance.IsSnapping = !TimelineContext.Instance.IsSnapping;
-        ToolTip.SetTip(_snapBtn, "Snapping");
+        // --- Sidebar ruler slot (the 50px block under the timecode): snapping + tool + select type in one roomy row ---
+        // Snapping toggle: the same chip as the two dropdowns below, without the caret. Lit (accent) = snapping on.
+        _snapBtn = new TimelineChip
+        {
+            ShowCaret = false,
+            Clicked = () => TimelineContext.Instance.IsSnapping = !TimelineContext.Instance.IsSnapping,
+        };
         RefreshSnapButton();
-        Grid.SetColumn(_snapBtn, 0);
 
         // Tool + select type: flat dropdown chips (menu lists every option with its shortcut)
         _toolBtn = new TimelineChip { MenuFactory = TimelineToolbarItems.BuildToolMenu };
@@ -149,30 +157,21 @@ public partial class TimelinePanelControl : UserControl
         RefreshToolButton();
         RefreshSelectTypeButton();
 
-        var divider = new Border
-        {
-            Width = 1,
-            Height = 14,
-            Margin = new Avalonia.Thickness(6, 0),
-            Background = ThemeColors.Neutral[5],
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-
-        var cornerButtons = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,4,Auto"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-        cornerButtons.Children.Add(_toolBtn);
-        Grid.SetColumn(_selectTypeBtn, 2);
-        cornerButtons.Children.Add(_selectTypeBtn);
-
+        // One row, vertically centred in the 50px block: snap | tool | select type. The two chips share the width that is left.
+        // Three identical chips (same height, same width, same icon style).
         var cornerGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
+            ColumnDefinitions = new ColumnDefinitions("*,*,*"),
+            ColumnSpacing = 4,
             Margin = new Avalonia.Thickness(6, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
         };
-        Grid.SetColumn(divider, 1);
-        Grid.SetColumn(cornerButtons, 2);
+        Grid.SetColumn(_snapBtn, 0);
+        Grid.SetColumn(_toolBtn, 1);
+        Grid.SetColumn(_selectTypeBtn, 2);
         cornerGrid.Children.Add(_snapBtn);
-        cornerGrid.Children.Add(divider);
-        cornerGrid.Children.Add(cornerButtons);
+        cornerGrid.Children.Add(_toolBtn);
+        cornerGrid.Children.Add(_selectTypeBtn);
 
         var rulerSlot = Slot<Border>("RulerPlace");
         rulerSlot.Background = ThemeColors.Neutral[3];
@@ -336,7 +335,9 @@ public partial class TimelinePanelControl : UserControl
         AddHandler(DragDrop.DropEvent, OnAssetDrop);
         AddHandler(DragDrop.DragLeaveEvent, OnAssetDragLeave);
         AssetDrag.Ended += ClearDropGhosts;
+        AssetDrag.Ended += ClearEffectDropFeedback;
         ParticleDrag.Ended += ClearDropGhosts;
+        SparkyEdit.CustomElementsPanel.CustomElementDrag.Ended += ClearDropGhosts;
 
         // An asset placed before its cache was made plays its original; when the cache is complete the clips pick up proxy, thumbnails and waveform
         SparkyEdit.AssetPanel.Core.Instance.CacheFinishedAfterUse += _ =>
@@ -345,6 +346,7 @@ public partial class TimelinePanelControl : UserControl
             Avalonia.Threading.Dispatcher.UIThread.Post(() => TimelineContext.Instance.RefreshCachedMedia?.Invoke());
         TransitionDrag.Ended += ClearTransitionGhosts;
         EffectDrag.Ended += ClearEffectDropFeedback;
+        SparkyEdit.EffectControlsPanel.LinkSourceDrag.Ended += ClearEffectDropFeedback;
         TextEffectDrag.Ended += ClearTransitionGhosts;
         SparkyEdit.TrackPanel.TrackDrag.Ended += ClearTransitionGhosts;
         SparkyEdit.RotoPanel.RotoDrag.Ended += ClearTransitionGhosts;
@@ -386,6 +388,12 @@ public partial class TimelinePanelControl : UserControl
             return;
         }
 
+        if (SparkyEdit.EffectControlsPanel.LinkSourceDrag.Current is { } linkSourceOver)
+        {
+            OnLinkSourceDragOver(e, linkSourceOver);
+            return;
+        }
+
         if (SparkyEdit.TrackPanel.TrackDrag.Current != null)
         {
             OnTrackDragOver(e);
@@ -410,8 +418,21 @@ public partial class TimelinePanelControl : UserControl
             return;
         }
 
+        // A shared transform is not a clip: it is dropped ONTO clips (like an effect), so it gets no ghost and no track
+        if (AssetDrag.Current is [SparkyEdit.AssetPanel.SharedTransformAsset sharedOver])
+        {
+            OnSharedTransformDragOver(e, sharedOver);
+            return;
+        }
+
+        if (AssetDrag.Current is [SparkyEdit.AssetPanel.MaterialAsset matOver])
+        {
+            OnMaterialDragOver(e, matOver);
+            return;
+        }
+
         // A particle card has no asset until it is dropped: its stand-in previews exactly like an asset drag does
-        var assets = AssetDrag.Current ?? ParticleDrag.Ghost;
+        var assets = AssetDrag.Current ?? ParticleDrag.Ghost ?? SparkyEdit.CustomElementsPanel.CustomElementDrag.Ghost;
         if (assets == null)
         {
             if (HasExternalFiles(e))
@@ -596,6 +617,12 @@ public partial class TimelinePanelControl : UserControl
             return;
         }
 
+        if (SparkyEdit.EffectControlsPanel.LinkSourceDrag.Current is { } linkSource)
+        {
+            OnLinkSourceDrop(e, linkSource);
+            return;
+        }
+
         if (SparkyEdit.TrackPanel.TrackDrag.Current is { } droppedTrack)
         {
             OnTrackDrop(e, droppedTrack);
@@ -634,7 +661,32 @@ public partial class TimelinePanelControl : UserControl
             return;
         }
 
+        if (SparkyEdit.CustomElementsPanel.CustomElementDrag.Current != null)
+        {
+            // Same as a particle card: the element is imported now and its clip lands where the ghost was
+            e.Handled = true;
+            bool elementOver = TryGetDropTarget(e, out int elementFrame, out int elementTrack);
+            if (elementOver && SparkyEdit.CustomElementsPanel.CustomElementDrag.Ghost is { } elementAssets)
+                elementFrame = SnapDropFrame(elementAssets, elementFrame, e.KeyModifiers);
+            ClearDropGhosts();
+            if (elementOver)
+                _ = SparkyEdit.CustomElementsPanel.CustomElementDrag.DropAsync(elementFrame, elementTrack);
+            return;
+        }
+
         var assets = AssetDrag.Current;
+        if (assets is [SparkyEdit.AssetPanel.SharedTransformAsset sharedDropped])
+        {
+            OnSharedTransformDrop(e, sharedDropped);
+            return;
+        }
+
+        if (assets is [SparkyEdit.AssetPanel.MaterialAsset matDropped])
+        {
+            OnMaterialDrop(e, matDropped);
+            return;
+        }
+
         if (assets == null)
         {
             OnExternalFilesDrop(e);
@@ -958,7 +1010,7 @@ public partial class TimelinePanelControl : UserControl
             var will = new HashSet<TlClip>();
             foreach (TlClip target in targets)
             {
-                if (EffectOperations.CanApply(target, effect) && !ClipEffects.HasEffect(target.Effects, effect.DefId))
+                if (EffectOperations.CanApply(target, effect) && (!effect.SingleInstance || !ClipEffects.HasEffect(target.Effects, effect.DefId)))
                     will.Add(target);
             }
             _viewState.EffectDropTargets = will;
@@ -995,6 +1047,133 @@ public partial class TimelinePanelControl : UserControl
         ClearEffectDropFeedback();
         if (TryGetClipUnderPointer(e, out TlClip clip, out _))
             EffectCommands.Instance.ApplyToClip(effect, clip);
+    }
+
+    /// <summary>
+    /// The "Clip Source" handle of a Link over the timeline: the clip under the pointer is tinted green when it can be the Link's source and red (with the "not allowed" cursor) when it cannot
+    /// (nothing to follow on it, or it would make a loop): the same feedback an effect card gives.
+    /// </summary>
+    private void OnLinkSourceDragOver(DragEventArgs e, SparkyEdit.EffectControlsPanel.LinkSourceRequest request)
+    {
+        e.Handled = true;
+        if (!TryGetClipUnderPointer(e, out TlClip clip, out _))
+        {
+            e.DragEffects = DragDropEffects.None;
+            ClearEffectDropFeedback();
+            return;
+        }
+
+        if (ReferenceEquals(_effectDropClip, clip) && _effectDropEffect == null)
+        {
+            e.DragEffects = _effectDropOk ? DragDropEffects.Copy : DragDropEffects.None;
+            return; // same clip as the last update
+        }
+
+        bool ok = request.Check(clip) == null;
+        _effectDropClip = clip;
+        _effectDropEffect = null;
+        _effectDropOk = ok;
+        e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        _viewState.EffectDropTargets = ok ? new HashSet<TlClip> { clip } : null;
+        _viewState.EffectDropBlocked = ok ? null : clip;
+        _canvas.Invalidate();
+    }
+
+    private void OnLinkSourceDrop(DragEventArgs e, SparkyEdit.EffectControlsPanel.LinkSourceRequest request)
+    {
+        e.Handled = true;
+        ClearEffectDropFeedback();
+        if (TryGetClipUnderPointer(e, out TlClip clip, out _) && request.Check(clip) == null)
+            request.Drop(clip);
+    }
+
+    /// <summary>The clips a shared transform dropped on <paramref name="clip"/> goes to: the whole selection when the clip is part of a multiple selection (like an effect), else the clip.</summary>
+    private static List<TlClip> SharedTransformTargets(TlClip clip)
+    {
+        IReadOnlyList<TlClip> selected = TimelineEditor.Clips.GetSelected();
+        IEnumerable<TlClip> targets = clip.SelectType != ClipSelectType.None && selected.Count > 1 ? selected : [clip];
+        return [.. targets.Where(SharedTransforms.CanJoin)];
+    }
+
+    /// <summary>
+    /// A shared transform card over the timeline: it joins the clip under the pointer (or the whole selection). The clips that will join are tinted green, a clip that cannot (a locked track, audio ...)
+    /// is tinted red with the "not allowed" cursor: the same feedback an effect drag gives.
+    /// </summary>
+    private void OnSharedTransformDragOver(DragEventArgs e, SparkyEdit.AssetPanel.SharedTransformAsset shared)
+    {
+        e.Handled = true;
+        if (!TryGetClipUnderPointer(e, out TlClip clip, out _))
+        {
+            e.DragEffects = DragDropEffects.None;
+            ClearEffectDropFeedback();
+            return;
+        }
+
+        List<TlClip> targets = SharedTransformTargets(clip);
+        bool ok = targets.Count > 0;
+        e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        if (ok)
+        {
+            _viewState.EffectDropTargets = new HashSet<TlClip>(targets.Where(t => !ReferenceEquals(t.SharedTransform, shared)));
+            _viewState.EffectDropBlocked = null;
+        }
+        else
+        {
+            _viewState.EffectDropTargets = null;
+            _viewState.EffectDropBlocked = clip;
+        }
+        _effectDropClip = null; // the next effect drag must recompute its own feedback
+        _canvas.Invalidate();
+    }
+
+    private void OnSharedTransformDrop(DragEventArgs e, SparkyEdit.AssetPanel.SharedTransformAsset shared)
+    {
+        e.Handled = true;
+        ClearEffectDropFeedback();
+        if (TryGetClipUnderPointer(e, out TlClip clip, out _))
+            SharedTransforms.Apply(SharedTransformTargets(clip), shared);
+    }
+
+    private void OnMaterialDragOver(DragEventArgs e, SparkyEdit.AssetPanel.MaterialAsset material)
+    {
+        e.Handled = true;
+        if (!TryGetClipUnderPointer(e, out TlClip clip, out _))
+        {
+            e.DragEffects = DragDropEffects.None;
+            ClearEffectDropFeedback();
+            return;
+        }
+
+        bool ok = !clip.Track.IsLocked && EffectRegistry.Material.AppliesToClip(clip);
+        e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        if (ok)
+        {
+            _viewState.EffectDropTargets = new HashSet<TlClip> { clip };
+            _viewState.EffectDropBlocked = null;
+        }
+        else
+        {
+            _viewState.EffectDropTargets = null;
+            _viewState.EffectDropBlocked = clip;
+        }
+        _effectDropClip = null;
+        _canvas.Invalidate();
+    }
+
+    private void OnMaterialDrop(DragEventArgs e, SparkyEdit.AssetPanel.MaterialAsset material)
+    {
+        e.Handled = true;
+        ClearEffectDropFeedback();
+        if (!TryGetClipUnderPointer(e, out TlClip clip, out _))
+            return;
+        if (clip.Track.IsLocked || !EffectRegistry.Material.AppliesToClip(clip))
+            return;
+
+        using var scope = ChangeTracker.Track(label: "Assign PBR Material");
+        TlClip[] targets = [clip];
+        TimelineEditor.Effects.SetEnabled(targets, EffectRegistry.Material.Ref, true);
+        TimelineEditor.Effects.SetParam(targets, EffectRegistry.Material.Ref, "materialAsset", new ParamValue(material.Id), Components.X, 0);
+        TimelineEditor.Effects.SetParam(targets, EffectRegistry.Material.Ref, "unlit", ParamValue.Of(false), Components.X, 0);
     }
 
     /// <summary>A track card over the timeline: only a picture clip (video, image, text, particles ...) can follow it, anything else gets the "not allowed" cursor.</summary>
@@ -1093,7 +1272,10 @@ public partial class TimelinePanelControl : UserControl
             TimelineEditor.Cuts.Deselect();
         }
 
-        if (change.AddedTracks.Count > 0 || change.DeletedTracks.Count > 0)
+        // The header column must always have one header per track, whatever the change says (a track can appear without being reported)
+        bool headersOutOfStep = _headersStack.Children.Count != _viewState.Tracks.Count;
+
+        if (change.AddedTracks.Count > 0 || change.DeletedTracks.Count > 0 || headersOutOfStep)
         {
             RebuildHeaderVisuals();
 
@@ -1117,10 +1299,24 @@ public partial class TimelinePanelControl : UserControl
     /// <summary>Redraws both navigator bars from the view state (called after every rendered frame).</summary>
     private void SyncScrollBars()
     {
+        SparkyEdit.Dev.Perf.PerfRecorder.Frame("Timeline.SyncScrollBars", 0);
+        using var _ = SparkyEdit.Dev.Perf.PerfRecorder.Span("Timeline.SyncScrollBars");
+
         UpdatePlayheadTime();
 
-        _navBar?.InvalidateVisual();
-        _vNavBar?.InvalidateVisual();
+        var hKey = (_viewState.ScrollOffsetX, _viewState.Zoom, _viewState.ViewportWidth, TimelineCommands.GetTotalFrames(_viewState));
+        if (hKey != _lastHNavKey)
+        {
+            _lastHNavKey = hKey;
+            _navBar?.InvalidateVisual();
+        }
+
+        var vKey = (_viewState.ScrollOffsetY, _viewState.ViewportHeight, _viewState.Tracks.Count);
+        if (vKey != _lastVNavKey)
+        {
+            _lastVNavKey = vKey;
+            _vNavBar?.InvalidateVisual();
+        }
     }
 
     private void UpdatePlayheadTime()
@@ -1128,11 +1324,21 @@ public partial class TimelinePanelControl : UserControl
         if (_playheadTime == null)
             return;
 
+        if (_viewState.IsScrubbing && !string.IsNullOrEmpty(_playheadTime.Text))
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (now - _lastTimecodeUpdateTicks < System.Diagnostics.Stopwatch.Frequency / 20)
+                return;
+        }
+
         // While scrubbing the needle follows the pointer (a preview), the engine's playhead only moves on release
         int frame = _viewState.IsScrubbing ? _viewState.PlayheadFramePreview : _viewState.Timeline.PlayheadPosition;
         string text = Timecode.Format(frame, _viewState.Timeline.FrameRate);
         if (_playheadTime.Text != text)
+        {
             _playheadTime.Text = text;
+            _lastTimecodeUpdateTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
     }
 
     /// <summary>The tool, the select type or snapping changed: buttons, hover glow / cursor and canvas follow.</summary>
@@ -1175,8 +1381,7 @@ public partial class TimelinePanelControl : UserControl
             return;
 
         bool on = TimelineContext.Instance.IsSnapping;
-        _snapBtn.IconDraw = MagnetIcon.Draw;
-        _snapBtn.IconColor = on ? ThemeColors.Cyan[8] : ThemeColors.Neutral[8];
+        _snapBtn.Set(ToolIcons.Magnet, on ? "Snapping: on" : "Snapping: off", accent: on);
     }
 
     private void RebuildHeaderVisuals()
@@ -1197,6 +1402,10 @@ public partial class TimelinePanelControl : UserControl
             var tv = _viewState.Tracks[i];
             _headersStack.Children.Add(new TrackViewHeader(tv, _viewState, OnTrackHeightsChanged));
         }
+
+        // The placeholder lanes of a running clip drag must match the track count we just rebuilt for (their "T<n>" labels and the
+        // shift of the real headers both depend on it); otherwise a stale placeholder lane stays on top after tracks were created.
+        ShowPreviewHeaders(_viewState.PreviewExtraTracks);
     }
 
     /// <summary>
@@ -1243,6 +1452,9 @@ public partial class TimelinePanelControl : UserControl
     }
 
     /// <summary>Called while a header resize handle is dragged: headers follow the view-state heights, canvas redraws.</summary>
+    public TimelineVerticalNavigatorBar VerticalScrollbar => _vNavBar;
+    public TimelineNavigatorBar HorizontalScrollbar => _navBar;
+
     private void OnTrackHeightsChanged()
     {
         foreach (var header in _headersStack.Children.OfType<TrackViewHeader>())

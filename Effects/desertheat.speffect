@@ -1,0 +1,36 @@
+{
+  "id": "desertheat",
+  "name": "Desert Ochre",
+  "description": "Sun-baked ochre and terracotta color grade with dusty highlight rolloff.",
+  "category": "Color",
+  "shader": "desertheat.hlsl",
+  "params": [
+    {
+      "name": "Heat",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Desert Dust",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

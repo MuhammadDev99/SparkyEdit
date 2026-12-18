@@ -1,0 +1,45 @@
+{
+  "id": "stainedink",
+  "name": "Sumi-e Ink Wash",
+  "description": "East Asian black ink wash painting with soft bleeding edges and rice-paper fibers.",
+  "category": "Stylize",
+  "shader": "stainedink.hlsl",
+  "params": [
+    {
+      "name": "Bleed",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 135,
+      "min": 50,
+      "max": 220,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Paper Grain",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

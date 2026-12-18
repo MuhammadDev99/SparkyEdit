@@ -1,0 +1,15 @@
+{
+  "id": "ledwall",
+  "name": "LED Jumbotron Wall",
+  "description": "Giant concert LED billboard: circular RGB diode lenses recessed into a dark matte housing grid with diode glow.",
+  "category": "Stylize",
+  "shader": "ledwall.hlsl",
+  "params": [
+    { "name": "Grid Size",   "default": 64,  "min": 16, "max": 180, "step": 1, "decimals": 0 },
+    { "name": "Dot Size",    "default": 72,  "min": 25, "max": 95,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Brightness",  "default": 135, "min": 50, "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Glow",        "default": 55,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Dead Pixels", "default": 8,   "min": 0,  "max": 50,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

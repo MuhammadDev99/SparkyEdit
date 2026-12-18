@@ -24,6 +24,9 @@ public sealed class SketchfabWindow : ISingleton<SketchfabWindow>
 
     public bool IsOpen => _window != null;
 
+    /// <summary>Raised when the window opens or closes (the top bar button follows it to show whether the window is on).</summary>
+    public event Action? OpenChanged;
+
     /// <summary>
     /// Set by the editor window: hands file paths to the asset panel's import (see <c>AssetPanelControl.ImportAsync</c>).
     /// Null until the editor exists; <see cref="ImportAsync"/> then tells the user instead of failing silently.
@@ -54,7 +57,10 @@ public sealed class SketchfabWindow : ISingleton<SketchfabWindow>
         window.Closed += (_, _) =>
         {
             if (ReferenceEquals(_window, window))
+            {
                 _window = null;
+                OpenChanged?.Invoke();
+            }
         };
 
         Window? owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
@@ -62,9 +68,19 @@ public sealed class SketchfabWindow : ISingleton<SketchfabWindow>
             window.Show(owner);
         else
             window.Show();
+        OpenChanged?.Invoke();
     }
 
     public void Close() => _window?.Close();
+
+    /// <summary>Opens the window, or closes it when it is open (the top bar button and Ctrl+Shift+M).</summary>
+    public void Toggle()
+    {
+        if (_window != null)
+            Close();
+        else
+            Show();
+    }
 
     /// <summary>Adds a downloaded file to the asset panel (it handles duplicates, unpacking and progress itself).</summary>
     public async Task ImportAsync(string path)

@@ -503,6 +503,7 @@ public partial class ClipOperations : IClipOperations
         if (clips.Count == 0)
             return;
         using var _ = ChangeTracker.Track(label: "Toggle Effects");
+        var rampSpans = SpeedRampTimeline.CaptureSpans(clips);
 
         for (int i = 0; i < clips.Count; i++)
         {
@@ -511,6 +512,9 @@ public partial class ClipOperations : IClipOperations
                 continue;
             clip.FxEnabled = isEnabled;
         }
+
+        if (rampSpans != null)
+            SpeedRampTimeline.SyncDurations(clips, rampSpans);
     }
 
     public void ToggleViewLockSelected(IReadOnlyList<Clip> clips)

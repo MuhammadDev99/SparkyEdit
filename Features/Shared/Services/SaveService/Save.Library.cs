@@ -81,7 +81,10 @@ internal static partial class SparkyMapper
             {
                 timelines[sequence.Timeline.Id] = sequence.Timeline;
                 foreach (Clip clip in sequence.Timeline.Clips)
+                {
                     Collect(clip.Asset);
+                    Collect(clip.SharedTransform);
+                }
                 foreach (Transition transition in sequence.Timeline.Transitions)
                 {
                     Collect(transition.Asset);
@@ -160,6 +163,9 @@ internal static partial class SparkyMapper
             case AssetType.AdjustmentLayer:
                 return "adjustment|" + dto.Name;
 
+            case AssetType.SharedTransform:
+                return "shared|" + Sha(JsonConvert.SerializeObject(dto.SharedEffects) + "|" + dto.Name);
+
             case AssetType.Transition:
                 return "transition|" + dto.TransitionId + "|" + dto.TextPresetId + "|" + dto.Style;
 
@@ -226,6 +232,8 @@ internal static partial class SparkyMapper
                     {
                         if (clip.AssetId is int assetId)
                             Add(assetId);
+                        if (clip.SharedTransformId is int sharedId)
+                            Add(sharedId);
                     }
                     foreach (TransitionDto transition in track.Transitions)
                     {
@@ -319,6 +327,7 @@ internal static partial class SparkyMapper
                     {
                         Id = ClipId(clip.Id),
                         AssetId = clip.AssetId is int a && map.TryGetValue(a, out int na) ? na : clip.AssetId,
+                        SharedTransformId = clip.SharedTransformId is int sh && map.TryGetValue(sh, out int nsh) ? nsh : clip.SharedTransformId,
                         LinkId = clip.LinkId is int link ? ClipId(link) : null,
                         GroupId = clip.GroupId is int group ? ClipId(group) : null,
                     });

@@ -26,6 +26,8 @@ public enum ShortcutAction
     GoToEnd,
     GoToNextEdit,
     GoToPreviousEdit,
+    GoToNextKeyframe,
+    GoToPreviousKeyframe,
     PlaybackFaster,
     PlaybackSlower,
     PlaybackNormalSpeed,

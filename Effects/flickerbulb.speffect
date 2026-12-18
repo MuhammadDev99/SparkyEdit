@@ -1,0 +1,36 @@
+{
+  "id": "flickerbulb",
+  "name": "Flicker Bulb",
+  "description": "Erratic fluorescent tube and tungsten bulb exposure flicker with warm voltage dips.",
+  "category": "Light",
+  "shader": "flickerbulb.hlsl",
+  "params": [
+    {
+      "name": "Flicker Depth",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Flicker Rate",
+      "default": 16,
+      "min": 2,
+      "max": 40,
+      "step": 1,
+      "unit": "Hz",
+      "decimals": 0
+    },
+    {
+      "name": "Warm Dip",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

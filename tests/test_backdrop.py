@@ -51,9 +51,9 @@ for fn in ["DrawWantsBackdrop", "BackdropReachOf", "BackdropRectOf", "BackdropGr
 check("the texture has a full mip chain and the flags GenerateMips needs", "td.MipLevels = 0" in bd and "BIND_RENDER_TARGET" in bd and "MISC_TEXTURE_FLAG_GENERATE_MIPS" in bd and "GenerateMips(" in bd)
 check("the capture resolves MSAA first and copies a box", "ResolveTextureSubresource(CanvasMS, CanvasRT" in bd and "pSrcBox" in bd)
 check("the canvas pass captures before the pipeline is set and binds the canvas again", canv.index("CaptureBackdrop(uni)") < canv.index("Ctx->SetPipelineState(want);", canv.index("CaptureBackdrop(uni)")) and "the canvas again (CaptureBackdrop unbound it" in canv)
-check("binds before Commit and clears after Draw", canv.index("BindBackdrop(srb, bdTex)") < canv.index("Ctx->CommitShaderResources(srb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);\n        DrawAttribs da;\n        da.NumVertices = 6;\n        Ctx->Draw(da);\n        if (!transOn && fxKept.any())\n            ClearDrawAux") and "BindBackdrop(srb, nullptr)" in canv)
+check("binds before Commit and clears after Draw", canv.index("BindBackdrop(srb, bdTex)") < canv.index("Ctx->CommitShaderResources(srb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);") < canv.index("ClearDrawAux") and "BindBackdrop(srb, nullptr)" in canv)
 check("constants: TIn rect, Trans.zw canvas size, TParams.z = 1", all(t in canv for t in ["cb->TIn[0]    = (float)bdRect.X0", "cb->Trans[2]  = (float)RtW", "cb->TParams[2] = 1.f"]))
-for why in ["inside a transition", "the layer has a blend mode", "a picture of the 3D scene / the scene view", "a clip of a pair transition", "the backdrop effect is not in the layer's last pass", "SPARKYEDIT_FX_BACKDROP=off"]:
+for why in ["inside a transition", "the layer has a blend mode", "a picture of the 3D scene / the scene view", "a clip of a pair or scene transition", "the backdrop effect is not in the layer's last pass", "SPARKYEDIT_FX_BACKDROP=off"]:
     check(f"the report says why: {why}", why in canv)
 check("report line B", '"B draw=%d backdrop=%s' in canv)
 check("frame counters reset", "BackdropCopies = BackdropShared = BackdropPixels = 0;" in canv)

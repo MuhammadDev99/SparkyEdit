@@ -1,0 +1,14 @@
+{
+  "id": "dayfornight",
+  "name": "Hollywood Day-for-Night",
+  "description": "Transforms bright daylight footage into silvery-blue moonlight in linear light while protecting specular highlights.",
+  "category": "Color",
+  "shader": "dayfornight.hlsl",
+  "params": [
+    { "name": "Intensity",      "default": 85,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Darkness",       "default": 55,  "min": 0,  "max": 90,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Moonlight Blue", "default": 70,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",       "default": 125, "min": 60, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Desaturate",     "default": 55,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

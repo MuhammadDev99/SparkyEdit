@@ -1,0 +1,15 @@
+{
+  "id": "diamondprism",
+  "name": "Diamond Crystal Prism",
+  "description": "Triangular crystal facets with per-facet refraction, vivid RGB spectral dispersion, sharp facet speculars, and animated sparkle glints.",
+  "category": "Distort",
+  "shader": "diamondprism.hlsl",
+  "params": [
+    { "name": "Facet Count", "default": 14, "min": 4,  "max": 48,  "step": 1, "decimals": 0 },
+    { "name": "Refraction",  "default": 55, "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Dispersion",  "default": 65, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Sparkle",     "default": 80, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",       "default": 35, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",         "default": 100,"min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

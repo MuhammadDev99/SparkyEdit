@@ -275,7 +275,7 @@ internal static class HtmlRasterizer
         ["mobile"] = false
     };
 
-    private static async Task<string> EvalAsync(Cdp cdp, string expression, CancellationToken ct)
+    internal static async Task<string> EvalAsync(Cdp cdp, string expression, CancellationToken ct)
     {
         JObject r = await cdp.CallAsync("Runtime.evaluate", new JObject { ["expression"] = expression, ["awaitPromise"] = true, ["returnByValue"] = true }, ct);
         if (r["exceptionDetails"] is JObject ex)
@@ -409,7 +409,7 @@ internal static class HtmlRasterizer
     }
 
     /// <summary>mcp-image:Name.png (from Documents\SparkyEdit\MCP Images, spaces as %20) becomes a data: URI, so earlier pictures can be part of the HTML.</summary>
-    private static string EmbedImages(string html, List<string> warnings)
+    internal static string EmbedImages(string html, List<string> warnings)
     {
         long total = 0;
         var cache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -456,11 +456,30 @@ internal static class HtmlRasterizer
 
     // ------------------------------------------------------------------ the browser
 
-    private static string? FindBrowser()
+    internal static string? FindBrowser()
     {
         string? fromEnv = Environment.GetEnvironmentVariable("SPARKY_BROWSER");
         if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv))
             return fromEnv;
+
+        if (!OperatingSystem.IsWindows())
+        {
+            string[] linuxPaths =
+            [
+                "/usr/bin/google-chrome",
+                "/usr/bin/google-chrome-stable",
+                "/usr/bin/chromium",
+                "/usr/bin/chromium-browser",
+                "/usr/bin/microsoft-edge",
+                "/snap/bin/chromium",
+            ];
+            foreach (string p in linuxPaths)
+            {
+                if (File.Exists(p))
+                    return p;
+            }
+            return null;
+        }
 
         string?[] roots =
         [
@@ -487,12 +506,14 @@ internal static class HtmlRasterizer
         return null;
     }
 
-    private static ProcessStartInfo BrowserStartInfo(string exe, string profile)
+    internal static ProcessStartInfo BrowserStartInfo(string exe, string profile, bool allowWebGl = false)
     {
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true };
-        string[] args =
-        [
-            "--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio",
+        var args = new List<string>
+        {
+            "--headless=new",
+            allowWebGl ? "--enable-webgl" : "--disable-gpu",
+            "--hide-scrollbars", "--mute-audio",
             "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-component-update",
             "--disable-background-networking", "--disable-default-apps",
             "--force-color-profile=srgb", "--font-render-hinting=none",
@@ -500,14 +521,16 @@ internal static class HtmlRasterizer
             "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
             "--remote-debugging-port=0", "--user-data-dir=" + profile,
             "--window-size=1024,1024",
-            "about:blank"
-        ];
+        };
+        if (allowWebGl)
+            args.Add("--ignore-gpu-blocklist");
+        args.Add("about:blank");
         foreach (string a in args)
             psi.ArgumentList.Add(a);
         return psi;
     }
 
-    private static async Task<int> WaitForPortAsync(string profile, Process proc, CancellationToken ct)
+    internal static async Task<int> WaitForPortAsync(string profile, Process proc, CancellationToken ct)
     {
         string file = Path.Combine(profile, "DevToolsActivePort");
         while (true)
@@ -531,7 +554,7 @@ internal static class HtmlRasterizer
         }
     }
 
-    private static async Task<string> FindPageSocketAsync(int port, CancellationToken ct)
+    internal static async Task<string> FindPageSocketAsync(int port, CancellationToken ct)
     {
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(5) };
         while (true)
@@ -557,7 +580,7 @@ internal static class HtmlRasterizer
     }
 
     /// <summary>Profile folders of runs that were killed before they could clean up.</summary>
-    private static void CleanStaleProfiles()
+    internal static void CleanStaleProfiles()
     {
         try
         {
@@ -572,7 +595,7 @@ internal static class HtmlRasterizer
         }
     }
 
-    private static void TryDelete(string dir)
+    internal static void TryDelete(string dir)
     {
         try
         {
@@ -586,7 +609,7 @@ internal static class HtmlRasterizer
     // ------------------------------------------------------------------ DevTools protocol
 
     /// <summary>The few DevTools calls this needs, over one WebSocket: commands with answers, plus the events that matter (blocked requests, browser messages).</summary>
-    private sealed class Cdp : IDisposable
+    internal sealed class Cdp : IDisposable
     {
         private readonly ClientWebSocket _ws = new();
         private readonly SemaphoreSlim _sendLock = new(1, 1);

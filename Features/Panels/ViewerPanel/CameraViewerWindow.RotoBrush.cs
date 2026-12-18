@@ -23,13 +23,10 @@ using SmartBrushSolver = SparkyEdit.RotoPanel.SmartBrushSolver;
 /// </summary>
 public sealed partial class CameraViewerWindow
 {
-    [DllImport("user32.dll")]
-    private static extern short GetKeyState(int virtualKey);
-
     private bool _rotoBrushEraser; // the drag in progress is an eraser drag
 
-    private static bool CtrlHeld() => (GetKeyState(0x11 /* VK_CONTROL */) & 0x8000) != 0;
-    private static bool AltHeld() => (GetKeyState(0x12 /* VK_MENU */) & 0x8000) != 0;
+    private static bool CtrlHeld() => SparkyEdit.Features.HeldKeys.Ctrl;
+    private static bool AltHeld() => SparkyEdit.Features.HeldKeys.Alt;
 
     /// <summary>Foreground (green) or Background (red) for a brush that is used with these modifiers: Alt = background, Ctrl = the other one than the panel says.</summary>
     private static bool BrushIsForeground(bool ctrl, bool alt)

@@ -1,0 +1,36 @@
+{
+  "id": "glitchbars",
+  "name": "Glitch Bars",
+  "description": "Digital compression block-glitch bars with RGB channel separation.",
+  "category": "Distort",
+  "shader": "glitchbars.hlsl",
+  "params": [
+    {
+      "name": "Glitch Amount",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Bar Count",
+      "default": 18,
+      "min": 4,
+      "max": 48,
+      "step": 1,
+      "unit": "",
+      "decimals": 0
+    },
+    {
+      "name": "Flicker Rate",
+      "default": 8,
+      "min": 1,
+      "max": 24,
+      "step": 1,
+      "unit": "Hz",
+      "decimals": 0
+    }
+  ]
+}

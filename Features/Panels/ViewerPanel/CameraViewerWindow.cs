@@ -20,7 +20,9 @@ using SparkyEdit.PlaybackPipeline.SceneComposition;
 using SparkyEdit.PlaybackPipeline.VideoAndImageDecoding;
 using SparkyEdit.Paths;
 using SparkyEdit.Tracking;
+using TimelineViewState = SparkyEdit.TimelinePanel.Features.TimelineViewState;
 using ParticleStyling = SparkyEdit.AssetPanel.ParticleStyling;
+using SharedTransformAsset = SparkyEdit.AssetPanel.SharedTransformAsset;
 using EffectMask = SparkyEdit.EffectsPanel.EffectMask;
 using RotoMask = SparkyEdit.RotoPanel.RotoMask;
 using RotoSession = SparkyEdit.RotoPanel.RotoSession;
@@ -70,6 +72,7 @@ public sealed partial class CameraViewerWindow : Border
     private double _engineInfoMs;        // when the info strip was last refreshed from the engine
     private int _lastSignature;    // hash of everything that decides the picture: frame, every layer (clip, source time, effects), proxies
     private bool _hasSignature;
+    private bool _showingNothing;
     private int _lastProxies; // hash of the proxy paths of the last request (a string was built every tick for it)
     private bool _retryFailed;
     private int _serial;          // number of the newest request
@@ -112,6 +115,8 @@ public sealed partial class CameraViewerWindow : Border
     private readonly ViewerHud _hud = new();            // the toolbar in the top left corner of the picture (drawn by the renderer, like the scene viewer's)
     private ViewerHudButton? _hudHover;
     private string _hudKey = string.Empty;
+    private bool _hudOver;                              // the mouse is over the toolbar (or its flyout)
+    private bool _hudMore;                              // the flyout of the toolbar buttons that do not fit is open
     private float _hudScale;
     private readonly PathOverlay _path = new();        // how the selected clips travel, drawn over the picture (Motion Path tool)
     private bool _pathMode;                             // the Motion Path tool is on: every move / turn / resize of a picture also keys its pose (Position, Rotation, Scale)
@@ -130,7 +135,7 @@ public sealed partial class CameraViewerWindow : Border
     private bool _pathGrabReset;                        // Alt+click on a handle: automatic again, on release
     private PathHover? _pathHover;                      // the point / handle under the mouse (it lights up)
     private (float X, float Y) _pathGrabAt;             // where the button went down
-    private const int HudToolbarId = 0, HudTipId = 4, HudPerfId = 5;
+    private const int HudToolbarId = 0, HudMoreId = 1, HudPivotSideId = 2, HudTipId = 4, HudPerfId = 5;
     private readonly ViewerToggle _moveToggle;
     private readonly ViewerToggle _resizeToggle;
     private readonly ViewerToggle _rotateToggle;
@@ -150,6 +155,9 @@ public sealed partial class CameraViewerWindow : Border
     private OverlayQuad[] _overlayCurrent = [];        // the controls that should be on screen now; a NEW array whenever they change (the renderer compares by reference)
     private double _lastPumpMs;                        // when a mouse move last drove a frame while dragging
     private long _workerShown;                         // pictures the worker really drew (counted on the worker thread)
+    private TimelineViewState? _scrubState;            // the timeline's view state as the last tick saw it; PumpScrub reads the playhead through it from the worker thread (two plain fields, a stale read is harmless)
+    private int _scrubAskedFrame = int.MinValue;       // the playhead frame the last tick looked at (answered, or found to need no new picture)
+    private int _scrubPumpPending;                     // 1 while a scrub tick is on its way to the UI thread
     private long _workerShownSeen;                     // ... of which the fps readout has counted so far
     private double _outcomeInfoMs;                     // when the info strip was last rewritten from a worker answer
 
@@ -187,6 +195,7 @@ public sealed partial class CameraViewerWindow : Border
         public double TurnedDegrees { get; set; }      // Rotate: total turn so far, unwrapped (several full turns are fine)
         public int Handle { get; init; } = -1;
         public bool Moved { get; set; }
+        public GroupDragState? Group { get; init; }                          // Edit group mode: the drag edits this shared transform instead of the clips (see CameraViewerWindow.Group.cs)
 
         // Median Point (Rotate on several clips): the clips turn around ONE pivot, so their Position changes too
         public bool Together { get; init; }
@@ -230,6 +239,7 @@ public sealed partial class CameraViewerWindow : Border
         public bool ShiftHeld { get; set; }                  // Pivot: Shift is down (the snap points show)
         public int SnapIndex { get; set; } = -1;             // Pivot: the snap point the pivot is on, -1 = free
         public Vector2 PivotScreenStart { get; init; }       // Pivot: where the pivot was on screen
+        public IReadOnlyList<PivotMemberStart>? PivotMembers { get; init; }   // Pivot: every element whose pivot moves with the mouse (one, or all the selected ones)
         public Vector3 BoxOpposite { get; init; }            // 3D resize: the fixed point (unit box coordinates) the object scales around
         public Homography? PlaneFromScreen { get; init; }     // 3D resize of a flat picture (3D image / video): window pixel -> the layer's 0..1 square (null: not that kind of drag)
         public Vector3? FixedLayer { get; init; }             // the same: the fixed (opposite) handle in the layer's own space (after its corner pin)
@@ -819,7 +829,7 @@ public sealed partial class CameraViewerWindow : Border
         }
     }
 
-    private System.Threading.Tasks.Task<FrameRgb?> CaptureUnmaskedFrameAsync(VideoSurface surface, Timeline timeline, Clip clip, int localFrame, System.Threading.CancellationToken ct, double? sourceSeconds = null)
+    internal System.Threading.Tasks.Task<FrameRgb?> CaptureUnmaskedFrameAsync(VideoSurface surface, Timeline timeline, Clip clip, int localFrame, System.Threading.CancellationToken ct, double? sourceSeconds = null)
     {
         var (scene, sources, srcW, srcH, uvToCanvas) = BuildUnmaskedClipScene(timeline, clip, localFrame, sourceSeconds);
 
@@ -1626,7 +1636,7 @@ public sealed partial class CameraViewerWindow : Border
 
     public CameraViewerWindow()
     {
-        Background = Brushes.Black;
+        Background = ThemeColors.Neutral[0];
         ClipToBounds = true;
 
         _message = new TextBlock
@@ -1641,7 +1651,7 @@ public sealed partial class CameraViewerWindow : Border
         };
         // A native window (the GPU surface) always covers Avalonia controls drawn over it, so the text lives in its own strip below
         _stage = new Grid();
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
         {
             _surface = new VideoSurface();
             _surface.StateChanged += OnSurfaceStateChanged;
@@ -1732,19 +1742,22 @@ public sealed partial class CameraViewerWindow : Border
         Current = this;
         SparkyContext.FocusedPanelChanged += OnFocusedPanelChanged;
         SparkyEdit.DepthPanel.DepthView.Changed += OnDepthViewChanged;
+        SparkyEdit.SlowMoPanel.SlowMoCache.Changed += OnSlowMoCacheChanged;
+        ThemeColors.Changed += OnThemeChanged;
         TrackingSession.Instance.PickingChanged += OnTrackPickingChanged;
         TrackingSession.Instance.Changed += OnTrackSessionChanged;
         RotoSession.Instance.Changed += OnRotoSessionChanged;
         PanelShortcuts.Register(_shortcuts);
-        if (OperatingSystem.IsWindows() && _surface != null)
+        if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && _surface != null)
         {
-            _worker = new PreviewWorker(_surface, OnPictureShown);
+            _worker = new PreviewWorker(_surface, OnPictureShown, OperatingSystem.IsLinux() ? PumpScrub : null);
             ImageTextureService.Instance.ImageReady += OnImageReady;   // a still image finished loading in the background: draw again
             TextRasterizer.LayoutReady += OnTextLayoutReady;           // a text look finished building in the background: draw again
             ContentMotionCache.Instance.Changed += OnMotionMeasured;   // Auto Motion Blur: the movement of a frame was measured in the background: draw again with the blur
             DiligentRenderer.PipelinesReady += OnPipelinesReady;       // an effect pipeline finished compiling in the background: the frame was drawn without it, draw again
         }
         _hasSignature = false;
+        _showingNothing = false;
         _gizmo = null;
         _gizmos = [];
         _overlayShown = false; // a new window has a new renderer: it holds no overlay yet
@@ -1785,12 +1798,14 @@ public sealed partial class CameraViewerWindow : Border
         PanelShortcuts.Unregister(_shortcuts);
         _shortcuts.SetHovered(false);
         SparkyContext.FocusedPanelChanged -= OnFocusedPanelChanged;
+        ThemeColors.Changed -= OnThemeChanged;
         TrackingSession.Instance.PickingChanged -= OnTrackPickingChanged;
         TrackingSession.Instance.Changed -= OnTrackSessionChanged;
         RotoSession.Instance.Changed -= OnRotoSessionChanged;
         SparkyEdit.AssetPanel.TextEditSession.End();
         _frameLoop = false;
         StopViewerPump();
+        SparkyEdit.Features.LiveGpuMonitor.SetActive(false);
         _topLevel = null;
         _timer.Stop();
         AbortDrag();
@@ -1798,14 +1813,16 @@ public sealed partial class CameraViewerWindow : Border
         _gizmos = [];
         _scene = null;
         _pointer = null;
+        _showingNothing = false;
         _engine?.Dispose();
         _engine = null;
         SparkyEdit.DepthPanel.DepthView.Changed -= OnDepthViewChanged;
-        if (OperatingSystem.IsWindows())
+        SparkyEdit.SlowMoPanel.SlowMoCache.Changed -= OnSlowMoCacheChanged;
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
             ImageTextureService.Instance.ImageReady -= OnImageReady;
         TextRasterizer.LayoutReady -= OnTextLayoutReady;
         ContentMotionCache.Instance.Changed -= OnMotionMeasured;
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
             DiligentRenderer.PipelinesReady -= OnPipelinesReady;
         _worker?.Dispose();
         _worker = null;
@@ -1823,6 +1840,8 @@ public sealed partial class CameraViewerWindow : Border
     /// <summary>The depth view was switched on / off, or the depth behind it changed (any thread): forget the signature so the frame is asked for again.</summary>
     private void OnDepthViewChanged() => _hasSignature = false;
 
+    private void OnSlowMoCacheChanged() => _hasSignature = false;
+
     /// <summary>A text look finished building on the glyph thread: the picture signature has not changed, so forget it and the next tick draws the frame again with the finished look.</summary>
     private void OnTextLayoutReady() => _hasSignature = false;
 
@@ -1837,6 +1856,7 @@ public sealed partial class CameraViewerWindow : Border
     {
         _retryFailed = true;
         _hasSignature = false;
+        _showingNothing = false;
     }
 
     private void Tick()
@@ -1860,8 +1880,9 @@ public sealed partial class CameraViewerWindow : Border
 
     private void TickCore()
     {
+        using var _ = SparkyEdit.Dev.Perf.PerfRecorder.Span("Viewer.TickCore");
         UpdateFps(false);
-        if (OperatingSystem.IsWindows() && SparkyEdit.Features.ExportJob.IsRunning)
+        if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) && SparkyEdit.Features.ExportJob.IsRunning)
             return; // an export is drawing through the surface: the viewer waits
         using (SelectLog.Time("Tick: PumpFrame"))
             PlaybackManager.Instance.PumpFrame(); // advance the playhead in step with the display, not with the uneven playback timer
@@ -1887,6 +1908,8 @@ public sealed partial class CameraViewerWindow : Border
 
         // While the needle is being dragged the engine playhead only moves on release, so follow the preview frame
         int frame = context.ActiveState is { IsScrubbing: true } state ? state.PlayheadFramePreview : timeline.PlayheadPosition;
+        Volatile.Write(ref _scrubState, context.ActiveState);
+        Volatile.Write(ref _scrubAskedFrame, frame);
 
         // Hear the audio at the playhead while scrubbing / stepping (a short burst per move; playback has its own clock)
         using (SelectLog.Time("Tick: ScrubAudio"))
@@ -1964,6 +1987,10 @@ public sealed partial class CameraViewerWindow : Border
             hash.Add(rl.SourceSeconds);
             hash.Add(rl.Phase); // a transition added, resized or switched to another look re-plans / redraws the frame
             hash.Add(rl.Clip.Effects?.ContentHash ?? 0);
+            hash.Add(SparkyEdit.PlaybackPipeline.SceneComposition.LinkResolver.SignatureOf(rl.Clip)); // a Link follows ANOTHER clip: an edit of that clip redraws this one
+            hash.Add(rl.Clip.SharedTransform?.Id ?? 0);
+            hash.Add((int?)rl.Clip.SharedTransform?.PivotMode ?? 0); // Median Point / Individual Origins changes how the group draws its members
+            hash.Add(rl.Clip.SharedTransform?.Effects?.ContentHash ?? 0); // the group's movement is part of how this clip looks: an edit of it (Effect Controls, a drag, undo) redraws the frame
             hash.Add(SparkyEdit.TimelinePanel.Core.TextTransitions.SignatureOf(rl.Clip)); // a text transition added, resized or switched to another preset redraws the frame
             if (rl.Parents != null)
             {
@@ -1972,6 +1999,17 @@ public sealed partial class CameraViewerWindow : Border
                     hash.Add(parent.Clip);
                     hash.Add(parent.Phase);
                     hash.Add(parent.Clip.Effects?.ContentHash ?? 0);
+                    hash.Add(SparkyEdit.PlaybackPipeline.SceneComposition.LinkResolver.SignatureOf(parent.Clip));
+                }
+            }
+            if (rl.Adjustments != null)
+            {
+                foreach (NestedAdjustment adj in rl.Adjustments)
+                {
+                    hash.Add(adj.Clip);
+                    hash.Add(adj.Frame);
+                    hash.Add(adj.Clip.Effects?.ContentHash ?? 0);
+                    hash.Add(SparkyEdit.PlaybackPipeline.SceneComposition.LinkResolver.SignatureOf(adj.Clip));
                 }
             }
             proxies.Add(LayerSource.ProxyPathOf(rl.Asset), StringComparer.OrdinalIgnoreCase);
@@ -1985,6 +2023,7 @@ public sealed partial class CameraViewerWindow : Border
                 hash.Add(text.RenderKey);         // an edited text is another picture
             if (rl.Asset is SparkyEdit.AssetPanel.ImageAsset { ParticleJson: not null } particles)
                 hash.Add(particles.ParticleJson); // an edited particle emitter is another picture
+            hash.Add(SparkyEdit.PlaybackPipeline.SceneComposition.SceneBuilder.PbrMaterialSignature(rl.Clip));
         }
         int proxyKey = proxies.ToHashCode();
         int signature = hash.ToHashCode();
@@ -2010,11 +2049,11 @@ public sealed partial class CameraViewerWindow : Border
         // No layers is only "nothing to show" without a Sky clip: a Sky paints the backdrop and the weather by itself (a camera + sky timeline is a picture)
         if (scene.Layers.Count == 0 && scene.Environment.Sky == null)
         {
-            FlushOverlay();
+            bool overlayFlushed = FlushOverlay();
             string? message = resolved.Unsupported.Count > 0
                 ? $"{resolved.Unsupported[0].Type} clips cannot be previewed yet."
                 : null;
-            ShowNothing(worker, message, time);
+            ShowNothing(worker, message, time, overlayFlushed);
             return;
         }
 
@@ -2022,6 +2061,7 @@ public sealed partial class CameraViewerWindow : Border
         foreach (RenderLayer rl in scene.Layers)
             sources.Add(LayerSource.From(rl.Source, PreferProxy));
 
+        _showingNothing = false;
         _serial++;
         worker.Request(new PreviewRequest(_serial, frame, scene, sources, _retryFailed, _overlayCurrent));
         _retryFailed = false;
@@ -2046,10 +2086,12 @@ public sealed partial class CameraViewerWindow : Border
             {
                 _engine.Stop();
                 _hasSignature = false; // the normal path draws the picture at the playhead again
+                _showingNothing = false;
                 _serial++;
             }
             return false;
         }
+        _showingNothing = false;
 
         _engine ??= new PlaybackEngine(surface);
         if (!_engine.Running)
@@ -2079,7 +2121,7 @@ public sealed partial class CameraViewerWindow : Border
             _engineInfoMs = now;
             string layers = info.Layers > 1 ? $"{info.Layers} layers\n" : string.Empty;
             string backend = surface.BackendName.Length > 0 ? $"\n{surface.BackendName}, zero copy" : "\nzero copy";
-            _perfInfo = $"{layers}{info.AssetName} ({(info.UsedProxy ? "proxy" : "original")})\ndecode {info.DecodeMs} ms\npresent {info.RenderMs:0.0} ms\nGPU {info.Decoder}{backend}";
+            _perfInfo = $"{layers}prepare {info.DecodeMs} ms\npresent {info.RenderMs:0.0} ms\nGPU {info.Decoder}{backend}";
         }
         return true;
     }
@@ -2088,8 +2130,10 @@ public sealed partial class CameraViewerWindow : Border
 
     private void ClickHud(ViewerHudButton button)
     {
+        _hudMore = button == ViewerHudButton.More && !_hudMore; // the flyout of the hidden buttons: "more" toggles it, any other button closes it
         switch (button)
         {
+            case ViewerHudButton.More: break;
             case ViewerHudButton.Move: ScreenControls ^= ScreenElementControlType.Move; break;
             case ViewerHudButton.Resize: ScreenControls ^= ScreenElementControlType.Resize; break;
             case ViewerHudButton.Rotate: ScreenControls ^= ScreenElementControlType.Rotate; break;
@@ -2109,6 +2153,15 @@ public sealed partial class CameraViewerWindow : Border
             case ViewerHudButton.ShapeBox: SetEmitterShape(ParticleEmitterShape.Box); break;
             case ViewerHudButton.ShapeSphere: SetEmitterShape(ParticleEmitterShape.Sphere); break;
             case ViewerHudButton.ShapeCone: SetEmitterShape(ParticleEmitterShape.Cone); break;
+            case ViewerHudButton.Group:
+                EditGroup = !EditGroup;
+                break;
+            case ViewerHudButton.PivotElement:
+                SetPivotTarget(false);
+                break;
+            case ViewerHudButton.PivotShared:
+                SetPivotTarget(true);
+                break;
             case ViewerHudButton.PivotMode:
                 PivotPoint = PivotPoint == TransformPivotPoint.IndividualOrigins ? TransformPivotPoint.BoundingBoxCenter : TransformPivotPoint.IndividualOrigins;
                 break;
@@ -2125,13 +2178,15 @@ public sealed partial class CameraViewerWindow : Border
     private void UpdateHud(VideoSurface surface)
     {
         float scale = surface.PixelScale > 0f ? surface.PixelScale : 1f;
-        ViewerHudState state = new(_controls, _pivot == TransformPivotPoint.BoundingBoxCenter, _transformSpace == TransformSpace.Local, _snapping, _hudHover, _pathMode, _pathRound, _pathEdit, ViewerGizmo.ViewZoom != 1.0 || ViewerGizmo.ViewPanX != 0.0 || ViewerGizmo.ViewPanY != 0.0, _particleMode, _emitters.Count > 0 ? (int)_emitters[0].Look.Shape : -1, _maskMode, _masks.Count > 0 ? _masks[0].Mode : -1, _trackMode);
-        string key = state.Key + "|" + scale;
+        ViewerHudState state = new(_controls, _pivot == TransformPivotPoint.BoundingBoxCenter, _transformSpace == TransformSpace.Local, _snapping, _hudHover, _pathMode, _pathRound, _pathEdit, ViewerGizmo.ViewZoom != 1.0 || ViewerGizmo.ViewPanX != 0.0 || ViewerGizmo.ViewPanY != 0.0, _particleMode, _emitters.Count > 0 ? (int)_emitters[0].Look.Shape : -1, _maskMode, _masks.Count > 0 ? _masks[0].Mode : -1, _trackMode, _hudMore, (int)(surface.PixelSize.Height / scale), SparkyEdit.SceneViewerPanel.HudTheme.Opacity(_hudOver || _hudMore), Group: GroupHudState(), PivotTarget: PivotTargetHudState());
+        string key = state.Key + "|" + scale + "|" + ThemeColors.IsLight;
         bool changed = false;
         if (key != _hudKey)
         {
             _hudKey = key;
+            ApplySurroundColor(surface);
             _hud.BuildToolbar(state, scale);
+            _hud.BuildPivotSide(state, scale);
             _hud.BuildTip(state, scale);
             changed = true;
         }
@@ -2140,10 +2195,25 @@ public sealed partial class CameraViewerWindow : Border
         int gap = (int)(8 * scale);
         int origin = (int)(12 * scale);
         changed |= PlaceHud(_hud.Toolbar, origin, origin);
+
+        // the flyout of the buttons that do not fit: right of the toolbar, level with the "more" button
+        float tipLeft = origin + _hud.Toolbar.Width + gap;
+        // the Pivot tool's side panel (element pivot | shared transform pivot): right of the toolbar, at its top
+        if (_hud.PivotSide.Present)
+        {
+            changed |= PlaceHud(_hud.PivotSide, (int)tipLeft, origin);
+            tipLeft += _hud.PivotSide.Width + gap;
+        }
+        if (_hud.More.Present && _hud.TryGetRect(ViewerHudButton.More, out _, out float moreY, out _, out _))
+        {
+            int moreTop = Math.Clamp((int)moreY, gap, Math.Max(gap, surface.PixelSize.Height - _hud.More.Height - gap));
+            changed |= PlaceHud(_hud.More, (int)tipLeft, moreTop);
+            tipLeft += _hud.More.Width + gap;
+        }
         if (_hud.Tip.Present && state.Hover is { } hovered && _hud.TryGetRect(hovered, out float bx, out float by, out float bw, out float bh))
         {
-            // a toolbar button: the tooltip goes right of the toolbar
-            float left = origin + _hud.Toolbar.Width + gap;
+            // a toolbar button: the tooltip goes right of the toolbar (and of the flyout when it is out)
+            float left = tipLeft;
             int ph = surface.PixelSize.Height;
             int ty = Math.Clamp((int)(by + bh / 2f - _hud.Tip.Height / 2f), gap, Math.Max(gap, ph - _hud.Tip.Height - gap));
             changed |= PlaceHud(_hud.Tip, (int)left, ty);
@@ -2152,36 +2222,49 @@ public sealed partial class CameraViewerWindow : Border
         // performance overlay (Settings > Viewer), top right corner
         if (SparkyEdit.Features.SettingsStore.Instance.Current.ShowViewportPerformance)
         {
+            SparkyEdit.Features.LiveGpuMonitor.SetActive(true);
             string fps = _fpsText.Text ?? string.Empty;
-            string perfKey = fps + "\n" + _perfInfo + "|" + scale;
+            string gpuLine = SparkyEdit.Features.LiveGpuMonitor.Summary;
+            string perfInfo = string.IsNullOrEmpty(gpuLine)
+                ? _perfInfo
+                : (string.IsNullOrEmpty(_perfInfo) ? gpuLine : _perfInfo + "\n" + gpuLine);
+            string perfKey = fps + "\n" + perfInfo + "|" + scale + "|" + ThemeColors.IsLight;
             double nowMs = _fpsClock.Elapsed.TotalMilliseconds;
             if (perfKey != _perfKey && (!_hud.Perf.Present || nowMs - _perfBuiltMs >= 250.0))
             {
                 _perfKey = perfKey;
                 _perfBuiltMs = nowMs;
-                _hud.BuildPerf(fps, _perfInfo, scale);
+                _hud.BuildPerf(fps, perfInfo, scale);
                 changed = true;
             }
             if (_hud.Perf.Present)
                 changed |= PlaceHud(_hud.Perf, Math.Max(0, surface.PixelSize.Width - _hud.Perf.Width - origin), origin);
         }
-        else if (_hud.Perf.Present)
+        else
         {
-            _hud.HidePerf();
-            _perfKey = string.Empty;
-            changed = true;
+            SparkyEdit.Features.LiveGpuMonitor.SetActive(false);
+            if (_hud.Perf.Present)
+            {
+                _hud.HidePerf();
+                _perfKey = string.Empty;
+                changed = true;
+            }
         }
 
-        if (!changed && !_hud.Toolbar.Upload && !_hud.Tip.Upload && !_hud.Perf.Upload && !_hud.Toolbar.Remove && !_hud.Tip.Remove && !_hud.Perf.Remove)
+        if (!changed && !_hud.Toolbar.Upload && !_hud.More.Upload && !_hud.More.Remove && !_hud.PivotSide.Upload && !_hud.PivotSide.Remove && !_hud.Tip.Upload && !_hud.Perf.Upload && !_hud.Toolbar.Remove && !_hud.Tip.Remove && !_hud.Perf.Remove)
             return;
 
         // What changed is copied now and handed to the render thread: the UI thread never waits for a frame that is being decoded there
         SparkyEdit.SceneViewerPanel.HudOp toolbarOp = SparkyEdit.SceneViewerPanel.HudOp.Take(_hud.Toolbar);
+        SparkyEdit.SceneViewerPanel.HudOp moreOp = SparkyEdit.SceneViewerPanel.HudOp.Take(_hud.More);
+        SparkyEdit.SceneViewerPanel.HudOp pivotSideOp = SparkyEdit.SceneViewerPanel.HudOp.Take(_hud.PivotSide);
         SparkyEdit.SceneViewerPanel.HudOp tipOp = SparkyEdit.SceneViewerPanel.HudOp.Take(_hud.Tip);
         SparkyEdit.SceneViewerPanel.HudOp perfOp = SparkyEdit.SceneViewerPanel.HudOp.Take(_hud.Perf);
         surface.PostToRenderer(r =>
         {
             toolbarOp.Apply(r, HudToolbarId);
+            moreOp.Apply(r, HudMoreId);
+            pivotSideOp.Apply(r, HudPivotSideId);
             tipOp.Apply(r, HudTipId);
             perfOp.Apply(r, HudPerfId);
         });
@@ -2247,7 +2330,17 @@ public sealed partial class CameraViewerWindow : Border
             _rotoBrushTarget = RotoBrushActive ? BuildRotoBrushTarget(scene, width, height, scrub) : null;
             _tracks = TracksWanted ? BuildTracks(scene, width, height, scrub) : [];
             if (!_particleMode && !_maskMode && !_trackMode && !RotoActive && _eyeSample == null && !KeyBrushActive && (_controls != ScreenElementControlType.None || (_modalKind != ScreenElementControlType.None && !_pathModal)) && !_pathEdit)
-                next = ViewerGizmo.FindAll(scene, width, height, _drag?.ClipIds, _pivot, _transformSpace, _boxMemory, scrub);
+            {
+                // Edit group mode: one box around every member of the selected group (axis aligned: the group's own turn is not the box's), with the group's pivot
+                SharedTransformAsset? groupMode = GroupModeAsset;
+                IReadOnlySet<int>? only = _drag?.ClipIds ?? (groupMode != null ? GroupMemberIds(groupMode) : null);
+                next = ViewerGizmo.FindAll(scene, width, height, only, groupMode != null ? TransformPivotPoint.IndividualOrigins : _pivot, _transformSpace, _boxMemory, scrub);
+                if (groupMode != null)
+                    AttachGroupPivot(next, groupMode, scene.Frame);
+                // Median Point shared transforms with the Pivot tool on: show (and let the mouse drag) the anchor they turn about, in group mode or not
+                if (groupMode == null)
+                    AttachSharedPivot(next, scene.Frame);
+            }
         }
 
         // Not handed to the renderer here: that would make the UI thread wait for the frame the worker is drawing right now (one lock), and the
@@ -2588,6 +2681,11 @@ public sealed partial class CameraViewerWindow : Border
                 ClickHud(button);
             return false;
         }
+        if (_hudMore)
+        {
+            _hudMore = false; // a click on the picture closes the flyout (and goes on)
+            _hudKey = string.Empty;
+        }
         if (_drag != null || _pick != null || SessionManager.Instance.IsActive)
             return false; // never cancel somebody else's drag by starting ours
         if (PlaybackManager.Instance.IsPlaying)
@@ -2866,6 +2964,13 @@ public sealed partial class CameraViewerWindow : Border
 
     private bool BeginDragCore(ViewerGizmo gizmo, ScreenElementControlType type, int handle, SurfacePointer pointer, bool aboutPivot = false)
     {
+        // Edit group mode: the controls of a shared transform's members move the GROUP. Also the Pivot tool on a Median Point group: its one anchor is the group's.
+        SharedTransformAsset? groupShared = GroupModeAsset;
+        if (groupShared == null && _pivotShared && type == ScreenElementControlType.Pivot && GroupOf(gizmo) is { PivotMode: SparkyEdit.AssetPanel.SharedPivotMode.Median } medianGroup)
+            groupShared = medianGroup;
+        if (groupShared != null && ReferenceEquals(GroupOf(gizmo), groupShared))
+            return BeginGroupDrag(gizmo, groupShared, type, handle, pointer);
+
         EffectRef transform = EffectRegistry.Transform.Ref;
         string key = type switch
         {
@@ -2876,15 +2981,31 @@ public sealed partial class CameraViewerWindow : Border
             _ => "position",
         };
 
-        // Every selected clip is edited together, each from its OWN start value (so a group moves / scales / turns relative to where each clip is)
+        // Every selected clip is edited together, each from its OWN start value (so a group moves / scales / turns relative to where each clip is).
+        // The Pivot is the exception: with several clips selected each one has its own pivot marker, and the one under the mouse moves ALONE.
+        GizmoMember primaryMember = gizmo.Members[0];
+        IReadOnlyList<GizmoMember> editMembers = gizmo.Members;
+        if (type == ScreenElementControlType.Pivot && gizmo.IsGroup)
+        {
+            float nearest = float.MaxValue;
+            foreach (GizmoMember m in gizmo.Members)
+            {
+                if (m.Info?.Pivot is { } at && Vector2.DistanceSquared(at, new Vector2(pointer.X, pointer.Y)) < nearest)
+                {
+                    nearest = Vector2.DistanceSquared(at, new Vector2(pointer.X, pointer.Y));
+                    primaryMember = m;
+                }
+            }
+            editMembers = [primaryMember];
+        }
         List<Clip> clips = [];
         Dictionary<int, ParamValue> starts = [];
-        foreach (GizmoMember m in gizmo.Members)
+        foreach (GizmoMember m in editMembers)
         {
             clips.Add(m.Clip);
             starts[m.Clip.Id] = ClipEffects.Get(m.Clip.Effects, transform, key, m.LocalFrame);
         }
-        ParamValue start = starts[gizmo.Clip.Id];
+        ParamValue start = starts[primaryMember.Clip.Id];
         HashSet<int> ids = [.. starts.Keys];
 
         // The same session the Position / Scale / Rotation field of the Effect Controls panel uses while it is dragged: the viewer and the panel show the
@@ -2928,15 +3049,37 @@ public sealed partial class CameraViewerWindow : Border
 
         if (type == ScreenElementControlType.Pivot)
         {
-            GizmoMember member = gizmo.Members[0];
-            if (member.Info is not { Pivot: { } pivotScreen })
+            GizmoMember member = primaryMember;
+            // Only the pivot that was grabbed moves (see above). A member of a shared transform is drawn with the group's turn / scale on top of its own,
+            // so the mouse's move on screen has to be taken back through the group's linear part to get the move in the element's own space.
+            int sceneFrame = _scene?.Frame ?? Commands.PlayheadFrame;
+            List<PivotMemberStart> pivotMembers = [];
+            foreach (GizmoMember m in editMembers)
+            {
+                if (m.Info is not { Pivot: { } memberScreen } memberInfo)
+                    continue;
+                Matrix4x4 groupInverse = Matrix4x4.Identity;
+                if (SharedTransformMatrix.At(m.Clip, sceneFrame, memberInfo.CanvasW, memberInfo.CanvasH, memberInfo.Flat) is { } groupMatrix)
+                {
+                    Matrix4x4 linear = groupMatrix;
+                    linear.M41 = linear.M42 = linear.M43 = 0f;
+                    if (!Matrix4x4.Invert(linear, out groupInverse))
+                        groupInverse = Matrix4x4.Identity;
+                }
+                pivotMembers.Add(new PivotMemberStart(m, memberScreen, starts[m.Clip.Id],
+                    ClipEffects.Get(m.Clip.Effects, transform, "position", m.LocalFrame),
+                    ClipEffects.Get(m.Clip.Effects, transform, "scale", m.LocalFrame),
+                    ClipEffects.Get(m.Clip.Effects, transform, "rotation", m.LocalFrame),
+                    groupInverse));
+            }
+            if (member.Info is not { Pivot: { } pivotScreen } || pivotMembers.Count == 0)
             {
                 Commands.EndScrub(false);
                 return false;
             }
             _drag = new GizmoDrag
             {
-                PrimaryId = gizmo.Clip.Id,
+                PrimaryId = member.Clip.Id,
                 ClipIds = ids,
                 Starts = starts,
                 ControlType = ScreenElementControlType.Pivot,
@@ -2950,6 +3093,7 @@ public sealed partial class CameraViewerWindow : Border
                 ScaleStart = ClipEffects.Get(member.Clip.Effects, transform, "scale", member.LocalFrame),
                 RotationStart = ClipEffects.Get(member.Clip.Effects, transform, "rotation", member.LocalFrame),
                 PivotScreenStart = pivotScreen,
+                PivotMembers = pivotMembers,
             };
             return true;
         }
@@ -3601,41 +3745,66 @@ public sealed partial class CameraViewerWindow : Border
     /// </summary>
     private static void MovePivot(GizmoDrag drag, SurfacePointer pointer)
     {
-        MemberSpace info = drag.Member!.Info!;
-        bool flat = info.Flat;
+        IReadOnlyList<PivotMemberStart> members = drag.PivotMembers!;
         Vector2 mouse = new(pointer.X, pointer.Y);
+        Vector2 mouseMoved = mouse - new Vector2(drag.Start.X, drag.Start.Y);
         drag.ShiftHeld = pointer.Shift;
         drag.SnapIndex = -1;
+        // Shift snaps to the box's corners / middles: that is one element's box, so only with one element
+        int snap = pointer.Shift && members.Count == 1 ? drag.Gizmo.NearestSnap(mouse) : -1;
 
-        Matrix4x4 scaleRotation = ViewerMath.ScaleRotationMatrix(drag.ScaleStart, drag.RotationStart, flat);
-        Vector3 startAnchor = ViewerMath.AnchorToLayer(drag.AnchorStart, info.LayerW, info.LayerH, flat);
-        Vector3 newAnchor;
-        int snap = pointer.Shift ? drag.Gizmo.NearestSnap(mouse) : -1;
-        if (snap >= 0)
+        Dictionary<int, ParamValue> anchors = new(members.Count), positions = new(members.Count);
+        ParamValue primary = default;
+        bool primarySet = false, allFlat = true;
+        foreach (PivotMemberStart m in members)
         {
-            drag.SnapIndex = snap;
-            newAnchor = ViewerMath.AnchorToLayer(info.Snaps[snap].Anchor, info.LayerW, info.LayerH, flat);
-        }
-        else
-        {
-            Vector3 from = info.PivotWorld;
-            Vector3 target = info.Map.FromWindow(drag.PivotScreenStart + (mouse - new Vector2(drag.Start.X, drag.Start.Y)), from.Z);
-            if (!Matrix4x4.Invert(scaleRotation, out Matrix4x4 inverse))
-                return; // scaled to nothing: no way to tell where a pixel is in the layer
-            newAnchor = startAnchor + Vector3.TransformNormal(target - from, inverse);
-        }
+            MemberSpace info = m.Member.Info!;
+            bool flat = info.Flat;
+            allFlat &= flat;
 
-        Vector3 movedInWorld = Vector3.TransformNormal(newAnchor - startAnchor, scaleRotation);
-        ParamValue anchor = ViewerMath.LayerToAnchor(newAnchor, drag.AnchorStart, info.LayerW, info.LayerH, flat);
-        Vector3 positionWorld = ViewerMath.PositionToWorld(drag.PositionStart, info.CanvasW, info.CanvasH, flat) + movedInWorld;
-        ParamValue position = ViewerMath.WorldToPosition(positionWorld, drag.PositionStart, info.CanvasW, info.CanvasH, flat);
+            Matrix4x4 scaleRotation = ViewerMath.ScaleRotationMatrix(m.Scale, m.Rotation, flat);
+            Vector3 startAnchor = ViewerMath.AnchorToLayer(m.Anchor, info.LayerW, info.LayerH, flat);
+            Vector3 newAnchor;
+            if (snap >= 0)
+            {
+                drag.SnapIndex = snap;
+                newAnchor = ViewerMath.AnchorToLayer(info.Snaps[snap].Anchor, info.LayerW, info.LayerH, flat);
+            }
+            else
+            {
+                // Where the pivot is on screen now (the pointer's move added to where it began), as a move in the world; the shared transform's turn / scale is taken back out of it
+                Vector3 from = info.PivotWorld;
+                Vector3 target = info.Map.FromWindow(m.ScreenStart + mouseMoved, from.Z);
+                Vector3 ownMove = Vector3.TransformNormal(target - from, m.GroupInverse);
+                if (flat)
+                    ownMove.Z = 0f;
+                if (!Matrix4x4.Invert(scaleRotation, out Matrix4x4 inverse))
+                    continue; // scaled to nothing: no way to tell where a pixel is in the layer
+                newAnchor = startAnchor + Vector3.TransformNormal(ownMove, inverse);
+            }
 
-        Components mask = flat ? Components.X | Components.Y : Components.X | Components.Y | Components.Z;
-        int id = drag.PrimaryId;
-        Commands.UpdateScrubPerClip(
-            new Dictionary<int, ParamValue> { [id] = anchor }, anchor, mask,
-            new ScrubCompanion("position", mask, new Dictionary<int, ParamValue> { [id] = position }));
+            Vector3 movedInWorld = Vector3.TransformNormal(newAnchor - startAnchor, scaleRotation);
+            ParamValue anchor = ViewerMath.LayerToAnchor(newAnchor, m.Anchor, info.LayerW, info.LayerH, flat);
+            Vector3 positionWorld = ViewerMath.PositionToWorld(m.Position, info.CanvasW, info.CanvasH, flat) + movedInWorld;
+            int id = m.Member.Clip.Id;
+            anchors[id] = anchor;
+            positions[id] = ViewerMath.WorldToPosition(positionWorld, m.Position, info.CanvasW, info.CanvasH, flat);
+            if (!primarySet || id == drag.PrimaryId)
+            {
+                primary = anchor;
+                primarySet = true;
+            }
+        }
+        if (anchors.Count == 0)
+            return;
+
+        // The picture stays where it is: Position moves by what the Anchor Point moved
+        Components mask = allFlat ? Components.X | Components.Y : Components.X | Components.Y | Components.Z;
+        Commands.UpdateScrubPerClip(anchors, primary, mask, new ScrubCompanion("position", mask, positions));
     }
+
+    /// <summary>One element of a pivot drag as it was when the drag began.</summary>
+    private sealed record PivotMemberStart(GizmoMember Member, Vector2 ScreenStart, ParamValue Anchor, ParamValue Position, ParamValue Scale, ParamValue Rotation, Matrix4x4 GroupInverse);
 
     /// <summary>Sends the drag's new value to the scrub session: one value for a single clip, one value per clip (each from its own start) for a group.</summary>
     private static void PushDrag(GizmoDrag drag, Components mask, Func<ParamValue, ParamValue> change)
@@ -3820,7 +3989,7 @@ public sealed partial class CameraViewerWindow : Border
             if (_pathMode && surface != null)
                 UpdatePathHover(surface, pointer);
             // over the toolbar: its button lights up and the picture's controls stay out of it
-            _hud.HitToolbar(pointer.X, pointer.Y, out ViewerHudButton? overButton);
+            _hudOver = _hud.HitToolbar(pointer.X, pointer.Y, out ViewerHudButton? overButton);
             _hudHover = overButton;
             if (surface != null && _hud.HitToolbar(pointer.X, pointer.Y, out _))
             {
@@ -3909,6 +4078,12 @@ public sealed partial class CameraViewerWindow : Border
             return;
         drag.Moved = true;
         _guides.Clear();
+        if (drag.Group != null)
+        {
+            UpdateGroupDrag(drag, pointer);
+            PumpDrag();
+            return;
+        }
         bool local = _transformSpace == TransformSpace.Local;
 
         if (drag.ControlType == ScreenElementControlType.Rotate && drag.Handle is ViewerGizmo.YawHandle or ViewerGizmo.PitchHandle)
@@ -4190,7 +4365,7 @@ public sealed partial class CameraViewerWindow : Border
         SelectClipIds(ids);
     }
 
-    /// <summary>Ctrl+Shift+A in the viewport: no picture is selected (the same as a click on empty space).</summary>
+    /// <summary>Ctrl+Shift+A in the viewport: no picture is selected.</summary>
     public void DeselectInViewport() => SelectClipIds([]);
 
     /// <summary>Makes exactly these clips the selection (one engine change); clips and gaps / cuts are never selected together.</summary>
@@ -4219,8 +4394,8 @@ public sealed partial class CameraViewerWindow : Border
     }
 
     /// <summary>
-    /// A click or a marquee ends: plain replaces the selection, Shift adds to it, Ctrl toggles. A plain click on empty space (or a plain marquee
-    /// that touches nothing) clears it. One engine change for all clips.
+    /// A click or a marquee ends: plain replaces the selection, Shift adds to it, Ctrl toggles. The selection is kept by a plain click on empty
+    /// space (or a plain marquee that touches nothing) and by a plain click on a picture that is already selected. One engine change for all clips.
     /// </summary>
     private static void ApplyPick(PickState pick)
     {
@@ -4234,6 +4409,10 @@ public sealed partial class CameraViewerWindow : Border
         {
             picked.Add(pick.HitClip.Id);
         }
+
+        // Only the timeline (or a deselect shortcut) clears the selection: clicking around in here never loses it
+        if (!pick.Start.Ctrl && !pick.Start.Shift && (picked.Count == 0 || (!pick.Active && picked.IsSubsetOf(pick.Initial))))
+            return;
 
         HashSet<int> result;
         if (pick.Start.Ctrl)
@@ -4468,6 +4647,12 @@ public sealed partial class CameraViewerWindow : Border
             return;
         _drag = null;
         _guides.Clear();
+        if (drag.Group != null)
+        {
+            EndGroupDrag(drag);
+            DragDiag.End();
+            return;
+        }
         if (_pathMode && drag.Moved && (drag.ControlType is ScreenElementControlType.Move or ScreenElementControlType.Resize or ScreenElementControlType.Rotate))
         {
             // Motion Path tool: the placement keys the whole pose at the playhead (and the pose it had before, if this is its first move), in the same undo step
@@ -4504,6 +4689,7 @@ public sealed partial class CameraViewerWindow : Border
         _pathBand = null;
         if (_drag == null)
             return;
+        CancelGroupDrag(_drag);
         _drag = null;
         _guides.Clear();
         Commands.EndScrub(false);
@@ -4515,6 +4701,7 @@ public sealed partial class CameraViewerWindow : Border
         _pointer = null;
         _shortcuts.SetHovered(false);
         _hudHover = null;
+        _hudOver = false;
         _hoverHit = (ScreenElementControlType.None, -1);
         _pathHover = null;
         PumpDrag(); // take the highlight off now
@@ -4874,6 +5061,7 @@ public sealed partial class CameraViewerWindow : Border
         }
         if (_drag == null)
             return;
+        CancelGroupDrag(_drag);
         _drag = null;
         _guides.Clear();
         _surface?.EndCapture();
@@ -4884,15 +5072,21 @@ public sealed partial class CameraViewerWindow : Border
     #endregion
 
     /// <summary>Black (or a message): nothing to decode, and answers still on their way are older than this.</summary>
-    private void ShowNothing(PreviewWorker worker, string? message, string? time)
+    private void ShowNothing(PreviewWorker worker, string? message, string? time, bool forceClear = false)
     {
         if (_engine is { Running: true })
             _engine.Stop();
         _serial++;
         _shownSerial = _serial;
         worker.Cancel();
-        _surface?.Clear();
-        _message.Text = message ?? string.Empty;
+        if (!_showingNothing || forceClear)
+        {
+            _surface?.Clear();
+            _showingNothing = true;
+        }
+        string nextMsg = message ?? string.Empty;
+        if (_message.Text != nextMsg)
+            _message.Text = nextMsg;
         _perfInfo = string.Empty;
     }
 
@@ -4904,6 +5098,39 @@ public sealed partial class CameraViewerWindow : Border
         Volatile.Write(ref _outcome, outcome);
         if (Interlocked.Exchange(ref _outcomePosted, 1) == 0)
             Dispatcher.UIThread.Post(ApplyOutcome, DispatcherPriority.Render);
+        if (OperatingSystem.IsLinux())
+            PumpScrub();
+    }
+
+    /// <summary>
+    /// Linux, while the playhead is being scrubbed: asks the UI thread for the next picture as soon as the worker starts / finishes one, instead of waiting for Avalonia's next frame
+    /// callback (about one per display frame, 90-100 a second here, which capped the scrub at that many pictures however fast the worker is). Windows has its own refresh pump
+    /// (TouchViewerPump). Pulled by the worker, so the UI thread plans pictures exactly as fast as they are drawn: one tick in flight at a time, newest playhead wins, and nothing runs
+    /// while the playhead stands still (the frame callback keeps its usual job of catching every other change). Called on the worker thread.
+    /// </summary>
+    private void PumpScrub()
+    {
+        TimelineViewState? state = Volatile.Read(ref _scrubState);
+        if (state is not { IsScrubbing: true } || state.PlayheadFramePreview == Volatile.Read(ref _scrubAskedFrame))
+            return;
+        if (Interlocked.Exchange(ref _scrubPumpPending, 1) != 0)
+            return;
+        long devPosted = SparkyEdit.Dev.DevProbe.Begin(); // dev benchmark only
+        Dispatcher.UIThread.Post(() =>
+        {
+            SparkyEdit.Dev.DevProbe.End("viewer.pump-latency (post -> tick starts on the UI thread)", devPosted);
+            long devTick = SparkyEdit.Dev.DevProbe.Begin();
+            try
+            {
+                if (_frameLoop && !PlaybackManager.Instance.IsPlaying)
+                    Tick();
+            }
+            finally
+            {
+                Volatile.Write(ref _scrubPumpPending, 0);
+                SparkyEdit.Dev.DevProbe.End("viewer.pump-tick (Tick on the UI thread)", devTick);
+            }
+        }, DispatcherPriority.Render);
     }
 
     /// <summary>UI thread: the worker drew a frame (the picture is already on screen); update the info strip and the fps readout.</summary>
@@ -4944,7 +5171,7 @@ public sealed partial class CameraViewerWindow : Border
             string backend = _surface is { BackendName.Length: > 0 } ? $"\n{_surface.BackendName}, zero copy" : "\nzero copy";
             string layers = outcome.Layers > 1 ? $"{outcome.Layers} layers\n" : string.Empty;
             string gpu = _surface?.DecoderName ?? string.Empty;
-            _perfInfo = $"{layers}{summary.TopAsset ?? "Sky"} ({(summary.TopUsedProxy ? "proxy" : "original")})\ndecode {summary.DecodeMs} ms\nshow {outcome.ShowMs:0.0} ms\nGPU {gpu}{backend}";
+            _perfInfo = $"{layers}prepare {summary.DecodeMs} ms\nshow {outcome.ShowMs:0.0} ms\nGPU {gpu}{backend}";
         }
         else
         {
@@ -4971,11 +5198,34 @@ public sealed partial class CameraViewerWindow : Border
     }
 
     /// <summary>The GPU surface came up (the next tick requests the picture) or failed (say why).</summary>
+    private static void ApplySurroundColor(VideoSurface? surface)
+    {
+        if (surface == null)
+            return;
+        bool light = ThemeColors.IsLight;
+        float r = light ? 0.90f : 0.22f, g = light ? 0.90f : 0.22f, b = light ? 0.92f : 0.24f;
+        surface.PostToRenderer(renderer => renderer.SetSurroundColor(r, g, b));
+    }
+
+    private void OnThemeChanged()
+    {
+        _hudKey = string.Empty;
+        _perfKey = string.Empty;
+        ApplySurroundColor(_surface);
+        if (_surface != null)
+        {
+            UpdateHud(_surface);
+            _surface.RedrawOverlay();
+        }
+    }
+
     private void OnSurfaceStateChanged()
     {
         _hudKey = string.Empty; // a new renderer holds no HUD pictures: send them again
         _perfKey = string.Empty;
         _hudScale = 0f;
+        if (_surface is { State: SurfaceState.Ready })
+            ApplySurroundColor(_surface);
         if (_surface is { State: SurfaceState.Failed })
         {
             _message.Text = "The viewer could not start: " + _surface.FailureReason;

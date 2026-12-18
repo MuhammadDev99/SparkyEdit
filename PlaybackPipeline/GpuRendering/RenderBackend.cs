@@ -20,7 +20,6 @@ using SparkyEdit.PlaybackPipeline.VideoAndImageDecoding;
 /// VideoDecoder.dll without the D3D12 entry points, Windows older than 10 1703, no D3D12 on that GPU. The reason is logged.
 /// SPARKYEDIT_RENDERER=d3d11 forces Direct3D 11 (read once, at start).
 /// </summary>
-[SupportedOSPlatform("windows")]
 public static unsafe class RenderBackend
 {
     private const string Dll = "SceneRenderer";
@@ -28,6 +27,7 @@ public static unsafe class RenderBackend
     private static readonly object Gate = new();
     private static volatile bool s_resolved;
     private static volatile bool s_d3d12;
+    private static volatile bool s_vulkan;
     private static long s_lastNotified;
 
     /// <summary>false only when SPARKYEDIT_RENDERER=d3d11.</summary>
@@ -54,7 +54,24 @@ public static unsafe class RenderBackend
     /// <summary>True once D3D12 was chosen. Never decides anything itself (safe to call from anywhere, e.g. when releasing a texture).</summary>
     public static bool IsD3D12Active => s_d3d12;
 
-    public static string Name => IsD3D12 ? "Diligent D3D12" : "Diligent D3D11";
+    /// <summary>True when running on Vulkan (Linux).</summary>
+    public static bool IsVulkan
+    {
+        get
+        {
+            Resolve();
+            return s_vulkan;
+        }
+    }
+
+    public static bool IsVulkanActive => s_vulkan;
+
+    /// <summary>True when still-image textures are created on the renderer device via SR_TextureCreate (D3D12 or Vulkan).</summary>
+    public static bool UsesRendererTextures => IsD3D12 || IsVulkan;
+
+    public static bool UsesRendererTexturesActive => s_d3d12 || s_vulkan;
+
+    public static string Name => IsVulkan ? "Diligent Vulkan" : IsD3D12 ? "Diligent D3D12" : "Diligent D3D11";
 
     /// <summary>Makes the decision if it was not made yet. Call it before anything is created on the GPU for the renderers.</summary>
     public static void Resolve()
@@ -67,6 +84,26 @@ public static unsafe class RenderBackend
                 return;
             string? reason = null;
             bool ok = false;
+            if (!OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    ok = SR_InitVulkan() != 0;
+                    if (!ok)
+                        reason = LastError();
+                }
+                catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+                {
+                    reason = "libSceneRenderer.so is missing or older than this build (rebuild: python3 BuildDlls.py): " + ex.Message;
+                }
+                FallbackReason = ok ? null : reason;
+                s_vulkan = ok;
+                s_d3d12 = false;
+                s_resolved = true;
+                SparkyLogger.Log(ok ? "Renderer: Vulkan (Diligent)."
+                                    : "Renderer: Vulkan failed (" + (string.IsNullOrEmpty(reason) ? "unknown error" : reason) + ").", "Renderer");
+                return;
+            }
             try
             {
                 ok = TryInitD3D12(out reason);
@@ -167,6 +204,9 @@ public static unsafe class RenderBackend
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern int SR_InitD3D12(ulong adapterLuid, IntPtr decoderFenceHandle);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int SR_InitVulkan();
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr SR_ConsumerFenceHandle();

@@ -60,6 +60,12 @@ public static partial class SceneSettings
 
     // ---------------------------------------------------------------- shadows ----------------------------------------------------------------
 
+    public enum ShadowType
+    {
+        RaytracedShadows = 0,
+        NormalShadows = 1,
+    }
+
     public const float DefaultShadowSoftness = 0.35f;
     public const float DefaultShadowStrength = 0.85f;
     public const float DefaultShadowBias = 1f;
@@ -67,13 +73,42 @@ public static partial class SceneSettings
     public static readonly string[] RtShadowQualityNames = ["Low", "Medium", "High", "Ultra"];
 
     private static bool _shadows = true;
+    private static ShadowType _sunShadowType = ShadowType.RaytracedShadows;
+    private static ShadowType _lightShadowType = ShadowType.RaytracedShadows;
     private static float _shadowSoftness = DefaultShadowSoftness, _shadowStrength = DefaultShadowStrength, _shadowBias = DefaultShadowBias;
 
     /// <summary>
-    /// Shadows of 3D objects and imported models. Every light (the Sun clip or the default key light, and every Light clip) that has Cast Shadows on in its Light effect casts them. They are ray traced ONLY: where the GPU cannot trace rays (Direct3D 11, no DXR 1.1) nothing casts a shadow. This is the master switch.
+    /// Shadows of 3D objects and imported models. Every light (the Sun clip or the default key light, and every Light clip) that has Cast Shadows on in its Light effect casts them.
+    /// Uses <see cref="SunShadowType"/> and <see cref="LightShadowType"/>; when RaytracedShadows is unavailable (no DXR 1.1 / D3D11), Sun shadows fall back to NormalShadows (cascaded shadow maps). This is the master switch.
     /// Needs a SceneRenderer.dll that has shadow support (see <c>SR_SetShadows</c>); an older one just draws no shadows.
     /// </summary>
     public static bool Shadows { get => _shadows; set => Set(ref _shadows, value); }
+
+    /// <summary>How the Sun's shadow is rendered: RaytracedShadows (DXR 1.1, auto-falls back to NormalShadows on older GPUs) or NormalShadows (cascaded shadow maps).</summary>
+    public static ShadowType SunShadowType
+    {
+        get => _sunShadowType;
+        set
+        {
+            if (_sunShadowType == value)
+                return;
+            _sunShadowType = value;
+            Touch();
+        }
+    }
+
+    /// <summary>How point light (bulb) shadows are rendered: RaytracedShadows (DXR 1.1) or NormalShadows.</summary>
+    public static ShadowType LightShadowType
+    {
+        get => _lightShadowType;
+        set
+        {
+            if (_lightShadowType == value)
+                return;
+            _lightShadowType = value;
+            Touch();
+        }
+    }
 
     /// <summary>Width of the soft edge of a shadow: 0 = a hard edge (one ray), 1 = very soft (a wide cone of rays).</summary>
     public static float ShadowSoftness { get => _shadowSoftness; set => Set(ref _shadowSoftness, value, 0f, 1f); }
@@ -232,6 +267,8 @@ public static partial class SceneSettings
         _ambient = (float)ScenePolicy.AmbientLevel;
         _specular = 1f;
         _shadows = true;
+        _sunShadowType = ShadowType.RaytracedShadows;
+        _lightShadowType = ShadowType.RaytracedShadows;
         _shadowSoftness = DefaultShadowSoftness;
         _shadowStrength = DefaultShadowStrength;
         _shadowBias = DefaultShadowBias;

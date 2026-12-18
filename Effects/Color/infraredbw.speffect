@@ -1,0 +1,36 @@
+{
+  "id": "infraredbw",
+  "name": "Infrared Wood Effect B&W",
+  "description": "Classic B&W infrared photography where green foliage glows snow-white and blue skies turn pitch-black.",
+  "category": "Color",
+  "shader": "infraredbw.hlsl",
+  "params": [
+    {
+      "name": "Intensity",
+      "default": 95,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Foliage Glow",
+      "default": 75,
+      "min": 0,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Sky Darken",
+      "default": 80,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

@@ -1,0 +1,899 @@
+{
+  "format": "sparky",
+  "formatVersion": 12,
+  "writtenBy": "SparkyEdit Batch 5 Showcase Generator",
+  "savedAtUtc": "2026-12-02T18:06:28.0000000Z",
+  "project": {
+    "name": "EffectsShowcaseBatch5",
+    "activeTimelineId": 1
+  },
+  "assets": [
+    {
+      "id": 1,
+      "kind": "Video",
+      "name": "kinetic_neon.mp4",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch5/media/kinetic_neon.mp4",
+        "relativePath": "media/kinetic_neon.mp4",
+        "sizeBytes": 336269
+      },
+      "video": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch5/media/kinetic_neon.mp4",
+        "fileName": "kinetic_neon.mp4",
+        "fileSizeBytes": 336269,
+        "width": 1280,
+        "height": 720,
+        "frameRate": 30,
+        "durationSeconds": 6.0
+      },
+      "inPool": true
+    },
+    {
+      "id": 2,
+      "kind": "Image",
+      "name": "gallery_portrait.png",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch5/media/gallery_portrait.png",
+        "relativePath": "media/gallery_portrait.png",
+        "sizeBytes": 12111
+      },
+      "image": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch5/media/gallery_portrait.png",
+        "fileName": "gallery_portrait.png",
+        "fileSizeBytes": 12111,
+        "width": 1280,
+        "height": 720
+      },
+      "inPool": true
+    },
+    {
+      "id": 3,
+      "kind": "Text",
+      "name": "01 - Woodcut Engraving",
+      "inPool": true,
+      "text": {
+        "text": "01 - Woodcut Engraving",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 4,
+      "kind": "Text",
+      "name": "02 - Neon Laser Scan",
+      "inPool": true,
+      "text": {
+        "text": "02 - Neon Laser Scan",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 5,
+      "kind": "Text",
+      "name": "03 - Underwater Abyss",
+      "inPool": true,
+      "text": {
+        "text": "03 - Underwater Abyss",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 6,
+      "kind": "Text",
+      "name": "04 - Door Peephole Fisheye",
+      "inPool": true,
+      "text": {
+        "text": "04 - Door Peephole Fisheye",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 7,
+      "kind": "Text",
+      "name": "05 - Neon Edge Glow",
+      "inPool": true,
+      "text": {
+        "text": "05 - Neon Edge Glow",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 8,
+      "kind": "Text",
+      "name": "06 - Analog Chroma Bleed",
+      "inPool": true,
+      "text": {
+        "text": "06 - Analog Chroma Bleed",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 9,
+      "kind": "Text",
+      "name": "07 - Mirror Wall Grid",
+      "inPool": true,
+      "text": {
+        "text": "07 - Mirror Wall Grid",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 10,
+      "kind": "Text",
+      "name": "08 - Darkroom Solarize",
+      "inPool": true,
+      "text": {
+        "text": "08 - Darkroom Solarize",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 11,
+      "kind": "Text",
+      "name": "09 - Pointillism Painting",
+      "inPool": true,
+      "text": {
+        "text": "09 - Pointillism Painting",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 12,
+      "kind": "Text",
+      "name": "10 - Step-Print Strobe Echo",
+      "inPool": true,
+      "text": {
+        "text": "10 - Step-Print Strobe Echo",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    }
+  ],
+  "timelines": [
+    {
+      "id": 1,
+      "name": "Batch 5 Effects Showcase",
+      "frameRate": "Fps30",
+      "width": 1280,
+      "height": 720,
+      "sampleRate": 48000,
+      "playheadPosition": 0,
+      "tracks": [
+        {
+          "index": 0,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 1,
+              "type": "Image",
+              "assetId": 2,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.woodcut",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "linecount",
+                      "value": [
+                        72
+                      ]
+                    },
+                    {
+                      "key": "wave",
+                      "value": [
+                        40
+                      ]
+                    },
+                    {
+                      "key": "contrast",
+                      "value": [
+                        130
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 3,
+              "type": "Video",
+              "assetId": 1,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.laserscan",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "beams",
+                      "value": [
+                        5
+                      ]
+                    },
+                    {
+                      "key": "speed",
+                      "value": [
+                        75
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        130
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 5,
+              "type": "Video",
+              "assetId": 1,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.underwater",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "depthtint",
+                      "value": [
+                        65
+                      ]
+                    },
+                    {
+                      "key": "caustics",
+                      "value": [
+                        75
+                      ]
+                    },
+                    {
+                      "key": "bubbles",
+                      "value": [
+                        50
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 7,
+              "type": "Video",
+              "assetId": 1,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.peephole",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "strength",
+                      "value": [
+                        85
+                      ]
+                    },
+                    {
+                      "key": "radius",
+                      "value": [
+                        46
+                      ]
+                    },
+                    {
+                      "key": "chroma",
+                      "value": [
+                        55
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 9,
+              "type": "Video",
+              "assetId": 1,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.neonedges",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "threshold",
+                      "value": [
+                        18
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        140
+                      ]
+                    },
+                    {
+                      "key": "glow",
+                      "value": [
+                        95
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 11,
+              "type": "Video",
+              "assetId": 1,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.chromableed",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "smear",
+                      "value": [
+                        85
+                      ]
+                    },
+                    {
+                      "key": "phaseshift",
+                      "value": [
+                        45
+                      ]
+                    },
+                    {
+                      "key": "saturation",
+                      "value": [
+                        135
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 13,
+              "type": "Video",
+              "assetId": 1,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.mirrorgrid",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "columns",
+                      "value": [
+                        6
+                      ]
+                    },
+                    {
+                      "key": "offset",
+                      "value": [
+                        50
+                      ]
+                    },
+                    {
+                      "key": "bevel",
+                      "value": [
+                        60
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 15,
+              "type": "Image",
+              "assetId": 2,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.solarize",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "threshold",
+                      "value": [
+                        50
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        95
+                      ]
+                    },
+                    {
+                      "key": "colormode",
+                      "value": [
+                        0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 17,
+              "type": "Image",
+              "assetId": 2,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.pointillism",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "dotsize",
+                      "value": [
+                        42
+                      ]
+                    },
+                    {
+                      "key": "jitter",
+                      "value": [
+                        80
+                      ]
+                    },
+                    {
+                      "key": "colorshift",
+                      "value": [
+                        40
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 19,
+              "type": "Video",
+              "assetId": 1,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.strobeecho",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "stride",
+                      "value": [
+                        3
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        100
+                      ]
+                    },
+                    {
+                      "key": "decay",
+                      "value": [
+                        80
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "index": 1,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 2,
+              "type": "Text",
+              "assetId": 3,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 4,
+              "type": "Text",
+              "assetId": 4,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 6,
+              "type": "Text",
+              "assetId": 5,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 8,
+              "type": "Text",
+              "assetId": 6,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 10,
+              "type": "Text",
+              "assetId": 7,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 12,
+              "type": "Text",
+              "assetId": 8,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 14,
+              "type": "Text",
+              "assetId": 9,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 16,
+              "type": "Text",
+              "assetId": 10,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 18,
+              "type": "Text",
+              "assetId": 11,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 20,
+              "type": "Text",
+              "assetId": 12,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "markers": [
+        {
+          "frame": 0,
+          "name": "01 - Woodcut Engraving",
+          "color": "Cyan"
+        },
+        {
+          "frame": 90,
+          "name": "02 - Neon Laser Scan",
+          "color": "Cyan"
+        },
+        {
+          "frame": 180,
+          "name": "03 - Underwater Abyss",
+          "color": "Cyan"
+        },
+        {
+          "frame": 270,
+          "name": "04 - Door Peephole Fisheye",
+          "color": "Cyan"
+        },
+        {
+          "frame": 360,
+          "name": "05 - Neon Edge Glow",
+          "color": "Cyan"
+        },
+        {
+          "frame": 450,
+          "name": "06 - Analog Chroma Bleed",
+          "color": "Cyan"
+        },
+        {
+          "frame": 540,
+          "name": "07 - Mirror Wall Grid",
+          "color": "Cyan"
+        },
+        {
+          "frame": 630,
+          "name": "08 - Darkroom Solarize",
+          "color": "Cyan"
+        },
+        {
+          "frame": 720,
+          "name": "09 - Pointillism Painting",
+          "color": "Cyan"
+        },
+        {
+          "frame": 810,
+          "name": "10 - Step-Print Strobe Echo",
+          "color": "Cyan"
+        }
+      ]
+    }
+  ]
+}

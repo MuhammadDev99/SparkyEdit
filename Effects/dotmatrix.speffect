@@ -1,0 +1,36 @@
+{
+  "id": "dotmatrix",
+  "name": "Dot Matrix LED",
+  "description": "Jumbotron RGB LED matrix with glowing subpixel dots and dark bezel gaps.",
+  "category": "Stylize",
+  "shader": "dotmatrix.hlsl",
+  "params": [
+    {
+      "name": "LED Pitch",
+      "default": 10,
+      "min": 4,
+      "max": 36,
+      "step": 1,
+      "unit": "px",
+      "decimals": 0
+    },
+    {
+      "name": "Dot Fill",
+      "default": 78,
+      "min": 30,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Glow Bleed",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

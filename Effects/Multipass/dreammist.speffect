@@ -1,0 +1,22 @@
+{
+  "id": "dreammist",
+  "name": "Black Pro-Mist",
+  "description": "Emulates a physical Black Pro-Mist / dream diffusion lens filter: blooms highlights into a creamy veil and gently lifts shadows while preserving midtone micro-contrast.",
+  "category": "Light",
+  "shader": "dreammist.hlsl",
+  "passes": [
+    { "name": "soft",  "entry": "Soft",  "scale": 0.5,   "input": "source" },
+    { "name": "down1", "entry": "Down",  "scale": 0.25,  "input": "soft",  "format": "r11g11b10f" },
+    { "name": "down2", "entry": "Down",  "scale": 0.125, "input": "down1", "format": "r11g11b10f" },
+    { "name": "up1",   "entry": "Up",    "scale": 0.25,  "input": "down2", "extra": ["down1"], "format": "r11g11b10f" },
+    { "name": "final", "entry": "Final", "scale": 1.0,   "input": "source","extra": ["up1", "soft"] }
+  ],
+  "params": [
+    { "name": "Strength",        "default": 55,  "min": 0,   "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Highlight Bloom", "default": 70,  "min": 0,   "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Shadow Lift",     "default": 20,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Spread",          "default": 110, "min": 25,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Warmth",          "default": 15,  "min": -50, "max": 50,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast Keep",   "default": 65,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

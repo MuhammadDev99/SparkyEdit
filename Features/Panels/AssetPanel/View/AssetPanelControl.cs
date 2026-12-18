@@ -89,6 +89,21 @@ public sealed partial class AssetPanelControl : UserControl
     /// <summary>An SRT card was opened (double click / Enter / menu): the path of its transcript file, to edit the captions.</summary>
     public event Action<string>? OpenCaptionsRequested;
 
+    /// <summary>Fires whenever the selection or visible pool changes so inspector panels (e.g. Materials) stay in sync.</summary>
+    public event Action<IReadOnlyList<Asset>>? SelectionChanged;
+
+    public void RefreshCardThumbnail(int assetId)
+    {
+        if (_cards.TryGetValue(assetId, out AssetCard? card))
+            card.RefreshThumbnail();
+    }
+
+    public void SelectAsset(int assetId)
+    {
+        if (_cards.TryGetValue(assetId, out AssetCard? card))
+            SelectOnly(card);
+    }
+
     /// <summary>Asked before deleting: true = the asset is used by the timeline and must be kept.</summary>
     /// <summary>Asked before deleting: where (which clips, in which timelines / nested sequences) the assets are used.</summary>
     public Func<IReadOnlyList<Asset>, AssetUsageInfo>? GetAssetUsage { get; set; }
@@ -330,7 +345,7 @@ public sealed partial class AssetPanelControl : UserControl
 
         // ... and show what the core already knows about
         var known = Core.Instance.GetProjectItems();
-        foreach (var asset in known.Videos.Cast<Asset>().Concat(known.Audios).Concat(known.Images.Where(i => !QuadCarrier.IsEmitter(i))).Concat(known.Sequences).Concat(known.Primitives).Concat(known.Texts).Concat(known.Adjustments).Concat(known.Models).OrderBy(a => a.Id))
+        foreach (var asset in known.Videos.Cast<Asset>().Concat(known.Audios).Concat(known.Images.Where(i => !QuadCarrier.IsEmitter(i))).Concat(known.Sequences).Concat(known.Primitives).Concat(known.Texts).Concat(known.Adjustments).Concat(known.Models).Concat(known.Customs).OrderBy(a => a.Id))
             AddCard(asset, GuessStatus(asset));
         SyncTrackCards();
         SyncRotoCards();
@@ -438,11 +453,14 @@ public sealed partial class AssetPanelControl : UserControl
         PrimitiveAsset => AssetStatus.Ready,
         TextAsset => AssetStatus.Ready,
         AdjustmentAsset => AssetStatus.Ready,
+        SharedTransformAsset => AssetStatus.Ready,
+        MaterialAsset => AssetStatus.Ready,
         ModelAsset { TriangleCount: > 0 } => AssetStatus.Ready,
         TrackItemAsset => AssetStatus.Ready,
         RotoItemAsset => AssetStatus.Ready,
         CaptionItemAsset => AssetStatus.Ready,
         DepthItemAsset => AssetStatus.Ready,
+        CustomAsset => AssetStatus.Ready,
         _ => AssetStatus.Processing,
     };
 
@@ -1096,8 +1114,10 @@ public sealed partial class AssetPanelControl : UserControl
 
         if (e.ClickCount == 2)
         {
+            if (card.Asset is MaterialAsset mat)
+                EditMaterial(mat);
             // A sequence opens in a timeline tab; everything else (an edited clip too: it is a clip, not a sequence) goes onto the timeline
-            if (card.Asset is SequenceAsset sequence and not EditedClipAsset && card.IsReady)
+            else if (card.Asset is SequenceAsset sequence and not EditedClipAsset && card.IsReady)
                 OpenSequenceRequested?.Invoke(sequence);
             else
                 PlaceSelected();
@@ -1205,11 +1225,16 @@ public sealed partial class AssetPanelControl : UserControl
         bool oneDepth = single && selected[0].Asset is DepthItemAsset;
         bool oneTrack = single && selected[0].Asset is TrackItemAsset;
         bool oneRoto = single && selected[0].Asset is RotoItemAsset;
+        List<Asset> offlineSelected = selected
+            .Where(c => c.IsFailed && SparkyEdit.Features.MediaRelinker.IsFileBacked(c.Asset))
+            .Select(c => c.Asset)
+            .ToList();
 
         List<ContextMenuOption> options = onCard
             ?
             [
                 new() { Text = "Add to Timeline at Playhead", Shortcut = "Enter", IsEnabled = anyPlaceable, OnSelected = PlaceSelected },
+                new() { Text = "Relink Media…", IsEnabled = offlineSelected.Count > 0, OnSelected = () => _ = RelinkSelectedAsync(offlineSelected) },
                 new() { Text = "Apply Track to Selected Clips", Shortcut = "Enter", IsEnabled = oneTrack, OnSelected = PlaceSelected },
                 new() { Text = "Apply Roto Effect to Selected Clips", Shortcut = "Enter", IsEnabled = oneRoto, OnSelected = PlaceSelected },
                 new() { Text = "Fix Roto Effect in Rotoscoping", IsEnabled = oneRoto, OnSelected = FixRotoSelected },
@@ -1226,6 +1251,7 @@ public sealed partial class AssetPanelControl : UserControl
                 new() { Text = "Duplicate", Shortcut = "Ctrl+D", IsEnabled = selected.Any(IsDuplicable), OnSelected = DuplicateSelected },
                 .. LibrarySaveOptions(selected),
                 .. TextOptions(selected),
+                .. MaterialOptions(selected),
                 .. ModelOptions(selected),
                 ContextMenuOption.Separator,
                 new() { Text = $"Delete {plural}", Shortcut = "Del", IsEnabled = any, OnSelected = DeleteSelected },
@@ -1247,14 +1273,35 @@ public sealed partial class AssetPanelControl : UserControl
                 new() { Text = "Add Sky", OnSelected = () => AddPrimitive(PrimitiveShape.Sky) },
                 new() { Text = "Add Text", OnSelected = AddText },
                 new() { Text = "Add Adjustment Layer", OnSelected = AddAdjustment },
+                new() { Text = "Add Shared Transform", OnSelected = AddSharedTransform },
+                new() { Text = "Add PBR Material", OnSelected = () => AddPbrMaterial() },
                 ContextMenuOption.Separator,
                 new() { Text = "New Project", OnSelected = NewProject },
                 new() { Text = "Import Project…", OnSelected = () => _ = ImportProjectAsync() },
+                new() { Text = "Collect & Package Project…", OnSelected = () => _ = SparkyEdit.Features.ProjectCollector.CollectCurrentProjectAsync() },
                 ContextMenuOption.Separator,
                 new() { Text = "Select All", Shortcut = "Ctrl+A", IsEnabled = _cards.Count > 0, OnSelected = SelectAll },
             ];
 
         ContextMenuPortal.Instance.Show(new UIPoint(p.X, p.Y), options);
+    }
+
+    private static async Task RelinkSelectedAsync(IReadOnlyList<Asset> offlineAssets)
+    {
+        string? folder = await SparkyEdit.Features.SparkyDialogs.PickFolderAsync("Locate missing media folder");
+        if (folder == null)
+            return;
+
+        int count = await SparkyEdit.Features.MediaRelinker.RelinkFromFolderAsync(offlineAssets, folder);
+        SparkyEdit.Features.NotificationPortal.Instance.Show(new SparkyEdit.Features.Notification
+        {
+            Type = count > 0 ? SparkyEdit.Features.NotificationType.Information : SparkyEdit.Features.NotificationType.Warning,
+            Title = count > 0 ? "Media relinked" : "No matching files found",
+            Content = count > 0
+                ? $"Relinked {count} of {offlineAssets.Count} offline asset(s)."
+                : $"Could not find matching filenames in '{folder}'.",
+            DurationMs = 5000,
+        });
     }
 
     /// <summary>"Edit Text..." for a single selected text. Nothing when the selection is not exactly one text.</summary>
@@ -1263,6 +1310,13 @@ public sealed partial class AssetPanelControl : UserControl
         if (selected.Count != 1 || selected[0].Asset is not TextAsset text)
             return [];
         return [new() { Text = "Edit Text…", OnSelected = () => EditText(text) }];
+    }
+
+    private List<ContextMenuOption> MaterialOptions(List<AssetCard> selected)
+    {
+        if (selected.Count != 1 || selected[0].Asset is not MaterialAsset mat)
+            return [];
+        return [new() { Text = "Edit Material…", OnSelected = () => EditMaterial(mat) }];
     }
 
     /// <summary>"3D Options..." for the selected imported models (opens <see cref="ModelOptionsWindow"/>). Nothing, not even a separator, when no model is selected.</summary>
@@ -1400,7 +1454,7 @@ public sealed partial class AssetPanelControl : UserControl
         IReadOnlyList<IStorageFile> files;
         try
         {
-            files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            files = await top.StorageProvider.OpenFilePickerSafeAsync(new FilePickerOpenOptions
             {
                 Title = "Import a project to play as a video",
                 AllowMultiple = true,
@@ -1524,7 +1578,7 @@ public sealed partial class AssetPanelControl : UserControl
 
         try
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            SparkyPaths.RevealInFileManager(path);
         }
         catch (Exception ex)
         {
@@ -1762,7 +1816,7 @@ public sealed partial class AssetPanelControl : UserControl
         TypeFilter.ThreeD => "3D objects and models (click to add or remove)",
         TypeFilter.Track => "Tracks (click to add or remove)",
         TypeFilter.Matte => "Mattes / roto (click to add or remove)",
-        TypeFilter.Effects => "Adjustment layers (click to add or remove)",
+        TypeFilter.Effects => "Adjustment layers and shared transforms (click to add or remove)",
         TypeFilter.Sequence => "Sequences and projects (click to add or remove)",
         _ => "All media (clears the filter)",
     };
@@ -1832,6 +1886,8 @@ public sealed partial class AssetPanelControl : UserControl
             ContextMenuOption.Separator,
             new() { Text = "Add Text", IconDraw = AssetIcons.Text, OnSelected = AddText },
             new() { Text = "Add Adjustment Layer", IconDraw = AssetIcons.Adjustment, OnSelected = AddAdjustment },
+            new() { Text = "Add Shared Transform", IconDraw = AssetIcons.SharedTransform, OnSelected = AddSharedTransform },
+            new() { Text = "Add PBR Material", IconDraw = AssetIcons.Sphere, OnSelected = () => AddPbrMaterial() },
         ]);
     }
 
@@ -1874,6 +1930,46 @@ public sealed partial class AssetPanelControl : UserControl
         if (_cards.TryGetValue(asset.Id, out var card))
             SelectOnly(card);
         Focus();
+    }
+
+    /// <summary>
+    /// Adds a shared transform to the pool (ready at once, nothing to import) and selects it. Drag it onto clips of the timeline: the clips that have it move, rotate and scale together,
+    /// and its controls (shown in Effect Controls on any member) change it for all of them. A second group is a second asset.
+    /// </summary>
+    private void AddSharedTransform()
+    {
+        var asset = global::SparkyEdit.TimelinePanel.Core.SharedTransforms.Create();
+
+        if (_cards.TryGetValue(asset.Id, out var card))
+            SelectOnly(card);
+        Focus();
+    }
+
+    private void AddPbrMaterial(PbrMaterialPreset? preset = null)
+    {
+        var used = new HashSet<string>(
+            Core.Instance.GetProjectItems().Materials.Select(m => m.Name), StringComparer.OrdinalIgnoreCase);
+        PbrMaterialPreset chosen = preset ?? PbrMaterialPresets.All[0];
+        string baseName = chosen.Name;
+        string name = baseName;
+        for (int i = 2; used.Contains(name); i++)
+            name = $"{baseName} {i}";
+
+        var asset = PbrMaterialPresets.Create(chosen, name);
+        Core.Instance.Add(asset);
+
+        if (_cards.TryGetValue(asset.Id, out var card))
+            SelectOnly(card);
+        EditMaterial(asset);
+    }
+
+    private void EditMaterial(MaterialAsset asset)
+    {
+        MaterialEditorWindow.Show(TopLevel.GetTopLevel(this) as Window, asset, () =>
+        {
+            if (_cards.TryGetValue(asset.Id, out var card))
+                card.RefreshThumbnail();
+        });
     }
 
     /// <summary>Opens the text editor window on a text asset; the card's picture is drawn again when the text changes.</summary>
@@ -2058,11 +2154,13 @@ public sealed partial class AssetPanelControl : UserControl
         AssetType.Image => TypeFilter.Image,
         AssetType.Text => TypeFilter.Text,
         AssetType.ThreeD => TypeFilter.ThreeD,
+        AssetType.Material => TypeFilter.ThreeD,
         AssetType.Track => TypeFilter.Track,
         AssetType.Roto => TypeFilter.Matte,
         AssetType.Caption => TypeFilter.Text, // SRT files show with the text and subtitles
         AssetType.Depth => TypeFilter.Video,  // a depth video shows with the videos
         AssetType.AdjustmentLayer => TypeFilter.Effects,
+        AssetType.SharedTransform => TypeFilter.Effects,
         AssetType.Transition => TypeFilter.Effects,
         AssetType.Sequence => TypeFilter.Sequence,
         AssetType.Project => TypeFilter.Sequence,   // sequences and projects share the toggle
@@ -2142,6 +2240,7 @@ public sealed partial class AssetPanelControl : UserControl
             }
         }
         AssetPanelContext.Instance.SetSelectedAssets(highlighted);
+        SelectionChanged?.Invoke(SelectedAssets);
 
         int processing = _cards.Values.Count(c => c.IsBusy);
         if (processing > 0)
@@ -2175,22 +2274,33 @@ public sealed partial class AssetPanelControl : UserControl
         IReadOnlyList<IStorageFile> files;
         try
         {
-            files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            files = await top.StorageProvider.OpenFilePickerSafeAsync(new FilePickerOpenOptions
             {
                 Title = "Import media",
                 AllowMultiple = true,
                 FileTypeFilter =
                 [
-                    new FilePickerFileType("All media") { Patterns = Patterns(Core.VideoExtensions, Core.AudioExtensions, Core.ImageExtensions, ModelImporter.SourceExtensions) },
+                    new FilePickerFileType("All media") { Patterns = [.. Patterns(Core.VideoExtensions, Core.AudioExtensions, Core.ImageExtensions, ModelImporter.SourceExtensions), "*.spcustom"] },
                     new FilePickerFileType("Video") { Patterns = Patterns(Core.VideoExtensions) },
                     new FilePickerFileType("Audio") { Patterns = Patterns(Core.AudioExtensions) },
                     new FilePickerFileType("Images") { Patterns = Patterns(Core.ImageExtensions) },
                     new FilePickerFileType("3D models (glTF zip, .gltf, .glb)") { Patterns = Patterns(ModelImporter.SourceExtensions) },
+                    new FilePickerFileType("Custom clips (.spcustom)") { Patterns = ["*.spcustom"] },
                 ],
             });
         }
         catch (Exception ex)
         {
+            // The desktop portal can refuse (e.g. Linux: the app's primary group differs from the login group, so the
+            // portal may not read /proc/<pid>/root). Don't leave the user stuck: import the project's own custom clips.
+            var fallback = FindNewProjectCustomClips();
+            if (fallback.Count > 0)
+            {
+                Notify(NotificationType.Warning, "Import",
+                    $"The file picker is unavailable ({ex.Message.Split('\n')[0]}). Importing {fallback.Count} custom clip(s) found in the project's custom folder instead.");
+                await ImportAsync(fallback);
+                return;
+            }
             Notify(NotificationType.Error, "Import", $"Could not open the file picker: {ex.Message}");
             return;
         }
@@ -2203,6 +2313,37 @@ public sealed partial class AssetPanelControl : UserControl
 
         if (paths.Count > 0)
             await ImportAsync(paths);
+    }
+
+    /// <summary>.spcustom manifests under "&lt;project folder&gt;/custom" that are not part of the project yet.</summary>
+    private static List<string> FindNewProjectCustomClips()
+    {
+        var result = new List<string>();
+        try
+        {
+            string? projectFile = SparkyEdit.Features.SaveService.Instance.CurrentPath;
+            string? projectDir = string.IsNullOrEmpty(projectFile) ? null : Path.GetDirectoryName(projectFile);
+            if (projectDir == null)
+                return result;
+            string customDir = Path.Combine(projectDir, "custom");
+            if (!Directory.Exists(customDir))
+                return result;
+
+            var known = new HashSet<string>(
+                Core.Instance.GetProjectItems().Customs.Select(c => c.SourcePath ?? ""),
+                StringComparer.OrdinalIgnoreCase);
+            foreach (string f in Directory.EnumerateFiles(customDir, "*.spcustom", SearchOption.AllDirectories))
+            {
+                string full = Path.GetFullPath(f);
+                if (!known.Contains(full))
+                    result.Add(full);
+            }
+        }
+        catch
+        {
+            // best effort only
+        }
+        return result;
     }
 
     private static string[] Patterns(params HashSet<string>[] sets) =>

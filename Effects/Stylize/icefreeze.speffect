@@ -1,0 +1,16 @@
+{
+  "id": "icefreeze",
+  "name": "Crystalline Ice Freeze",
+  "description": "Freezing frost and jagged Voronoi ice crystals encroaching inward from the frame borders with refraction and frost sparkles.",
+  "category": "Stylize",
+  "shader": "icefreeze.hlsl",
+  "params": [
+    { "name": "Ice Tint",      "type": "color", "default": [0.65, 0.90, 1.0, 1.0] },
+    { "name": "Freeze",        "default": 65,   "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Crystal Scale", "default": 10.0, "min": 3.0, "max": 28.0, "step": 0.5, "decimals": 1 },
+    { "name": "Refraction",    "default": 60,   "min": 0,   "max": 150,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Sparkle",       "default": 85,   "min": 0,   "max": 200,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Cold Grade",    "default": 50,   "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Mix",           "default": 100,  "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

@@ -101,16 +101,18 @@ Texture2D g_AuxDepth; // Stage 05: the depth picture of the layer's source (255 
 Texture2D g_AuxMatte; // Stage 05: a matte picture of the layer's source (same binding); the 1x1 placeholder when there is none
 Texture2D g_AuxBackdrop; // Stage 07: a copy of the canvas under the layer (a rectangle, full mip chain); dynamic, bound by the draw that asked (BindBackdrop), a 1x1 placeholder otherwise
 Texture2DArray g_AuxTime; // Stage 08: the clip's source pictures of the effects' time window (one slice per frame, see kPSTimeDecl); dynamic, bound per draw (BindTemporal), a 1x1 placeholder otherwise
+StructuredBuffer<float4> g_FxPX; // EXTENDED effect parameters (floats 16..127 of an effect, see SparkyParam): ONE structured buffer of kMaxFx * kFxExtVec4 float4, dynamic, written per draw by UploadFxExt (Frame/EffectTextures.cpp)
 SamplerState g_Sampler;
 
-// Never true (g_Mode.x is a layout number or -1), but the compiler cannot know: it keeps g_FxTex0..7 in every shader built on this head, so all of them have the very same
+// Never true (g_Mode.x is a layout number or -1), but the compiler cannot know: it keeps g_FxTex0..7 and g_FxPX in every shader built on this head, so all of them have the very same
 // resource layout as the layer pipeline and the bindings of a layer fit them (an unused resource is dropped from a shader's layout). Same trick as Touch() in BlurShaders.h.
 float4 SparkyFxKeep()
 {
     if (g_Mode.x > 100.0)
         return g_FxTex0.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex1.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex2.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex3.SampleLevel(g_Sampler, float3(0, 0, 0), 0)
              + g_FxTex4.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex5.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex6.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex7.SampleLevel(g_Sampler, float3(0, 0, 0), 0)
-             + g_AuxDepth.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxMatte.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxBackdrop.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxTime.SampleLevel(g_Sampler, float3(0, 0, 0), 0);
+             + g_AuxDepth.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxMatte.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxBackdrop.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxTime.SampleLevel(g_Sampler, float3(0, 0, 0), 0)
+             + g_FxPX[0];
     return float4(0, 0, 0, 0);
 }
 
@@ -197,16 +199,18 @@ Texture2D g_AuxDepth; // Stage 05: the depth picture of the layer's source (255 
 Texture2D g_AuxMatte; // Stage 05: a matte picture of the layer's source (same binding); the 1x1 placeholder when there is none
 Texture2D g_AuxBackdrop; // Stage 07: a copy of the canvas under the layer (a rectangle, full mip chain); dynamic, bound by the draw that asked (BindBackdrop), a 1x1 placeholder otherwise
 Texture2DArray g_AuxTime; // Stage 08: the clip's source pictures of the effects' time window (one slice per frame, see kPSTimeDecl); dynamic, bound per draw (BindTemporal), a 1x1 placeholder otherwise
+StructuredBuffer<float4> g_FxPX; // EXTENDED effect parameters (floats 16..127 of an effect, see SparkyParam): ONE structured buffer of kMaxFx * kFxExtVec4 float4, dynamic, written per draw by UploadFxExt (Frame/EffectTextures.cpp)
 SamplerState g_Sampler;
 
-// Never true (g_Mode.x is a layout number or -1), but the compiler cannot know: it keeps g_FxTex0..7 in every shader built on this head, so all of them have the very same
+// Never true (g_Mode.x is a layout number or -1), but the compiler cannot know: it keeps g_FxTex0..7 and g_FxPX in every shader built on this head, so all of them have the very same
 // resource layout as the layer pipeline and the bindings of a layer fit them (an unused resource is dropped from a shader's layout). Same trick as Touch() in BlurShaders.h.
 float4 SparkyFxKeep()
 {
     if (g_Mode.x > 100.0)
         return g_FxTex0.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex1.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex2.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex3.SampleLevel(g_Sampler, float3(0, 0, 0), 0)
              + g_FxTex4.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex5.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex6.SampleLevel(g_Sampler, float3(0, 0, 0), 0) + g_FxTex7.SampleLevel(g_Sampler, float3(0, 0, 0), 0)
-             + g_AuxDepth.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxMatte.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxBackdrop.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxTime.SampleLevel(g_Sampler, float3(0, 0, 0), 0);
+             + g_AuxDepth.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxMatte.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxBackdrop.SampleLevel(g_Sampler, float2(0, 0), 0) + g_AuxTime.SampleLevel(g_Sampler, float3(0, 0, 0), 0)
+             + g_FxPX[0];
     return float4(0, 0, 0, 0);
 }
 
@@ -306,6 +310,18 @@ float2 ScreenToUv(TransitionInput t, float2 s)
 {
     float2 d = s - t.screen;
     return t.uv + float2(dot(t.toUv.xy, d), dot(t.toUv.zw, d));
+}
+
+// Parameter i of a layer transition (0..127): 0..3 = t.values (g_TParams), 4..15 = g_FxP[1..3], 16..127 = g_FxPX[0..27].
+float SparkyParam(TransitionInput t, int i)
+{
+    if (i < 0 || i >= 128)
+        return 0.0;
+    if (i < 4)
+        return t.values[i];
+    if (i < 16)
+        return g_FxP[i >> 2][i & 3];
+    return g_FxPX[(i - 16) >> 2][i & 3];
 }
 )";
 
@@ -585,7 +601,32 @@ struct EffectInput
     float4 mask1;
     float4 mask2;
     float4 mask3;
+    int    extBase; // index in g_FxPX of this effect's first extended float4 (set by the host: slot * kFxExtVec4); an effect never touches it, SparkyParam reads it
 };
+
+// Parameter i of this effect, i = its FLOAT POSITION 0..127 (a parameter's "offset": floats 0..15 are values..values4, float 15 is the master strength, 16..127 are the EXTENDED parameters in g_FxPX).
+// SparkyParam4 / SparkyParam2: a colour (position a multiple of 4) / a point (position even, never straddling a float4) as the C# packer lays them out.
+float SparkyParam(EffectInput e, int i)
+{
+    if (i < 16)
+    {
+        float4 v = i < 4 ? e.values : (i < 8 ? e.values2 : (i < 12 ? e.values3 : e.values4));
+        return v[i & 3];
+    }
+    float4 x = g_FxPX[e.extBase + ((i - 16) >> 2)];
+    return x[i & 3];
+}
+float4 SparkyParam4(EffectInput e, int i)
+{
+    if (i < 16)
+        return i < 4 ? e.values : (i < 8 ? e.values2 : (i < 12 ? e.values3 : e.values4));
+    return g_FxPX[e.extBase + ((i - 16) >> 2)];
+}
+float2 SparkyParam2(EffectInput e, int i)
+{
+    float4 v = SparkyParam4(e, i & ~3);
+    return (i & 2) ? v.zw : v.xy;
+}
 
 )" SPARKY_FX_TEX_HELPERS_TEXT R"(// The MASK of an effect: 1 where the effect shows, 0 where the picture stays as it was, soft in between. Header (16 floats, EffectMask.Pack in C#):
 //   mask0.x  mode: 0 = no mask, 1 = rectangle, 2 = ellipse, 3 = custom polygon     mask0.y  invert (0 / 1)
@@ -595,11 +636,93 @@ struct EffectInput
 //   mask2.w  index of the first vertex of a Custom polygon in g_FxPts               mask3.x  its vertex count (closed polygon, 3 or more, picture units, y down)
 //   mask3.y  1 = the polygon has BRIDGE edges (a hole joined to the outside by a zero width seam): a vertex equal to the one before it marks the edge that follows as a bridge; such an edge is walked twice, so it
 //            only counts for the inside / outside test and is left out of the edge distance (no hairline along the seam)
+//   mask3.z / mask3.w  the effect's DATA (not a mask): where it starts in g_FxPts and how many points it has, see SparkyDataAt below
 // Distances are measured in picture heights (x scaled by the aspect), so circles stay round and the feather has the same width in every direction.
 float2 SparkyMaskVertex(int k)
 {
     float4 v = g_FxPts[clamp(k, 0, 1023) >> 1];
     return (k & 1) ? v.zw : v.xy;
+}
+
+// EFFECT DATA: lists of 2D points an effect carries (the curves of Curves, EffectData.Pack in C#). They live in the same pool as the mask vertices:
+//   mask3.z  index of the effect's first data point in g_FxPts      mask3.w  how many data points it has (0 = none)
+// Layout of the data: point 0 = (block count, 0); point 1 + b = (start, count) of block b, the start counted from the data's first point; then the points of the blocks, one block after the other.
+float2 SparkyDataAt(EffectInput e, int i)
+{
+    return SparkyMaskVertex((int)(e.mask3.z + 0.5) + i);
+}
+int SparkyDataBlocks(EffectInput e)
+{
+    return e.mask3.w < 0.5 ? 0 : (int)(SparkyDataAt(e, 0).x + 0.5);
+}
+int SparkyDataCount(EffectInput e, int b)
+{
+    return (b < 0 || b >= SparkyDataBlocks(e)) ? 0 : (int)(SparkyDataAt(e, 1 + b).y + 0.5);
+}
+float2 SparkyDataPoint(EffectInput e, int b, int i)
+{
+    return SparkyDataAt(e, (int)(SparkyDataAt(e, 1 + b).x + 0.5) + i);
+}
+// A curve through the points of block b (sorted by x): the output (0..1) for the input x. A monotone cubic (Fritsch-Carlson): it never overshoots between two points, so a curve through
+// rising points never dips. Same formulas as CurveMath.Eval in C# (the Effect Controls draw the curve with it): change them together. No points: the identity.
+float SparkyCurveSlope(EffectInput e, int b, int n, int j)
+{
+    float2 c = SparkyDataPoint(e, b, j);
+    if (j == 0)
+    {
+        float2 nx = SparkyDataPoint(e, b, 1);
+        return (nx.y - c.y) / max(nx.x - c.x, 0.00001);
+    }
+    float2 pv = SparkyDataPoint(e, b, j - 1);
+    if (j == n - 1)
+        return (c.y - pv.y) / max(c.x - pv.x, 0.00001);
+    float2 nx2 = SparkyDataPoint(e, b, j + 1);
+    float d0 = (c.y - pv.y) / max(c.x - pv.x, 0.00001);
+    float d1 = (nx2.y - c.y) / max(nx2.x - c.x, 0.00001);
+    return d0 * d1 <= 0.0 ? 0.0 : (d0 + d1) * 0.5;
+}
+float SparkyCurve(EffectInput e, int b, float x)
+{
+    int n = SparkyDataCount(e, b);
+    if (n <= 0)
+        return x;
+    float2 first = SparkyDataPoint(e, b, 0);
+    if (n == 1 || x <= first.x)
+        return first.y;
+    float2 last = SparkyDataPoint(e, b, n - 1);
+    if (x >= last.x)
+        return last.y;
+    int k = 0;
+    [loop]
+    for (int i = 1; i < n - 1; i++)
+    {
+        if (x >= SparkyDataPoint(e, b, i).x)
+            k = i;
+    }
+    float2 p0 = SparkyDataPoint(e, b, k);
+    float2 p1 = SparkyDataPoint(e, b, k + 1);
+    float h  = max(p1.x - p0.x, 0.00001);
+    float d  = (p1.y - p0.y) / h;
+    float m0 = SparkyCurveSlope(e, b, n, k);
+    float m1 = SparkyCurveSlope(e, b, n, k + 1);
+    if (abs(d) < 0.0000001)
+    {
+        m0 = 0.0;
+        m1 = 0.0;
+    }
+    else
+    {
+        float a = m0 / d, c = m1 / d, s = a * a + c * c;
+        if (s > 9.0)
+        {
+            float lim = 3.0 / sqrt(s);
+            m0 = lim * a * d;
+            m1 = lim * c * d;
+        }
+    }
+    float t  = saturate((x - p0.x) / h);
+    float t2 = t * t, t3 = t2 * t;
+    return (2.0 * t3 - 3.0 * t2 + 1.0) * p0.y + (t3 - 2.0 * t2 + t) * h * m0 + (-2.0 * t3 + 3.0 * t2) * p1.y + (t3 - t2) * h * m1;
 }
 
 float SparkyMaskCoverage(EffectInput e)
@@ -768,7 +891,7 @@ struct PairInput
     float4 values;    // parameters 1..4
     float4 values2;   // parameters 5..8
     float4 values3;   // parameters 9..12
-    float4 values4;   // parameters 13..15 (values4.w is reserved)
+    float4 values4;   // parameters 13..16
 };
 
 // The leaving clip as it appears on the canvas (transform, effects and opacity applied), straight alpha, transparent outside it. Not clamped: HDR values survive when the canvas format keeps them.
@@ -813,6 +936,19 @@ PairInput MakePairInput(PSIn i)
     t.values3  = g_FxP[2];
     t.values4  = g_FxP[3];
     return t;
+}
+
+// Parameter i of a pair transition (0..127): 0..15 = t.values..t.values4, 16..127 = g_FxPX[0..27].
+float SparkyParam(PairInput t, int i)
+{
+    if (i < 0 || i >= 128)
+        return 0.0;
+    if (i < 16)
+    {
+        float4 v = i < 4 ? t.values : (i < 8 ? t.values2 : (i < 12 ? t.values3 : t.values4));
+        return v[i & 3];
+    }
+    return g_FxPX[(i - 16) >> 2][i & 3];
 }
 )";
 

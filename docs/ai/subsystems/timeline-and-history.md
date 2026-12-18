@@ -16,6 +16,7 @@
 - Tracks are index based and pruned automatically; never hold a `Track` across an edit.
 - Selection is not history. Do not store it in snapshots.
 - Clips: `Id`, `LinkId` (audio-video link), `GroupId`; sequences/nesting have `MakeSequencesUnique`.
+- Shared transform (`SharedTransformAsset`, asset panel): ONE movement (Transform effect: position, rotation, scale, anchor = pivot) that clips point at with `Clip.SharedTransform` (at most one; not `GroupId`, which only means "selected together"). Its keys are in frames of the TIMELINE, not clip-local. Edit it only through `SharedTransforms` (`Core/Operations/SharedTransform/Main.cs`: one undo step each; `PreviewParams` / `EndPreview` show a drag without a step); the script API is `Sparky.SharedTransforms`. A save carries it as an asset (file version 12, `sharedEffects`) and each clip stores `sharedTransformId`.
 - `ClipEffects` is immutable and compared structurally: replace it, do not mutate.
 
-**Verify:** `--scene-test`, `--easing-test` (maths); `Dev/TimelineCoreTest.cs`; build with `python run.py --no-run`.
+**Verify:** `--scene-test`, `--easing-test` (maths), `--timeline-fuzz-test`, `--shared-transform-test` (shared transforms: render, drag math, undo, script API, save); `Dev/TimelineCoreTest.cs`; build with `python run.py --no-run`.

@@ -1,0 +1,15 @@
+{
+  "id": "crossstitch",
+  "name": "Cross-Stitch Embroidery",
+  "description": "Turns the frame into woven linen fabric stitched with colorful 3D-shaded X-shaped embroidery threads.",
+  "category": "Stylize",
+  "shader": "crossstitch.hlsl",
+  "params": [
+    { "name": "Fabric Color", "type": "color", "default": [0.92, 0.88, 0.80, 1.0] },
+    { "name": "Stitch Size",  "default": 42,  "min": 12, "max": 120, "step": 1, "decimals": 0 },
+    { "name": "Thread Width", "default": 55,  "min": 15, "max": 95,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Sheen",        "default": 50,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Saturation",   "default": 120, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",          "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

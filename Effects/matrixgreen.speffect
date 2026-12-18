@@ -1,0 +1,36 @@
+{
+  "id": "matrixgreen",
+  "name": "Cyber Emerald",
+  "description": "Cool phosphor-emerald cinematic grade inspired by late-90s sci-fi thrillers.",
+  "category": "Color",
+  "shader": "matrixgreen.hlsl",
+  "params": [
+    {
+      "name": "Emerald Tint",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Phosphor Glow",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

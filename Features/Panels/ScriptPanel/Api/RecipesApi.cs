@@ -48,7 +48,7 @@ public sealed class RecipesApi
         string id = PresetOf(preset);
         string verb = assemble ? "Assemble" : "Disintegrate";
 
-        return Ui.Run(() =>
+        var prep = Ui.Run(() =>
         {
             clip.Alive();
             TlClip source = clip.Clip;
@@ -61,14 +61,22 @@ public sealed class RecipesApi
             ParticleSettings basis = found.Settings;
             double life = basis.Lifetime * (1.0 + basis.LifetimeVariation);
             double particleSeconds = seconds + life;
+            return (source, basis, particleSeconds);
+        });
+
+        ClipHandle particles = _timeline.AddParticle(id, start, prep.particleSeconds);
+
+        return Ui.Run(() =>
+        {
+            TlClip source = prep.source;
+            ParticleSettings basis = prep.basis;
+            double particleSeconds = prep.particleSeconds;
 
             using var scope = ChangeTracker.Track(label: verb);   // one undo step for everything below (inner scopes join this one)
 
             // both clips in the 3D scene (a flat clip is drawn over the 3D scene, it would hide the particles); a camera clip captures the 3D scene
             clip.Effect("transform").Set("mode3d", true);
             EnsureCamera(Math.Min(clip.Start, start), start + particleSeconds);
-
-            ClipHandle particles = _timeline.AddParticle(id, start, particleSeconds);
             ParticleSettings settings = basis with
             {
                 PictureSource = "clip:" + source.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),

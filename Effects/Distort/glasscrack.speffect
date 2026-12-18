@@ -1,0 +1,16 @@
+{
+  "id": "glasscrack",
+  "name": "Impact Glass Fracture",
+  "description": "Radial spiderweb and concentric glass cracks radiating from a movable Impact Point, refracting shards with bright internal reflections.",
+  "category": "Distort",
+  "shader": "glasscrack.hlsl",
+  "params": [
+    { "name": "Impact Point", "type": "point", "default": [0.5, 0.5] },
+    { "name": "Spokes",       "default": 14, "min": 4,  "max": 32,  "step": 1, "decimals": 0 },
+    { "name": "Rings",        "default": 6,  "min": 1,  "max": 16,  "step": 1, "decimals": 0 },
+    { "name": "Refraction",   "default": 55, "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Crack Bright", "default": 85, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Crack Width",  "default": 30, "min": 5,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Spread",       "default": 85, "min": 15, "max": 150, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

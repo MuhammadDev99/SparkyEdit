@@ -7,12 +7,14 @@
     MinHeight="200"
     >
 
-    <Grid  RowDefinitions="3,2,25,*,15"  x:Name="RootPlace">
-        <Border Grid.Row="0" Grid.RowSpan="2" Background="#00FF1B" x:Name="TimelineResizeHandlePlace"/>
-        <Grid Grid.Row="2" ColumnDefinitions="*,30"  Background="#E9FF00" x:Name="TabsPlace">
-            <ScrollViewer Grid.Column="0"
+    <Grid  RowDefinitions="36,*,15"  x:Name="RootPlace">
+        <!-- Tab row: the first 160px column sits above the track-header sidebar and holds the big playhead timecode,
+             the tab strip starts where the canvas starts (column 1), the sequences list button is on the far right. -->
+        <Grid Grid.Row="0" ColumnDefinitions="160,*,30"  Background="#E9FF00" x:Name="TabsPlace">
+            <Border Grid.Column="0" Background="#47FF00" CornerRadius="3,0,0,0" x:Name="PlayheadTimePlace"/>
+            <ScrollViewer Grid.Column="1"
                           x:Name="TabsScrollPlace"
-                          Margin="10,0"
+                          Margin="6,0,10,0"
                           Background="#00443B"
                           HorizontalAlignment="Left"
                           HorizontalScrollBarVisibility="Hidden">
@@ -20,19 +22,18 @@
                     <Border Width="100" Background="#00CBB1" x:Name="Tab1Place"/>
                 </StackPanel>
             </ScrollViewer>
-            <Border Grid.Column="1"  Background="#00CBB1" x:Name="TabsListButtonPlace"/>
+            <Border Grid.Column="2"  Background="#00CBB1" x:Name="TabsListButtonPlace"/>
         </Grid>
-        <Border Grid.Row="3" Background="#ABAB04" CornerRadius="3,0,0,3" ClipToBounds="True" x:Name="BodyPlace">
+        <Border Grid.Row="1" Background="#ABAB04" CornerRadius="3,0,0,3" ClipToBounds="True" x:Name="BodyPlace">
             <Grid ColumnDefinitions="160,*,15" x:Name="BodyGridPlace">
-                <Grid Grid.Column="0" RowDefinitions="25,25,*" Background="Yellow" x:Name="SidebarPlace">
-                    <Border Grid.Row="0" Background="#47FF00" x:Name="PlayheadTimePlace"/>
-                    <Border Grid.Row="1" Background="#E9FF00" x:Name="RulerPlace"/>
-                    <Border Grid.Row="2" Background="#00443B" x:Name="TracksPlace"/>
+                <Grid Grid.Column="0" RowDefinitions="50,*" Background="Yellow" x:Name="SidebarPlace">
+                    <Border Grid.Row="0" Background="#E9FF00" x:Name="RulerPlace"/>
+                    <Border Grid.Row="1" Background="#00443B" x:Name="TracksPlace"/>
                 </Grid>
                 <Border Grid.Column="1" Background="#002E80" x:Name="CanvasPlace"/>
                 <Border Grid.Column="2" Background="#CB009C" x:Name="VerticalScrollBarPlace"/>
             </Grid>
         </Border>
-        <Border Grid.Row="4" Background="#04C300" x:Name="HorizontalScrollBar"/>
+        <Border Grid.Row="2" Background="#04C300" x:Name="HorizontalScrollBar"/>
     </Grid>
 </UserControl>

@@ -210,7 +210,8 @@ public sealed partial class SceneViewerPanelControl
 
         // a post of a metre at the origin, with a ring a metre around it: "a cube of 1 m placed at 0, 0, 0 stands here"
         _geo0.Line(Vector3.Zero, new Vector3(0f, k, 0f), new Vector4(1f, 0.30f, 0.30f, 1f), 3f * scale);
-        Circle(_geo0, Vector3.Zero, Vector3.UnitX, Vector3.UnitZ, 0.5f * k, new Vector4(1f, 1f, 1f, 0.9f), 2f * scale);
+        Vector4 ringColor = global::SparkyEdit.Themes.ThemeColors.IsLight ? new Vector4(0.12f, 0.14f, 0.18f, 0.9f) : new Vector4(1f, 1f, 1f, 0.9f);
+        Circle(_geo0, Vector3.Zero, Vector3.UnitX, Vector3.UnitZ, 0.5f * k, ringColor, 2f * scale);
     }
 
     /// <summary>
@@ -238,7 +239,7 @@ public sealed partial class SceneViewerPanelControl
 
         // a faint line every metre, so distances can be read off the real ground (at most ~40 lines each way)
         int step = Math.Max(1, (int)MathF.Ceiling(MathF.Max(_groundMax.X - _groundMin.X, _groundMax.Y - _groundMin.Y) / 40f));
-        var line = new Vector4(1f, 1f, 1f, 0.22f);
+        var line = global::SparkyEdit.Themes.ThemeColors.IsLight ? new Vector4(0.12f, 0.14f, 0.18f, 0.25f) : new Vector4(1f, 1f, 1f, 0.22f);
         for (float x = MathF.Ceiling(_groundMin.X); x <= _groundMax.X; x += step)
             _geo0.Line(new Vector3(x, 0.001f, _groundMin.Y) * k, new Vector3(x, 0.001f, _groundMax.Y) * k, line, 1f * scale);
         for (float z = MathF.Ceiling(_groundMin.Y); z <= _groundMax.Y; z += step)

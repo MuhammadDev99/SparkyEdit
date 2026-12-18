@@ -10,8 +10,7 @@ using System.Numerics;
 /// <see cref="ShaderEffectDefinition"/> appends to the effect's own, so a mask is keyframed, saved, reset, scripted and shown in the Effect Controls exactly like any other parameter, and
 /// every effect gets it without a line of its own.
 /// <para>
-/// Modes: Off, Rectangle, Ellipse, Custom (a closed polygon of up to <see cref="MaxPoints"/> points, optionally smoothed into a curve). Every point of a Custom mask is a keyframable parameter of its own.
-/// The mode, the number of points and the smoothing are not animatable (a mask does not change what it is); everything else is.
+/// Modes: Off, Rectangle, Ellipse, Custom (a closed polygon of up to <see cref="MaxPoints"/> points, optionally smoothed into a curve). Every mask parameter (including mode, point count, and smoothing) is keyframable.
 /// </para>
 /// <para>
 /// The shader side is <c>SparkyMaskCoverage</c> in Native/SceneRenderer/Shaders/LayerShaders.h; <see cref="Pack"/> writes the header it reads. Keep both in step with kMaskFloats / kMaskPoolPoints in Native/SceneRenderer/Internal/Types.h.
@@ -52,36 +51,38 @@ public static class EffectMask
     /// <summary>The mask parameters of the effect <paramref name="defId"/>, in the order the Effect Controls show them.</summary>
     internal static List<ParamDef> BuildParams(string defId)
     {
-        // Rows only show when they mean something for the chosen mode. The mode, the point count and the smoothing are static, so the first value is the value.
-        bool On(Clip c, Func<int, bool> modeIs) => AnyInstance(c, defId, v => modeIs((int)Math.Round(v(ModeKey))));
-        bool Custom(Clip c, int index) => AnyInstance(c, defId, v => (int)Math.Round(v(ModeKey)) == ModeCustom && index < (int)Math.Round(v(CountKey)));
+        // Rows only show when they mean something for the chosen mode at the current local frame.
+        bool On(Clip c, int localFrame, Func<int, bool> modeIs) => AnyInstance(c, defId, localFrame, v => modeIs((int)Math.Round(v(ModeKey))));
+        bool Custom(Clip c, int localFrame, int index) => AnyInstance(c, defId, localFrame, v => (int)Math.Round(v(ModeKey)) == ModeCustom && index < (int)Math.Round(v(CountKey)));
 
+        // The Mask effect (ClipMask) exists only for its shape: it starts as an ellipse, not Off
+        bool clipMask = ClipMask.IsDefId(defId);
         var list = new List<ParamDef>(16 + MaxPoints)
         {
-            new(ModeKey, "Mask", ParamKind.Choice, new ParamValue(ModeOff), 0, ModeNames.Length - 1, Choices: ModeNames, Animatable: false),
-            new(Prefix + "invert", "Mask Invert", ParamKind.Bool, ParamValue.Of(false), ShownWhen: c => On(c, m => m != ModeOff)),
-            new(Prefix + "feather", "Mask Feather", ParamKind.Number, new ParamValue(0), 0, 100, 0, 50, Step: 0.1, Unit: "%", Decimals: 1, ShownWhen: c => On(c, m => m != ModeOff)),
-            new(Prefix + "expand", "Mask Expansion", ParamKind.Number, new ParamValue(0), -100, 100, -50, 50, Step: 0.1, Unit: "%", Decimals: 1, ShownWhen: c => On(c, m => m != ModeOff)),
-            new(Prefix + "opacity", "Mask Opacity", ParamKind.Number, new ParamValue(100), 0, 100, 0, 100, Step: 1, Unit: "%", Decimals: 0, ShownWhen: c => On(c, m => m != ModeOff)),
-            new(Prefix + "center", "Mask Centre", ParamKind.Vector2, new ParamValue(0.5, 0.5), -1e6, 1e6, -0.5, 1.5, Step: 0.01, Decimals: 3, ShownWhen: c => On(c, m => m is ModeRectangle or ModeEllipse)),
-            new(Prefix + "size", "Mask Size", ParamKind.Vector2, new ParamValue(0.5, 0.5), 0, 100, 0, 2, Step: 0.01, Decimals: 3, ShownWhen: c => On(c, m => m is ModeRectangle or ModeEllipse)),
-            new(Prefix + "rotation", "Mask Rotation", ParamKind.Number, new ParamValue(0), -36000, 36000, -360, 360, Step: 0.5, Unit: "°", Decimals: 1, ShownWhen: c => On(c, m => m is ModeRectangle or ModeEllipse)),
-            new(Prefix + "round", "Mask Corner Radius", ParamKind.Number, new ParamValue(0), 0, 100, 0, 100, Step: 1, Unit: "%", Decimals: 0, ShownWhen: c => On(c, m => m == ModeRectangle)),
-            new(CountKey, "Mask Points", ParamKind.Number, new ParamValue(4), 3, MaxPoints, 3, MaxPoints, Step: 1, Decimals: 0, Animatable: false, ShownWhen: c => On(c, m => m == ModeCustom)),
-            new(SmoothKey, "Mask Smooth Curve", ParamKind.Bool, ParamValue.Of(false), Animatable: false, ShownWhen: c => On(c, m => m == ModeCustom)),
+            new(ModeKey, "Mask", ParamKind.Choice, new ParamValue(clipMask ? ModeEllipse : ModeOff), 0, ModeNames.Length - 1, Choices: ModeNames),
+            new(Prefix + "invert", "Mask Invert", ParamKind.Bool, ParamValue.Of(false), ShownWhenAt: (c, f) => On(c, f, m => m != ModeOff)),
+            new(Prefix + "feather", "Mask Feather", ParamKind.Number, new ParamValue(0), 0, 100, 0, 50, Step: 0.1, Unit: "%", Decimals: 1, ShownWhenAt: (c, f) => On(c, f, m => m != ModeOff)),
+            new(Prefix + "expand", "Mask Expansion", ParamKind.Number, new ParamValue(0), -100, 100, -50, 50, Step: 0.1, Unit: "%", Decimals: 1, ShownWhenAt: (c, f) => On(c, f, m => m != ModeOff)),
+            new(Prefix + "opacity", "Mask Opacity", ParamKind.Number, new ParamValue(100), 0, 100, 0, 100, Step: 1, Unit: "%", Decimals: 0, ShownWhenAt: (c, f) => On(c, f, m => m != ModeOff)),
+            new(Prefix + "center", "Mask Centre", ParamKind.Vector2, new ParamValue(0.5, 0.5), -1e6, 1e6, -0.5, 1.5, Step: 0.01, Decimals: 3, ShownWhenAt: (c, f) => On(c, f, m => m is ModeRectangle or ModeEllipse)),
+            new(Prefix + "size", "Mask Size", ParamKind.Vector2, clipMask ? new ParamValue(0.6, 0.8) : new ParamValue(0.5, 0.5), 0, 100, 0, 2, Step: 0.01, Decimals: 3, ShownWhenAt: (c, f) => On(c, f, m => m is ModeRectangle or ModeEllipse)),
+            new(Prefix + "rotation", "Mask Rotation", ParamKind.Number, new ParamValue(0), -36000, 36000, -360, 360, Step: 0.5, Unit: "°", Decimals: 1, ShownWhenAt: (c, f) => On(c, f, m => m is ModeRectangle or ModeEllipse)),
+            new(Prefix + "round", "Mask Corner Radius", ParamKind.Number, new ParamValue(0), 0, 100, 0, 100, Step: 1, Unit: "%", Decimals: 0, ShownWhenAt: (c, f) => On(c, f, m => m == ModeRectangle)),
+            new(CountKey, "Mask Points", ParamKind.Number, new ParamValue(4), 3, MaxPoints, 3, MaxPoints, Step: 1, Decimals: 0, ShownWhenAt: (c, f) => On(c, f, m => m == ModeCustom)),
+            new(SmoothKey, "Mask Smooth Curve", ParamKind.Bool, ParamValue.Of(false), ShownWhenAt: (c, f) => On(c, f, m => m == ModeCustom)),
         };
 
         for (int i = 0; i < MaxPoints; i++)
         {
             int index = i;
             Vector2 d = DefaultCorners[Math.Min(i, DefaultCorners.Length - 1)];
-            list.Add(new ParamDef(PointKey(i), "Mask Point " + (i + 1), ParamKind.Vector2, new ParamValue(d.X, d.Y), -1e6, 1e6, -0.5, 1.5, Step: 0.001, Decimals: 3, ShownWhen: c => Custom(c, index)));
+            list.Add(new ParamDef(PointKey(i), "Mask Point " + (i + 1), ParamKind.Vector2, new ParamValue(d.X, d.Y), -1e6, 1e6, -0.5, 1.5, Step: 0.001, Decimals: 3, ShownWhenAt: (c, f) => Custom(c, f, index)));
         }
         return list;
     }
 
-    /// <summary>True when the test passes for ANY instance of the effect on the clip (a clip can carry the same effect twice), with the first (static) value of every parameter.</summary>
-    private static bool AnyInstance(Clip clip, string defId, Func<Func<string, double>, bool> test)
+    /// <summary>True when the test passes for ANY instance of the effect on the clip (a clip can carry the same effect twice) at <paramref name="localFrame"/>.</summary>
+    private static bool AnyInstance(Clip clip, string defId, int localFrame, Func<Func<string, double>, bool> test)
     {
         ClipEffects? effects = clip.Effects;
         if (effects == null)
@@ -91,7 +92,7 @@ public static class EffectMask
             if (!string.Equals(inst.Ref.DefId, defId, StringComparison.Ordinal))
                 continue;
             EffectRef fx = inst.Ref;
-            if (test(key => ClipEffects.Get(effects, fx, key, 0).X))
+            if (test(key => ClipEffects.Get(effects, fx, key, localFrame).X))
                 return true;
         }
         return false;

@@ -30,29 +30,67 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(os.path.abspath(__file__)).parent
 NATIVE = ROOT / "Native"
 THIRD_PARTIES = NATIVE / "ThirdParties"
-BUILD_DIR = NATIVE / "build"
+IS_WIN = sys.platform == "win32"
+
+
+def _is_virtiofs() -> bool:
+    if not IS_WIN:
+        return False
+    # VirtIO-FS/WinFsp fails GetFinalPathNameByHandleW (WinError 1005) and breaks cl.exe / MSBuild / git-submodule.
+    try:
+        import nt
+        nt._getfinalpathname(os.path.abspath(__file__))
+        return False
+    except OSError:
+        return True
+
+
+IS_VIRTIOFS = _is_virtiofs()
+CMAKE_SRC = Path(r"C:\SparkyEdit_native_src") if IS_VIRTIOFS else NATIVE
+BUILD_DIR = Path(r"C:\SparkyEdit_build") if IS_VIRTIOFS else (NATIVE / ("build" if IS_WIN else "build-linux"))
 LIB = ROOT / "lib"
 
-TARGETS = {"decoder": "VideoDecoder", "renderer": "SceneRenderer", "audio": "AudioRT"}
 
-# Installed next to SceneRenderer.dll in lib\diligent
-ENGINE_DLLS = ["GraphicsEngineD3D11_64r.dll", "GraphicsEngineD3D12_64r.dll"]
-SHADER_COMPILER_DLLS = ["dxcompiler.dll", "dxil.dll"]  # only needed for D3D12
+def sync_native_src() -> None:
+    """Mirror Native/ to local NTFS when running over VirtIO-FS so MSVC/CMake/git-submodule work normally."""
+    if not IS_VIRTIOFS:
+        return
+    print(f"\nSyncing Native\\ -> {CMAKE_SRC} (local NTFS)...")
+    started = time.time()
+    result = subprocess.run([
+        "robocopy", str(NATIVE), str(CMAKE_SRC),
+        "/MIR", "/R:3", "/W:2", "/XD", str(NATIVE / "build"), str(NATIVE / "build-linux"), ".git",
+        "/NFL", "/NDL", "/NJH", "/NJS", "/NP",
+    ])
+    if result.returncode >= 8:
+        fail(f"robocopy to {CMAKE_SRC} failed with exit code {result.returncode}.")
+    print(f"  done in {time.time() - started:.1f} s")
+
+TARGETS = {"decoder": "VideoDecoder", "renderer": "SceneRenderer", "audio": "AudioRT", "audioio": "AudioIO"}
+
+# Installed next to SceneRenderer in lib/diligent
+ENGINE_DLLS = ["GraphicsEngineD3D11_64r.dll", "GraphicsEngineD3D12_64r.dll"] if IS_WIN else []
+SHADER_COMPILER_DLLS = ["dxcompiler.dll", "dxil.dll"] if IS_WIN else []  # only needed for D3D12
 
 # What VideoDecoder.dll imports at run time (copied from the FFmpeg bin folder into lib\ffmpeg)
 FFMPEG_DLL_PATTERNS = ["avcodec-*.dll", "avformat-*.dll", "avutil-*.dll", "swresample-*.dll", "swscale-*.dll"]
 
 # Left over from before the rename: removed so it is not copied next to the exe for nothing
 STALE_FILES = [LIB / "diligent" / "SparkyRender.dll"]
+
+
+def cmake_exe() -> str:
+    return shutil.which("cmake") or (str(Path.home() / ".local" / "bin" / "cmake") if (Path.home() / ".local" / "bin" / "cmake").is_file() else "cmake")
 
 
 def fail(message: str) -> None:
@@ -77,6 +115,20 @@ def find_ffmpeg_dir() -> Path | None:
     if not THIRD_PARTIES.is_dir():
         return None
     candidates = sorted((p for p in THIRD_PARTIES.glob("ffmpeg-*") if (p / "include" / "libavcodec" / "avcodec.h").is_file()), reverse=True)
+    return candidates[0] if candidates else None
+
+
+def find_linux_ffmpeg_dir() -> Path | None:
+    if not THIRD_PARTIES.is_dir():
+        return None
+    candidates = sorted(
+        (
+            p for p in THIRD_PARTIES.glob("ffmpeg-*linux*")
+            if (p / "include" / "libavcodec" / "avcodec.h").is_file()
+            and (p / "lib" / "libavcodec.so").exists()
+        ),
+        reverse=True,
+    )
     return candidates[0] if candidates else None
 
 
@@ -183,7 +235,7 @@ def check_inputs() -> None:
         fail(f"{NATIVE}\\CMakeLists.txt is missing. Run this script from the SparkyEdit folder.")
     if not (THIRD_PARTIES / "DiligentEngine" / "DiligentCore" / "CMakeLists.txt").is_file():
         fail(f"DiligentCore not found in {THIRD_PARTIES}\\DiligentEngine. Put the Diligent checkout there.")
-    if find_ffmpeg_dir() is None:
+    if IS_WIN and find_ffmpeg_dir() is None:
         fail(f"No FFmpeg shared build in {THIRD_PARTIES} (a folder like ffmpeg-9.0.2-full_build-shared with include\\libavcodec\\avcodec.h).")
     # SceneRenderer is split over subfolders (Api, Frame, Pipelines, ...), so there is no single <Name>.cpp to look for:
     # check that the target's CMakeLists.txt and at least one .cpp exist
@@ -195,24 +247,35 @@ def check_inputs() -> None:
             fail(f"No .cpp files found under {folder}.")
 
 
-def configure(force: bool) -> None:
+def configure(force: bool, config: str) -> None:
     cache = BUILD_DIR / "CMakeCache.txt"
     if cache.is_file():
         # a build tree made for another location (the project folder was moved) cannot be reused
         for line in cache.read_text(errors="ignore").splitlines():
             if line.startswith("CMAKE_HOME_DIRECTORY:"):
                 home = Path(line.split("=", 1)[1].strip())
-                if home.resolve() != NATIVE.resolve():
-                    fail(f"{BUILD_DIR} was configured for {home}, not {NATIVE}. Delete the folder {BUILD_DIR} and run again.")
+                if os.path.normcase(os.path.abspath(home)) != os.path.normcase(os.path.abspath(CMAKE_SRC)):
+                    fail(f"{BUILD_DIR} was configured for {home}, not {CMAKE_SRC}. Delete the folder {BUILD_DIR} and run again.")
                 break
     if force or not cache.is_file():
-        run(["cmake", "-S", str(NATIVE), "-B", str(BUILD_DIR)], ROOT)
+        cmd = [cmake_exe(), "-S", str(CMAKE_SRC), "-B", str(BUILD_DIR)]
+        if not IS_WIN:
+            if shutil.which("ninja"):
+                cmd.extend(["-G", "Ninja"])
+            cmd.append(f"-DCMAKE_BUILD_TYPE={config}")
+        run(cmd, ROOT)
 
 
 def build(target: str, config: str, sources_changed: bool) -> Path:
-    dll = BUILD_DIR / target / config / f"{target}.dll"
+    if IS_WIN:
+        dll = BUILD_DIR / target / config / f"{target}.dll"
+    else:
+        dll = BUILD_DIR / target / f"lib{target}.so"
     before = dll.stat().st_mtime if dll.is_file() else 0.0
-    run(["cmake", "--build", str(BUILD_DIR), "--config", config, "--target", target], ROOT)
+    cmd = [cmake_exe(), "--build", str(BUILD_DIR), "--target", target]
+    if IS_WIN:
+        cmd.extend(["--config", config])
+    run(cmd, ROOT)
     if not dll.is_file():
         fail(f"The build finished but {dll} does not exist.")
     if sources_changed and dll.stat().st_mtime <= before:
@@ -225,6 +288,46 @@ def install_decoder(dll: Path) -> None:
     LIB.mkdir(parents=True, exist_ok=True)
     print("\nInstalling into lib:")
     print(f"  {dll.name:<34} {copy_if_changed(dll, LIB)}")
+
+    if not IS_WIN:
+        linux_ff = find_linux_ffmpeg_dir()
+        if linux_ff is None:
+            print("  portable Linux FFmpeg not found in Native/ThirdParties; using system FFmpeg")
+            return
+
+        out = LIB / "ffmpeg"
+        out.mkdir(parents=True, exist_ok=True)
+        soname_re = re.compile(r"^lib(avcodec|avformat|avutil|swscale|swresample|avfilter|avdevice)\.so\.\d+$")
+        desired_names: set[str] = set()
+        ff_lib_dir = linux_ff / "lib"
+        for entry in sorted(ff_lib_dir.iterdir()):
+            if not soname_re.match(entry.name):
+                continue
+            real_src = entry.resolve()
+            if not real_src.is_file():
+                continue
+            desired_names.add(entry.name)
+            dst = out / entry.name
+            if dst.is_file() and dst.stat().st_size == real_src.stat().st_size and file_hash(dst) == file_hash(real_src):
+                status = "unchanged"
+            else:
+                shutil.copy2(real_src, dst)
+                status = "copied"
+            print(f"  ffmpeg {entry.name:<27} {status}")
+
+        for stale in list(out.glob("*.so*")):
+            if stale.name not in desired_names:
+                stale.unlink()
+
+        tools_out = LIB / "ffmpeg-tools-linux"
+        tools_out.mkdir(parents=True, exist_ok=True)
+        for tool in ("ffmpeg", "ffprobe"):
+            src_tool = linux_ff / "bin" / tool
+            if src_tool.is_file():
+                status = copy_if_changed(src_tool, tools_out)
+                (tools_out / tool).chmod(0o755)
+                print(f"  tool   {tool:<27} {status}")
+        return
 
     ffmpeg_dir = find_ffmpeg_dir()
     ffmpeg_bin = ffmpeg_dir / "bin" if ffmpeg_dir else None
@@ -245,23 +348,34 @@ def install_renderer(dll: Path, config: str) -> None:
     dll_dir = dll.parent
     engine_roots = [dll_dir, BUILD_DIR / "DiligentCore"]
 
-    print("\nInstalling into lib\\diligent:")
+    print("\nInstalling into lib/diligent:")
     print(f"  {dll.name:<34} {copy_if_changed(dll, out)}")
 
-    for name in ENGINE_DLLS:
-        src = find_file(name, engine_roots)
-        if src is None:
-            print(f"  {name:<34} NOT FOUND (skipped)")
-            continue
-        print(f"  {name:<34} {copy_if_changed(src, out)}")
+    if IS_WIN:
+        for name in ENGINE_DLLS:
+            src = find_file(name, engine_roots)
+            if src is None:
+                print(f"  {name:<34} NOT FOUND (skipped)")
+                continue
+            print(f"  {name:<34} {copy_if_changed(src, out)}")
 
-    for name in SHADER_COMPILER_DLLS:
-        src = find_file(name, [dll_dir]) or find_in_windows_sdk(name)
-        if src is None:
-            note = "already there" if (out / name).is_file() else "NOT FOUND (D3D12 will not start; D3D11 does not need it)"
-            print(f"  {name:<34} {note}")
-            continue
-        print(f"  {name:<34} {copy_if_changed(src, out)}")
+        for name in SHADER_COMPILER_DLLS:
+            src = find_file(name, [dll_dir]) or find_in_windows_sdk(name)
+            if src is None:
+                note = "already there" if (out / name).is_file() else "NOT FOUND (D3D12 will not start; D3D11 does not need it)"
+                print(f"  {name:<34} {note}")
+                continue
+            print(f"  {name:<34} {copy_if_changed(src, out)}")
+    else:
+        for so in sorted((BUILD_DIR / "DiligentCore").rglob("libGraphicsEngineVk*.so*")):
+            if so.is_file() and not so.is_symlink():
+                print(f"  {so.name:<34} {copy_if_changed(so, out)}")
+            elif so.is_symlink():
+                dst = out / so.name
+                if dst.exists() or dst.is_symlink():
+                    dst.unlink()
+                dst.symlink_to(os.readlink(so))
+                print(f"  {so.name:<34} symlinked")
 
 
 def cuda_available() -> bool:
@@ -298,13 +412,15 @@ def generate_sparky_std() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build SparkyEdit's native DLLs from Native\\ and install them into lib\\.")
-    parser.add_argument("--only", choices=["decoder", "renderer", "audio", "all"], default="all")
+    parser.add_argument("--only", choices=["decoder", "renderer", "audio", "audioio", "all"], default="all")
     parser.add_argument("--reconfigure", action="store_true")
     parser.add_argument("--config", default="Release")
     parser.add_argument("--force", action="store_true", help="delete the compiled objects of the DLLs being built and recompile them")
     args = parser.parse_args()
 
     wanted = ["decoder", "renderer"] if args.only == "all" else [args.only]
+    if args.only == "all" and not IS_WIN:
+        wanted.append("audioio")
     if args.only == "all":
         if cuda_available():
             wanted.append("audio")
@@ -323,8 +439,9 @@ def main() -> None:
     if "renderer" in wanted:
         generate_sparky_std()
     check_inputs()
+    sync_native_src()
     # a build tree made before AudioRT existed does not know the target: configure again so CMake finds the CUDA compiler
-    configure(args.reconfigure or ("audio" in wanted and not (BUILD_DIR / "AudioRT").is_dir()))
+    configure(args.reconfigure or ("audio" in wanted and not (BUILD_DIR / "AudioRT").is_dir()), args.config)
 
     # Build everything first, install afterwards: a compile error must not leave lib\ half updated
     manifest = load_manifest()
@@ -343,11 +460,16 @@ def main() -> None:
         install_renderer(built["renderer"], args.config)
     if "audio" in built:
         install_audio(built["audio"])
+    if "audioio" in built:
+        install_audio(built["audioio"])
     remove_stale()
 
     # Remember WHICH DLL these sources produced (its content hash). run.py compares it with the DLL that is in lib\ later: a DLL that was swapped, restored or never
     # installed no longer matches, and run.py then rebuilds it, even though the source hashes above still say "unchanged".
-    for key, path in (("renderer", LIB / "diligent" / "SceneRenderer.dll"), ("decoder", LIB / "VideoDecoder.dll")):
+    renderer_lib = LIB / "diligent" / ("SceneRenderer.dll" if IS_WIN else "libSceneRenderer.so")
+    decoder_lib = LIB / ("VideoDecoder.dll" if IS_WIN else "libVideoDecoder.so")
+    audioio_lib = LIB / "libAudioIO.so"
+    for key, path in (("renderer", renderer_lib), ("decoder", decoder_lib), ("audioio", audioio_lib)):
         if key in built and path.is_file():
             new_manifest["dll:" + path.name] = file_hash(path)
     save_manifest(new_manifest)

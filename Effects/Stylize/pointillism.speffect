@@ -1,0 +1,16 @@
+{
+  "id": "pointillism",
+  "name": "Pointillism Painting",
+  "description": "Impressionist stipple paint dabs on warm textured canvas with subtle per-dab color variation.",
+  "category": "Stylize",
+  "shader": "pointillism.hlsl",
+  "params": [
+    { "name": "Canvas Color", "type": "color", "default": [0.95, 0.92, 0.85, 1.0] },
+    { "name": "Dot Size",     "default": 45,  "min": 12, "max": 120, "step": 1, "decimals": 0 },
+    { "name": "Jitter",       "default": 75,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Color Shift",  "default": 35,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Saturation",   "default": 130, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Softness",     "default": 30,  "min": 5,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",          "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

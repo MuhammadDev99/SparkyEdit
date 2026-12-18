@@ -251,7 +251,7 @@ public sealed class TimelineVerticalNavigatorBar : Control
     }
 
     /// <summary>Double-click: scale all tracks so that they all fit the view (within the height limits).</summary>
-    private void FitAllTracks()
+    public void FitAllTracks()
     {
         double total = Math.Max(1, CurrentTotal());
         double[] snapshot = new double[_state.Tracks.Count];
@@ -267,6 +267,12 @@ public sealed class TimelineVerticalNavigatorBar : Control
         InvalidateVisual();
     }
 
+    public void ScrollTo(double scroll)
+    {
+        SetScroll(scroll);
+        InvalidateVisual();
+    }
+
     private void ApplyScale(double scale)
     {
         for (int i = 0; i < _startHeights!.Length && i < _state.Tracks.Count; i++)
@@ -278,5 +284,6 @@ public sealed class TimelineVerticalNavigatorBar : Control
         double max = Math.Max(0, CurrentTotal() + TimelineLayout.TopPaddingLogical - VisibleHeight);
         _state.ScrollOffsetY = (float)Math.Clamp(scroll, 0, max);
         TimelineCommands.OnVerticalScrollChanged?.Invoke(_state.ScrollOffsetY);
+        TimelineContext.Instance.ActiveCanvas?.Invalidate();
     }
 }

@@ -29,8 +29,10 @@ void SRRenderer::RenderRtShadows()
     }
 
     // Would the host's settings trace shadows this frame? (the same test RtSetupFrame makes)
-    const bool hostOn = RtSet.Enabled && RtWanted && RtShadersOk && Rt.Supported() && RtSet.Strength > 0.001f;
-    CostPrepassOnly   = false;
+    const bool wantRtSun   = g_sunShadowType.load() == 0;
+    const bool wantRtBulbs = (g_bsEnabled.load() != 0) && (g_lightShadowType.load() == 0);
+    const bool hostOn      = RtSet.Enabled && RtWanted && RtShadersOk && Rt.Supported() && RtSet.Strength > 0.001f && (wantRtSun || wantRtBulbs);
+    CostPrepassOnly        = false;
     if (!hostOn || CostForce == 0 || CostForce == 1)
     {
         // Shadows are off (the host's switch, or the A/B probe's Off / pre pass only state): NOTHING shadow related runs, not even the caster walk, the light selection or the strings.
@@ -126,8 +128,9 @@ void SRRenderer::RtSetupFrame(const std::vector<RtCaster>& casters)
     unsigned  bulbs = 0; // the bulbs that may cast
     int       bulbCount = 0;
     // Each traced bulb adds ray queries to EVERY lit pixel, so the number is capped (a GPU timeout otherwise). SPARKYEDIT_RT_BULBS=0 (or the Scene Settings switch) turns bulb shadows off: the bulbs then cast none.
-    const bool bulbsOn   = g_bsEnabled.load() != 0;
-    const int  maxBulbs  = std::clamp(g_bsMaxBulbs.load(), 0, 7); // up to 7 traced bulbs (the mask holds 7; the renderer has 8 lights in all, the sun is one)
+    const bool wantRtSun   = g_sunShadowType.load() == 0;
+    const bool bulbsOn     = (g_bsEnabled.load() != 0) && (g_lightShadowType.load() == 0);
+    const int  maxBulbs    = std::clamp(g_bsMaxBulbs.load(), 0, 7); // up to 7 traced bulbs (the mask holds 7; the renderer has 8 lights in all, the sun is one)
     for (int i = 0; i < n; ++i)
     {
         const SRLight& l = Lights[(size_t)i];
@@ -135,7 +138,7 @@ void SRRenderer::RtSetupFrame(const std::vector<RtCaster>& casters)
             continue;
         if (l.VecType[3] < 0.5f)
         {
-            if (li < 0)
+            if (wantRtSun && li < 0)
                 li = i;
         }
         else if (bulbsOn && bulbCount < maxBulbs)

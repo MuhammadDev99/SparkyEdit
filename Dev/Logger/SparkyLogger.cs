@@ -174,4 +174,21 @@ public sealed class LogStore
             return result;
         }
     }
+
+    /// <summary>Returns up to <paramref name="maxCount"/> most recent entries without mutating the store.</summary>
+    internal List<LogEntry> GetRecent(int maxCount)
+    {
+        if (maxCount <= 0)
+            return [];
+
+        lock (_lock)
+        {
+            int count = Math.Min(maxCount, _entries.Count);
+            int start = _entries.Count - count;
+            var result = new List<LogEntry>(count);
+            for (int i = start; i < _entries.Count; i++)
+                result.Add(_entries[i]);
+            return result;
+        }
+    }
 }

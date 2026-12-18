@@ -32,6 +32,11 @@ public class Track
     public bool IsTargeted { get; set; } = true;
     public bool IsSyncLocked { get; set; } = true;
 
+    public float AudioGainDb { get; set; } = 0f;
+    public float AudioPan { get; set; } = 0f;
+    public bool IsMuted { get; set; } = false;
+    public bool IsSolo { get; set; } = false;
+
     public required Timeline Timeline { get; init; }
 }
 

@@ -12,7 +12,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 
 /// <summary>
 /// Plays an effect for the panel's cards with the REAL effect: its HLSL, run by the same renderer, through the same scene builder as the timeline.
@@ -30,7 +29,6 @@ using System.Runtime.Versioning;
 /// Dispose it BEFORE <see cref="VideoDecoderService"/> (Program.cs does).
 /// </para>
 /// </summary>
-[SupportedOSPlatform("windows")]
 public sealed class EffectPreviewRenderer : IDisposable
 {
     /// <summary>Size of the picture a preview renders (16:9).</summary>
@@ -131,19 +129,36 @@ public sealed class EffectPreviewRenderer : IDisposable
             return false;
         }
 
+        return TryRenderChain([(definition, values)], progress, picture, scale, ref bgra, out error);
+    }
+
+    /// <summary>
+    /// Like <see cref="TryRenderCustom"/> for a CHAIN: several different effects on the one clip, in the order given (the first entry also decides the preview kind: backdrop, time window). Used by the self tests
+    /// (<c>--fx-ext-test</c>) to check that every effect of a chain reads its own parameters. The effects must be different definitions (one clip carries an effect once here).
+    /// </summary>
+    internal bool TryRenderChain(IReadOnlyList<(ShaderEffectDefinition Def, IReadOnlyDictionary<string, double[]> Values)> chain, double progress, PreviewPicture? picture, int scale, ref byte[]? bgra, out string? error)
+    {
+        error = null;
+        if (_disposed || Failed)
+        {
+            error = Error ?? "the effect preview renderer is not available";
+            return false;
+        }
+
         byte[]? result = bgra;
         string? problem = null;
         bool ok = false;
-        RenderThread.Invoke(() => { ok = TryRenderCustomCore(definition, progress, picture, values, scale, ref result, out problem); });
+        RenderThread.Invoke(() => { ok = TryRenderCustomCore(chain, progress, picture, scale, ref result, out problem); });
         bgra = result;
         error = problem;
         return ok;
     }
 
     /// <summary>Render thread only.</summary>
-    private bool TryRenderCustomCore(ShaderEffectDefinition definition, double progress, PreviewPicture? picture, IReadOnlyDictionary<string, double[]> values, int scale, ref byte[]? bgra, out string? error)
+    private bool TryRenderCustomCore(IReadOnlyList<(ShaderEffectDefinition Def, IReadOnlyDictionary<string, double[]> Values)> chain, double progress, PreviewPicture? picture, int scale, ref byte[]? bgra, out string? error)
     {
         error = null;
+        ShaderEffectDefinition definition = chain[0].Def;
         if (!Ensure())
         {
             error = Error ?? "the effect preview renderer could not start";
@@ -180,14 +195,18 @@ public sealed class EffectPreviewRenderer : IDisposable
             Clip clip = rig.Clip;
             int frames = rig.Frames;
 
-            var fx = new EffectRef(definition.DefId);
-            ClipEffects? effects = ClipEffects.WithEffect(null, fx);
-            foreach ((string key, double[] v) in values)
+            ClipEffects? effects = null;
+            foreach ((ShaderEffectDefinition def, IReadOnlyDictionary<string, double[]> values) in chain)
             {
-                var value = new ParamValue(v[0], v.Length > 1 ? v[1] : 0.0, v.Length > 2 ? v[2] : 0.0, v.Length > 3 ? v[3] : 0.0);
-                effects = ClipEffects.WithValue(effects, fx, key, value, Components.All, 0, Interpolation.Hold);
+                var fx = new EffectRef(def.DefId);
+                effects = ClipEffects.WithEffect(effects, fx);
+                foreach ((string key, double[] v) in values)
+                {
+                    var value = new ParamValue(v[0], v.Length > 1 ? v[1] : 0.0, v.Length > 2 ? v[2] : 0.0, v.Length > 3 ? v[3] : 0.0);
+                    effects = ClipEffects.WithValue(effects, fx, key, value, Components.All, 0, Interpolation.Hold);
+                }
             }
-            clip.Effects = definition.IsPhysics ? null : effects;
+            clip.Effects = definition.IsLogic ? null : effects;
 
             if (definition.NeedsBackdrop)
             {
@@ -253,7 +272,7 @@ public sealed class EffectPreviewRenderer : IDisposable
                 effects = ClipEffects.WithEffect(null, new EffectRef(definition.DefId));
                 _effects[definition.DefId] = effects;
             }
-            _clip!.Effects = definition.IsPhysics ? null : effects; // (the physics effect would make the card's picture fall: its card shows the plain picture)
+            _clip!.Effects = definition.IsLogic ? null : effects; // (the physics effect would make the card's picture fall: its card shows the plain picture)
 
             if (definition.NeedsBackdrop)
             {
@@ -396,17 +415,19 @@ public sealed class EffectPreviewRenderer : IDisposable
 
         try
         {
-            if (!OperatingSystem.IsWindows())
-                throw new PlatformNotSupportedException("effect previews need Windows");
-
             byte[] pixels = LoadPicture();
 
-            _hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, "Static", "SparkyEdit effect preview", WS_POPUP, 0, 0, 16, 16, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            _hwnd = OperatingSystem.IsWindows()
+                ? CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, "Static", "SparkyEdit effect preview", WS_POPUP, 0, 0, 16, 16, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero)
+                : SparkyEdit.Features.LinuxX11.CreateHiddenWindow(16, 16);
             if (_hwnd == IntPtr.Zero)
                 throw new InvalidOperationException("the hidden preview window could not be created");
 
             var renderer = new DiligentRenderer();
-            renderer.Initialize(_hwnd, 16, 16);
+            if (!OperatingSystem.IsWindows())
+                renderer.Initialize(SparkyEdit.Features.LinuxX11.Display, _hwnd, 16, 16);
+            else
+                renderer.Initialize(_hwnd, 16, 16);
             _renderer = renderer;
 
             _texture = MakeTexture(pixels);
@@ -519,7 +540,10 @@ public sealed class EffectPreviewRenderer : IDisposable
 
         if (_hwnd != IntPtr.Zero)
         {
-            DestroyWindow(_hwnd);
+            if (OperatingSystem.IsWindows())
+                DestroyWindow(_hwnd);
+            else
+                SparkyEdit.Features.LinuxX11.DestroyWindow(_hwnd);
             _hwnd = IntPtr.Zero;
         }
     }

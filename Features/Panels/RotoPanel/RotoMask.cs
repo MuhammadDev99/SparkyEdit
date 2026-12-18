@@ -41,8 +41,43 @@ public static class RotoMask
     private static readonly Vector2[] DefaultCorners = [new(0.3f, 0.3f), new(0.7f, 0.3f), new(0.7f, 0.7f), new(0.3f, 0.7f)];
 
     private const string CutoutShader = @"
+// sparky:matte
 float4 Effect(EffectInput e)
 {
+    if (g_TParams.y > 1.5)
+    {
+        float m = FetchMatte(e.uv);
+        float expand = e.values.z;
+        if (abs(expand) > 0.001)
+            m = saturate(m + expand);
+        if (e.values.y > 0.5)
+            m = 1.0 - m;
+
+        float3 rgb = e.color.rgb;
+        if (m > 0.01 && m < 0.96)
+        {
+            float2 px = float2(1.0 / (1080.0 * max(e.aspect, 0.1)), 1.0 / 1080.0) * 2.5;
+            float gx = FetchMatte(e.uv + float2(px.x, 0.0)) - FetchMatte(e.uv - float2(px.x, 0.0));
+            float gy = FetchMatte(e.uv + float2(0.0, px.y)) - FetchMatte(e.uv - float2(0.0, px.y));
+            float len = length(float2(gx, gy));
+            if (len > 0.001)
+            {
+                float2 dir = float2(gx, gy) / len;
+                if (e.values.y > 0.5) dir = -dir;
+                float3 innerRgb = Fetch(e.uv + dir * px).rgb;
+                rgb = lerp(rgb, innerRgb, saturate((1.0 - m) * 0.85));
+            }
+        }
+
+        float op = saturate(e.values.w);
+        if (e.values.x > 0.001)
+        {
+            float vis = lerp(e.values.x, 1.0, m * op);
+            return float4(rgb * vis, e.color.a);
+        }
+        return float4(rgb, e.color.a * m * op);
+    }
+
     if (e.values.x > 0.001)
         return float4(e.color.rgb * e.values.x, e.color.a);
     return float4(e.color.rgb, 0.0);
@@ -66,7 +101,7 @@ float4 Effect(EffectInput e)
         var list = new List<ParamDef>(16 + MaxPoints)
         {
             // The Effect Controls panel shows the matte rows only (invert, feather, expansion, opacity, smooth curve). The mode, the shape and the points are edited in the Rotoscoping panel.
-            new(EffectMask.ModeKey, "Mask", ParamKind.Choice, new ParamValue(EffectMask.ModeOff), 0, 3, Choices: ["Off", "Rectangle", "Ellipse", "Custom"], Animatable: false, PanelHidden: true),
+            new(EffectMask.ModeKey, "Mask", ParamKind.Choice, new ParamValue(EffectMask.ModeOff), 0, 3, Choices: ["Off", "Rectangle", "Ellipse", "Custom"], PanelHidden: true),
             new(EffectMask.Prefix + "invert", "Invert Cutout", ParamKind.Bool, ParamValue.Of(false)),
             new(EffectMask.Prefix + "feather", "Feather", ParamKind.Number, new ParamValue(DefaultFeatherPercent), 0, 100, 0, 50, Step: 0.1, Unit: "%", Decimals: 1),
             new(EffectMask.Prefix + "expand", "Expansion", ParamKind.Number, new ParamValue(0), -100, 100, -50, 50, Step: 0.1, Unit: "%", Decimals: 1),
@@ -75,8 +110,8 @@ float4 Effect(EffectInput e)
             new(EffectMask.Prefix + "size", "Mask Size", ParamKind.Vector2, new ParamValue(0.5, 0.5), 0, 100, 0, 2, Step: 0.01, Decimals: 3, PanelHidden: true),
             new(EffectMask.Prefix + "rotation", "Mask Rotation", ParamKind.Number, new ParamValue(0), -36000, 36000, -360, 360, Step: 0.5, Unit: "°", Decimals: 1, PanelHidden: true),
             new(EffectMask.Prefix + "round", "Mask Corner Radius", ParamKind.Number, new ParamValue(0), 0, 100, 0, 100, Step: 1, Unit: "%", Decimals: 0, PanelHidden: true),
-            new(EffectMask.CountKey, "Mask Points", ParamKind.Number, new ParamValue(4), 3, MaxPoints, 3, MaxPoints, Step: 1, Decimals: 0, Animatable: false, PanelHidden: true),
-            new(EffectMask.SmoothKey, "Smooth Curve", ParamKind.Bool, ParamValue.Of(false), Animatable: false),
+            new(EffectMask.CountKey, "Mask Points", ParamKind.Number, new ParamValue(4), 3, MaxPoints, 3, MaxPoints, Step: 1, Decimals: 0, PanelHidden: true),
+            new(EffectMask.SmoothKey, "Smooth Curve", ParamKind.Bool, ParamValue.Of(false)),
         };
 
         for (int i = 0; i < MaxPoints; i++)

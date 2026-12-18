@@ -9,14 +9,15 @@ using Avalonia.Media.Imaging;
 using SparkyEdit.SceneViewerPanel;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 /// <summary>The buttons of the viewer's toolbar (top left corner of the picture).</summary>
-internal enum ViewerHudButton { Move, Resize, Rotate, CornerPin, Pivot, Text, Path, Particle, Mask, Track, MaskRectangle, MaskEllipse, MaskCustom, ShapePoint, ShapeLine, ShapeDisc, ShapeBox, ShapeSphere, ShapeCone, PivotMode, Space, Snap, Fit }
+internal enum ViewerHudButton { Move, Resize, Rotate, CornerPin, Pivot, Text, Path, Particle, Mask, Track, MaskRectangle, MaskEllipse, MaskCustom, ShapePoint, ShapeLine, ShapeDisc, ShapeBox, ShapeSphere, ShapeCone, PivotMode, Group, Space, Snap, Fit, More, PivotElement, PivotShared }
 
 /// <summary>What the toolbar shows.</summary>
-internal readonly record struct ViewerHudState(ScreenElementControlType Controls, bool Median, bool Local, bool Snap, ViewerHudButton? Hover, bool PathMode = false, bool PathRound = true, bool PathEdit = false, bool Zoomed = false, bool ParticleMode = false, int EmitterShape = -1, bool MaskMode = false, int MaskShape = -1, bool TrackMode = false)
+internal readonly record struct ViewerHudState(ScreenElementControlType Controls, bool Median, bool Local, bool Snap, ViewerHudButton? Hover, bool PathMode = false, bool PathRound = true, bool PathEdit = false, bool Zoomed = false, bool ParticleMode = false, int EmitterShape = -1, bool MaskMode = false, int MaskShape = -1, bool TrackMode = false, bool MoreOpen = false, int MaxHeight = 0, int Opacity = 100, int Group = -1, int PivotTarget = -1)
 {
-    public string Key => $"{(int)Controls}|{Median}|{Local}|{Snap}|{Hover}|{PathMode}|{PathRound}|{PathEdit}|{Zoomed}|{ParticleMode}|{EmitterShape}|{MaskMode}|{MaskShape}|{TrackMode}";
+    public string Key => $"{(int)Controls}|{Median}|{Local}|{Snap}|{Hover}|{PathMode}|{PathRound}|{PathEdit}|{Zoomed}|{ParticleMode}|{EmitterShape}|{MaskMode}|{MaskShape}|{TrackMode}|{MoreOpen}|{MaxHeight / 8}|{Opacity}|{Group}|{PivotTarget}";
 }
 
 /// <summary>
@@ -28,20 +29,13 @@ internal sealed class ViewerHud
 {
     private static readonly FontFamily Font = new("Segoe UI, Inter, Roboto, sans-serif");
 
-    private const double ButtonW = 34, ButtonH = 30;
-
-    private static IBrush B(string hex) => new SolidColorBrush(Color.Parse(hex));
-
-    private static IBrush Grad(string top, string bottom) => new LinearGradientBrush
-    {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-        EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-        GradientStops = { new GradientStop(Color.Parse(top), 0), new GradientStop(Color.Parse(bottom), 1) },
-    };
+    private static IBrush B(string hex) => HudTheme.Solid(hex);
 
     private readonly List<(HudImage Image, ViewerHudButton Id, float X, float Y, float W, float H)> _buttons = [];
 
     public readonly HudImage Toolbar = new();
+    public readonly HudImage PivotSide = new(); // the two buttons beside the toolbar while the Pivot tool is on a Median Point shared transform: the element's pivot | the shared transform's pivot
+    public readonly HudImage More = new(); // the flyout of the buttons that do not fit under the toolbar
     public readonly HudImage Tip = new();
     public readonly HudImage Perf = new(); // the performance read-out in the top right corner (Settings > Viewer)
 
@@ -51,7 +45,7 @@ internal sealed class ViewerHud
     public bool HitToolbar(float x, float y, out ViewerHudButton? button)
     {
         button = null;
-        return HitImage(Toolbar, x, y, ref button);
+        return HitImage(Toolbar, x, y, ref button) || HitImage(PivotSide, x, y, ref button) || HitImage(More, x, y, ref button);
     }
 
     private bool HitImage(HudImage t, float x, float y, ref ViewerHudButton? button)
@@ -85,7 +79,7 @@ internal sealed class ViewerHud
 
     // ---------------------------------------------------------------- icons ----------------------------------------------------------------
 
-    private enum Ico { Move, Resize, Rotate, Pin, Pivot, PivotMedian, PivotIndividual, World, Local, Snap, Text, Path, Particle, ShapePoint, ShapeLine, ShapeDisc, ShapeBox, ShapeSphere, ShapeCone, Mask, MaskEllipse, MaskCustom, Fit, Track }
+    private enum Ico { Move, Resize, Rotate, Pin, Pivot, PivotMedian, PivotIndividual, Group, World, Local, Snap, Text, Path, Particle, ShapePoint, ShapeLine, ShapeDisc, ShapeBox, ShapeSphere, ShapeCone, Mask, MaskEllipse, MaskCustom, Fit, Track, More, PivotElement, PivotShared }
 
     private static (string Path, (double X, double Y, double R)[] Dots) S(string path, params (double X, double Y, double R)[] dots) => (path, dots);
 
@@ -96,7 +90,8 @@ internal sealed class ViewerHud
         // The Mask tool: a picture square with a round cut-out; its shapes: rectangle (the Box icon), ellipse, a polygon with its points
         Ico.Mask => S("M2 2.5H10V10.5H2Z M6.2 10A3.8 3.8 0 1 1 13.8 10A3.8 3.8 0 1 1 6.2 10Z"),
         // The Track tool: a ring with cross hairs and a dot in the middle (the point to follow)
-        Ico.Track => S("M3 8A5 5 0 1 1 13 8A5 5 0 1 1 3 8Z M8 1V4 M8 12V15 M1 8H4 M12 8H15", (8, 8, 1.4)),
+        // a small target with the trail of dots it leaves behind
+        Ico.Track => S("M8.3 5.5A2.2 2.2 0 1 1 12.7 5.5A2.2 2.2 0 1 1 8.3 5.5Z", (10.5, 5.5, 0.8), (6.8, 9.2, 1.2), (4.2, 11.8, 0.9), (2.3, 13.7, 0.6)),
         Ico.MaskEllipse => S("M2 8A6 4.2 0 1 1 14 8A6 4.2 0 1 1 2 8Z"),
         Ico.MaskCustom => S("M3 5L9 2.5L13.5 7L10.5 13.5L4 11Z", (3, 5, 1.5), (9, 2.5, 1.5), (13.5, 7, 1.5), (10.5, 13.5, 1.5), (4, 11, 1.5)),
         Ico.ShapePoint => S("M8 2.5V5.2 M8 10.8V13.5 M2.5 8H5.2 M10.8 8H13.5", (8, 8, 1.8)),
@@ -105,14 +100,19 @@ internal sealed class ViewerHud
         Ico.ShapeBox => S("M2.8 4.5H13.2V11.5H2.8Z"),
         Ico.ShapeSphere => S("M2.5 8A5.5 5.5 0 1 1 13.5 8A5.5 5.5 0 1 1 2.5 8Z M2.5 8A5.5 2 0 0 0 13.5 8"),
         Ico.ShapeCone => S("M6.5 13.5H9.5L13.5 3H2.5Z"),
+        Ico.More => S("M8 8", (3.5, 8, 1.3), (8, 8, 1.3), (12.5, 8, 1.3)),
         Ico.Fit => S("M2.5 6V2.5H6 M10 2.5H13.5V6 M13.5 10V13.5H10 M6 13.5H2.5V10 M5.5 5.5H10.5V10.5H5.5Z"),
         Ico.Move => S("M8 2V14 M2 8H14 M6.2 3.8L8 2L9.8 3.8 M6.2 12.2L8 14L9.8 12.2 M3.8 6.2L2 8L3.8 9.8 M12.2 6.2L14 8L12.2 9.8"),
         Ico.Resize => S("M9.5 2.5H13.5V6.5 M13.5 2.5L9 7 M6.5 13.5H2.5V9.5 M2.5 13.5L7 9"),
         Ico.Rotate => S("M13.2 8A5.2 5.2 0 1 1 11.7 4.3 M13.4 2.2V5.4H10.2"),
         Ico.Pin => S("M3 4L12.5 2.8L13.3 12.2L2.8 13Z", (3, 4, 1.7), (12.5, 2.8, 1.7), (13.3, 12.2, 1.7), (2.8, 13, 1.7)),
-        Ico.Pivot => S("M5.2 8A2.8 2.8 0 0 1 10.8 8A2.8 2.8 0 0 1 5.2 8Z M8 1.5V4.5 M8 11.5V14.5 M1.5 8H4.5 M11.5 8H14.5", (8, 8, 1.1)),
+        Ico.Pivot => S("M3.5 8A4.5 4.5 0 1 1 12.5 8A4.5 4.5 0 1 1 3.5 8Z M8 1.5V3.5 M8 12.5V14.5 M1.5 8H3.5 M12.5 8H14.5", (8, 8, 1.3)),
         Ico.PivotMedian => S("M2.5 5.5V2.5H5.5 M10.5 2.5H13.5V5.5 M13.5 10.5V13.5H10.5 M5.5 13.5H2.5V10.5", (8, 8, 1.9)),
+        Ico.Group => S("M2.5 2.5H9V9H2.5Z M7 7H13.5V13.5H7Z", (5.75, 5.75, 1.1), (10.25, 10.25, 1.1)),
         Ico.PivotIndividual => S("M2 2.5H7V7.5H2Z M9 8.5H14V13.5H9Z", (4.5, 5, 1.2), (11.5, 11, 1.2)),
+        // The Pivot tool's target: one element's own pivot (a single picture with its dot) / the shared transform's pivot (the group's two pictures with ONE dot between them)
+        Ico.PivotElement => S("M3.5 3.5H12.5V12.5H3.5Z", (8, 8, 1.8)),
+        Ico.PivotShared => S("M2 2H8.5V8.5H2Z M7.5 7.5H14V14H7.5Z", (8, 8, 1.8)),
         Ico.World => S("M2 8A6 6 0 0 1 14 8A6 6 0 0 1 2 8Z M2 8H14 M8 2C5.6 4.2 5.6 11.8 8 14C10.4 11.8 10.4 4.2 8 2Z"),
         Ico.Local => S("M8 1.8L13.6 4.9V11.1L8 14.2L2.4 11.1V4.9Z M8 8V14.2 M8 8L2.4 4.9 M8 8L13.6 4.9"),
         Ico.Text => S("M3 3.5V2.5H13V3.5 M8 2.5V13.5 M6 13.5H10"),
@@ -146,44 +146,58 @@ internal sealed class ViewerHud
 
     private static Border MakeButton(Ico ico, bool active, bool pin, bool toggle, bool hover)
     {
+        bool light = global::SparkyEdit.Themes.ThemeColors.IsLight;
         IBrush bg = Brushes.Transparent;
-        string border = "#00000000", fg = "#8b93a1";
-        if (toggle) { bg = B("#10222c"); border = "#164e63"; fg = "#38bdf8"; }
-        if (hover) { bg = B("#2a2a33"); border = "#3d3d49"; fg = "#ffffff"; }
-        if (active) { bg = Grad("#4a8cf7", "#2563eb"); border = "#60a5fa"; fg = "#ffffff"; }
-        if (pin) { bg = Grad("#fb923c", "#ea580c"); border = "#fdba74"; fg = "#ffffff"; }
+        string border = "#00000000", fg = light ? "#4b5563" : "#8b93a1";
+        if (toggle)
+        {
+            bg = B(light ? "#e0f2fe" : "#10222c");
+            border = light ? "#7dd3fc" : "#164e63";
+            fg = light ? "#0284c7" : "#38bdf8";
+        }
+        if (hover)
+        {
+            bg = B(light ? "#e5e7eb" : "#2a2a33");
+            border = light ? "#cbd5e1" : "#3d3d49";
+            fg = light ? "#111827" : "#ffffff";
+        }
+        if (active) { bg = B(HudTheme.Accent); border = HudTheme.Accent; fg = "#ffffff"; }
+        if (pin) { bg = B(HudTheme.Pin); border = HudTheme.Pin; fg = "#ffffff"; }
 
         return new Border
         {
-            Width = ButtonW,
-            Height = ButtonH,
+            Width = HudTheme.ButtonW,
+            Height = HudTheme.ButtonH,
             Background = bg,
             BorderBrush = B(border),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
-            Child = new Panel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { Icon(ico, B(fg), 17) } },
+            CornerRadius = new CornerRadius(HudTheme.ButtonRadius),
+            Child = new Panel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { Icon(ico, B(fg), HudTheme.IconSize) } },
         };
     }
 
-    private static Border Divider() => new() { Width = 16, Height = 1, Background = B("#30303a"), Margin = new Thickness(0, 5), HorizontalAlignment = HorizontalAlignment.Center };
-
     public void BuildToolbar(ViewerHudState s, float scale)
     {
+        bool light = global::SparkyEdit.Themes.ThemeColors.IsLight;
         bool H(ViewerHudButton b) => s.Hover == b;
         bool On(ScreenElementControlType t) => (s.Controls & t) != 0;
-        List<(ViewerHudButton Id, Border Control)> list =
-        [
-            (ViewerHudButton.Move, MakeButton(Ico.Move, On(ScreenElementControlType.Move), false, false, H(ViewerHudButton.Move))),
-            (ViewerHudButton.Resize, MakeButton(Ico.Resize, On(ScreenElementControlType.Resize), false, false, H(ViewerHudButton.Resize))),
-            (ViewerHudButton.Rotate, MakeButton(Ico.Rotate, On(ScreenElementControlType.Rotate), false, false, H(ViewerHudButton.Rotate))),
-            (ViewerHudButton.CornerPin, MakeButton(Ico.Pin, false, On(ScreenElementControlType.CornerPin), false, H(ViewerHudButton.CornerPin))),
-            (ViewerHudButton.Pivot, MakeButton(Ico.Pivot, On(ScreenElementControlType.Pivot), false, false, H(ViewerHudButton.Pivot))),
-            (ViewerHudButton.Text, MakeButton(Ico.Text, On(ScreenElementControlType.Text), false, false, H(ViewerHudButton.Text))),
-            (ViewerHudButton.Path, MakeButton(Ico.Path, s.PathMode, false, false, H(ViewerHudButton.Path))),
-            (ViewerHudButton.Particle, MakeButton(Ico.Particle, s.ParticleMode, false, false, H(ViewerHudButton.Particle))),
-            (ViewerHudButton.Mask, MakeButton(Ico.Mask, s.MaskMode, false, false, H(ViewerHudButton.Mask))),
-            (ViewerHudButton.Track, MakeButton(Ico.Track, s.TrackMode, false, false, H(ViewerHudButton.Track))),
-        ];
+
+        // groups: Move / Resize / Rotate | Corner Pin / Pivot / Text | Motion Path | Particle (+ emitter shapes) | Mask (+ mask shapes) | pivot mode / space | snap | fit (there is no camera button: the camera is the Camera clip on the timeline)
+        HashSet<ViewerHudButton> groupStart = [ViewerHudButton.CornerPin, ViewerHudButton.Path, ViewerHudButton.Particle, ViewerHudButton.Mask, ViewerHudButton.Group, ViewerHudButton.PivotMode, ViewerHudButton.Snap, ViewerHudButton.Fit];
+        List<(ViewerHudButton Id, Border Control, bool Lit)> list = [];
+        void Add(ViewerHudButton id, Ico ico, bool active, bool pin = false, bool toggle = false) =>
+            list.Add((id, MakeButton(ico, active, pin, toggle, H(id)), active || pin));
+
+        Add(ViewerHudButton.Move, Ico.Move, On(ScreenElementControlType.Move));
+        Add(ViewerHudButton.Resize, Ico.Resize, On(ScreenElementControlType.Resize));
+        Add(ViewerHudButton.Rotate, Ico.Rotate, On(ScreenElementControlType.Rotate));
+        Add(ViewerHudButton.CornerPin, Ico.Pin, false, pin: On(ScreenElementControlType.CornerPin));
+        Add(ViewerHudButton.Pivot, Ico.Pivot, On(ScreenElementControlType.Pivot));
+        Add(ViewerHudButton.Text, Ico.Text, On(ScreenElementControlType.Text));
+        Add(ViewerHudButton.Path, Ico.Path, s.PathMode);
+        Add(ViewerHudButton.Particle, Ico.Particle, s.ParticleMode);
+        Add(ViewerHudButton.Mask, Ico.Mask, s.MaskMode);
+        Add(ViewerHudButton.Track, Ico.Track, s.TrackMode);
 
         // The Mask tool's own buttons: the shape of the mask of the selected clip's effect (Rectangle / Ellipse / Custom; clicking the lit one switches the mask off), only while the tool is on.
         if (s.MaskMode)
@@ -195,7 +209,7 @@ internal sealed class ViewerHud
                 (ViewerHudButton.MaskCustom, Ico.MaskCustom, 3),
             ];
             foreach ((ViewerHudButton id, Ico icon, int shape) in maskShapes)
-                list.Add((id, MakeButton(icon, s.MaskShape == shape, false, false, H(id))));
+                Add(id, icon, s.MaskShape == shape);
         }
 
         // The Particle tool's own buttons: the emitter shape (Point / Line / Circle / Box / Sphere / Cone), only while the tool is on. The shape of the selected particle clip is lit.
@@ -214,39 +228,83 @@ internal sealed class ViewerHud
             {
                 // (a Ring is a Circle that is born on its rim only: the Circle button stays lit for it)
                 bool lit = s.EmitterShape == shape || (shape == 2 && s.EmitterShape == 4);
-                list.Add((id, MakeButton(icon, lit, false, false, H(id))));
+                Add(id, icon, lit);
             }
         }
 
-        list.Add((ViewerHudButton.PivotMode, MakeButton(s.Median ? Ico.PivotMedian : Ico.PivotIndividual, false, false, true, H(ViewerHudButton.PivotMode))));
-        list.Add((ViewerHudButton.Space, MakeButton(s.Local ? Ico.Local : Ico.World, false, false, true, H(ViewerHudButton.Space))));
-        list.Add((ViewerHudButton.Snap, MakeButton(Ico.Snap, s.Snap, false, false, H(ViewerHudButton.Snap))));
-        list.Add((ViewerHudButton.Fit, MakeButton(Ico.Fit, false, false, s.Zoomed, H(ViewerHudButton.Fit))));
-        (ViewerHudButton Id, Border Control)[] buttons = [.. list];
+        if (s.Group >= 0)
+            Add(ViewerHudButton.Group, Ico.Group, s.Group == 1); // only while a selected clip has a shared transform
+        Add(ViewerHudButton.PivotMode, s.Median ? Ico.PivotMedian : Ico.PivotIndividual, false, toggle: true);
+        Add(ViewerHudButton.Space, s.Local ? Ico.Local : Ico.World, false, toggle: true);
+        Add(ViewerHudButton.Snap, Ico.Snap, s.Snap);
+        Add(ViewerHudButton.Fit, Ico.Fit, false, toggle: s.Zoomed);
 
-        // groups: Move / Resize / Rotate | Corner Pin / Pivot / Text | Motion Path | Particle (+ emitter shapes) | pivot mode / space | snap | fit (there is no camera button: the camera is the Camera clip on the timeline)
-        HashSet<ViewerHudButton> groupStart = [ViewerHudButton.CornerPin, ViewerHudButton.Path, ViewerHudButton.Particle, ViewerHudButton.Mask, ViewerHudButton.PivotMode, ViewerHudButton.Snap, ViewerHudButton.Fit];
-        StackPanel bar = new() { Orientation = Orientation.Vertical, Spacing = 2 };
-        for (int i = 0; i < buttons.Length; i++)
+        // What does not fit under the toolbar moves into the flyout of the "more" button
+        bool[] dividers = [.. list.Select(b => groupStart.Contains(b.Id))];
+        int shown = HudTheme.Fit(dividers, s.MaxHeight);
+        bool overflow = shown < list.Count;
+        List<(ViewerHudButton Id, Border Control)> inBar = [.. list.Take(shown).Select(b => (b.Id, b.Control))];
+        if (overflow)
         {
-            if (groupStart.Contains(buttons[i].Id))
-                bar.Children.Add(Divider());
-            bar.Children.Add(buttons[i].Control);
+            bool hiddenLit = list.Skip(shown).Any(b => b.Lit);
+            inBar.Add((ViewerHudButton.More, MakeButton(Ico.More, s.MoreOpen || hiddenLit, false, false, H(ViewerHudButton.More))));
         }
-        Border root = new()
+
+        bool[] barDividers = [.. dividers.Take(shown), .. (overflow ? new[] { false } : Array.Empty<bool>())];
+        Border root = Card(HudTheme.Strip([.. inBar.Select(b => (Control)b.Control)], barDividers, light));
+        Rasterize(root, scale, Toolbar, s.Opacity / 100.0);
+        RecordButtons(Toolbar, root, [.. inBar], scale);
+
+        // The flyout: only while it is open, and only while something is hidden
+        _buttons.RemoveAll(b => ReferenceEquals(b.Image, More));
+        if (overflow && s.MoreOpen)
         {
-            Background = Grad("#1e1e24", "#16161a"),
-            BorderBrush = B("#30303a"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(5),
-            Child = bar,
-        };
-
-        Rasterize(root, scale, Toolbar);
-
-        RecordButtons(Toolbar, root, buttons, scale);
+            var hidden = list.Skip(shown).ToArray();
+            Border flyout = Card(HudTheme.Strip([.. hidden.Select(h => (Control)h.Control)], [.. dividers.Skip(shown)], light));
+            Rasterize(flyout, scale, More);
+            RecordButtons(More, flyout, [.. hidden.Select(h => (h.Id, h.Control))], scale);
+        }
+        else if (More.Present)
+        {
+            More.Present = false;
+            More.Remove = true;
+        }
     }
+
+    /// <summary>The side panel next to the toolbar: pick which pivot the Pivot tool edits (the element's own, or the shared transform's). Only while <see cref="ViewerHudState.PivotTarget"/> is 0 or 1.</summary>
+    public void BuildPivotSide(ViewerHudState s, float scale)
+    {
+        _buttons.RemoveAll(b => ReferenceEquals(b.Image, PivotSide));
+        if (s.PivotTarget < 0)
+        {
+            if (PivotSide.Present)
+            {
+                PivotSide.Present = false;
+                PivotSide.Remove = true;
+            }
+            return;
+        }
+
+        bool light = global::SparkyEdit.Themes.ThemeColors.IsLight;
+        (ViewerHudButton Id, Border Control)[] buttons =
+        [
+            (ViewerHudButton.PivotElement, MakeButton(Ico.PivotElement, s.PivotTarget == 0, false, false, s.Hover == ViewerHudButton.PivotElement)),
+            (ViewerHudButton.PivotShared, MakeButton(Ico.PivotShared, s.PivotTarget == 1, false, false, s.Hover == ViewerHudButton.PivotShared)),
+        ];
+        Border root = Card(HudTheme.Strip([.. buttons.Select(b => (Control)b.Control)], [false, false], light));
+        Rasterize(root, scale, PivotSide, s.Opacity / 100.0);
+        RecordButtons(PivotSide, root, buttons, scale);
+    }
+
+    private static Border Card(Control child) => new()
+    {
+        Background = HudTheme.CardFill(global::SparkyEdit.Themes.ThemeColors.IsLight),
+        BorderBrush = HudTheme.CardBorder(global::SparkyEdit.Themes.ThemeColors.IsLight),
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(HudTheme.CardRadius),
+        Padding = new Thickness(HudTheme.Pad),
+        Child = child,
+    };
 
     private void RecordButtons(HudImage image, Control root, (ViewerHudButton Id, Border Control)[] buttons, float scale)
     {
@@ -291,9 +349,14 @@ internal sealed class ViewerHud
         ViewerHudButton.ShapeBox => ("Emitter: Box", null, "Particles are born inside a box. Drag a side or a corner to resize it (Alt: around the middle)."),
         ViewerHudButton.ShapeSphere => ("Emitter: Sphere", null, "Particles are born inside a ball (or on its skin: see Fill). Drag a square to set its radius."),
         ViewerHudButton.ShapeCone => ("Emitter: Cone", null, "Particles are born inside a cone along the arrow. Drag the squares to set the width of its near and far end and its length (Shift on the far end: a point)."),
+        ViewerHudButton.Group => ("Edit group: " + (s.Group == 1 ? "On" : "Off"), null, s.Group == 1 ? "Move, turn and resize act on the whole shared transform of the selected clips, not on one clip. Click to work on a single clip again." : "The selected clips share a transform. Click to move, turn and resize the whole group from the viewer."),
+        ViewerHudButton.PivotMode when s.Group == 1 => ("Pivot: " + (s.Median ? "Median Point" : "Group Pivot"), global::SparkyEdit.Features.ShortcutRegistry.Viewer.HintFor(ViewerShortcutAction.TogglePivot), s.Median ? "The group turns and scales about the middle of its box. Click for the group's own pivot." : "The group turns and scales about its own pivot (the dot; drag it to move it). Click for the middle of the box."),
         ViewerHudButton.PivotMode => ("Pivot: " + (s.Median ? "Median Point" : "Individual Origins"), global::SparkyEdit.Features.ShortcutRegistry.Viewer.HintFor(ViewerShortcutAction.TogglePivot), s.Median ? "The selection turns and scales as one element. Click for Individual Origins." : "Every clip turns and scales around its own origin. Click for Median Point."),
+        ViewerHudButton.PivotElement => ("Element pivot", null, "The Pivot tool edits the Anchor Point of this one element (select a single clip)."),
+        ViewerHudButton.PivotShared => ("Shared Transform pivot", null, "The Pivot tool edits the Anchor Point of the shared transform: the one point its clips turn and scale about."),
         ViewerHudButton.Space => ("Space: " + (s.Local ? "Local" : "Global"), global::SparkyEdit.Features.ShortcutRegistry.Viewer.HintFor(ViewerShortcutAction.ToggleSpace), s.Local ? "Move / rotate along the object's own axes. Click for Global." : "Move / rotate along the canvas axes. Click for Local."),
         ViewerHudButton.Snap => ("Snap: " + (s.Snap ? "On" : "Off"), global::SparkyEdit.Features.ShortcutRegistry.Viewer.HintFor(ViewerShortcutAction.ToggleSnapping), "Snap to the viewport edges and to other elements. Hold Ctrl to ignore it."),
+        ViewerHudButton.More => ("More", null, "The tools that do not fit in the height of this window."),
         ViewerHudButton.Fit => ("Fit", global::SparkyEdit.Features.ShortcutRegistry.Viewer.HintFor(ViewerShortcutAction.ResetView), "Show the whole picture in the window (zoom 100%, no pan). Mouse wheel: zoom, middle button: pan."),
         _ => (string.Empty, null, string.Empty),
     };
@@ -311,34 +374,35 @@ internal sealed class ViewerHud
             return;
         }
 
+        bool light = global::SparkyEdit.Themes.ThemeColors.IsLight;
         (string title, string? key, string text) = TipText(hovered, s);
         StackPanel head = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
-        head.Children.Add(new TextBlock { Text = title, Foreground = B("#ffffff"), FontFamily = Font, FontSize = 12.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = title, Foreground = B(light ? "#111827" : "#ffffff"), FontFamily = Font, FontSize = 12.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         if (key != null)
         {
             head.Children.Add(new Border
             {
-                Background = B("#26262e"),
-                BorderBrush = B("#3a3a45"),
+                Background = B(light ? "#eef0f4" : "#26262e"),
+                BorderBrush = B(light ? "#cbd5e1" : "#3a3a45"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(5, 1),
+                CornerRadius = new CornerRadius(2),
+                Padding = new Thickness(4, 1),
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock { Text = key, Foreground = B("#cbd5e1"), FontFamily = Font, FontSize = 10.5, FontWeight = FontWeight.SemiBold },
+                Child = new TextBlock { Text = key, Foreground = B(light ? "#334155" : "#cbd5e1"), FontFamily = Font, FontSize = 10.5, FontWeight = FontWeight.SemiBold },
             });
         }
 
         StackPanel col = new() { Spacing = 3 };
         col.Children.Add(head);
-        col.Children.Add(new TextBlock { Text = text, Foreground = B("#9ca3af"), FontFamily = Font, FontSize = 11, MaxWidth = 230, TextWrapping = TextWrapping.Wrap });
+        col.Children.Add(new TextBlock { Text = text, Foreground = B(light ? "#4b5563" : "#9ca3af"), FontFamily = Font, FontSize = 11, MaxWidth = 230, TextWrapping = TextWrapping.Wrap });
 
         Border card = new()
         {
-            Background = B("#f2101014"),
-            BorderBrush = B("#3a3a45"),
+            Background = B(light ? "#f5ffffff" : "#f2101014"),
+            BorderBrush = B(light ? "#cbd5e1" : "#3a3a45"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 7),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(8, 5),
             Child = col,
         };
         Rasterize(card, scale, Tip);
@@ -347,18 +411,19 @@ internal sealed class ViewerHud
     /// <summary>The performance read-out: the fps on top, then one line per fact (asset, decode / present time, GPU).</summary>
     public void BuildPerf(string fps, string info, float scale)
     {
+        bool light = global::SparkyEdit.Themes.ThemeColors.IsLight;
         StackPanel col = new() { Spacing = 2, MinWidth = 150 };
-        col.Children.Add(new TextBlock { Text = fps, Foreground = B("#ffffff"), FontFamily = Mono, FontSize = 12, FontWeight = FontWeight.SemiBold });
+        col.Children.Add(new TextBlock { Text = fps, Foreground = B(light ? "#111827" : "#ffffff"), FontFamily = Mono, FontSize = 12, FontWeight = FontWeight.SemiBold });
         foreach (string line in info.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            col.Children.Add(new TextBlock { Text = line, Foreground = B("#9ca3af"), FontFamily = Mono, FontSize = 11.5 });
+            col.Children.Add(new TextBlock { Text = line, Foreground = B(light ? "#4b5563" : "#9ca3af"), FontFamily = Mono, FontSize = 11.5 });
 
         Border card = new()
         {
-            Background = B("#cc101014"),
-            BorderBrush = B("#3a3a45"),
+            Background = B(light ? "#e6ffffff" : "#cc101014"),
+            BorderBrush = B(light ? "#cbd5e1" : "#3a3a45"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(9, 6),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(8, 5),
             Child = col,
         };
         Rasterize(card, scale, Perf);
@@ -375,7 +440,7 @@ internal sealed class ViewerHud
 
     // ---------------------------------------------------------------- raster ----------------------------------------------------------------
 
-    private static unsafe void Rasterize(Control root, float scale, HudImage target)
+    private static unsafe void Rasterize(Control root, float scale, HudImage target, double opacity = 1.0)
     {
         root.Measure(Size.Infinity);
         Size size = root.DesiredSize;
@@ -400,6 +465,8 @@ internal sealed class ViewerHud
                 pixels[i + 1] = (byte)Math.Min(255, pixels[i + 1] * 255 / a);
                 pixels[i + 2] = (byte)Math.Min(255, pixels[i + 2] * 255 / a);
             }
+            if (opacity < 1.0)
+                pixels[i + 3] = (byte)(a * opacity); // straight alpha: only the alpha is scaled
         }
 
         target.Pixels = pixels;

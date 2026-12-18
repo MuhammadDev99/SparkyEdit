@@ -55,11 +55,19 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
-#include <dxgi1_4.h>
-#include "Graphics/GraphicsEngineD3D12/interface/SwapChainD3D12.h"
+#ifdef _WIN32
+#    include <dxgi1_4.h>
+#    include "Graphics/GraphicsEngineD3D12/interface/SwapChainD3D12.h"
+#endif
 
 // The dynamic variables g_FxTex0..7 of the layer layout: set on the resource layout of EVERY pipeline that shares it (the layer, effect, transition and blur pipelines). -> Frame/EffectTextures.cpp
 void FxApplyLayout(PipelineResourceLayoutDesc& layout);
+
+// Selects the configured Vulkan adapter index (SPARKYEDIT_VK_PCI_SLOT), or DEFAULT_ADAPTER_ID. -> Api/VkAdapterLookup.cpp
+uint32_t SparkySelectVulkanAdapterId();
+
+// Finds libdxcompiler.so next to libSceneRenderer.so (or /usr/lib/dxc) for SM 6.5 / ray-query shader compilation. -> Api/VkAdapterLookup.cpp
+const char* SparkyFindDxCompilerPath();
 
 struct SRRenderer
 {
@@ -67,7 +75,17 @@ struct SRRenderer
     RefCntAutoPtr<IRenderDevice>   Device;
     RefCntAutoPtr<IDeviceContext>  Ctx;
     RefCntAutoPtr<ISwapChain>      Swap;
+    // The part of the swap chain that is on screen (its top-left corner), 0 = all of it. Linux: the window the swap chain presents into is
+    // OVERSIZED and clipped by its parent (see LinuxRenderChild.cs), so a panel resize changes only this, never the swap chain. SR_SetOutputSize.
+    Uint32 OutW = 0, OutH = 0;
+    struct OutputDesc { Uint32 Width, Height; };
+    OutputDesc OutputSize() const
+    {
+        const SwapChainDesc& d = Swap->GetDesc();
+        return {OutW ? std::min<Uint32>(OutW, d.Width) : d.Width, OutH ? std::min<Uint32>(OutH, d.Height) : d.Height};
+    }
     RefCntAutoPtr<IPipelineState>  Pso;
+    RefCntAutoPtr<IPipelineState>  PsoDirect;  // 1x MSAA, no-depth flat layer pipeline for direct-to-swapchain 2D frames
     RefCntAutoPtr<IPipelineState>  PsoDepth;   // the same layer pipeline, depth tested + written: a picture that lives in the 3D scene intersects the meshes
     RefCntAutoPtr<IPipelineState>  PsoDepthSoft; // depth tested but NOT written: pictures with soft alpha edges (particles), see DrawCmd::SoftDepth
     RefCntAutoPtr<IPipelineState>  PsoDepthGrid; // Stage 10: PsoDepth with the grid vertex shader (kVSDepthGrid, one float z per vertex): a depth mesh. Null = none: the flat quad is drawn
@@ -102,6 +120,15 @@ struct SRRenderer
     void RebindFxTextures();                                                   // -> Frame/EffectTextures.cpp: ... into every binding that is alive
     void CreateLayerSrb(IPipelineState* pso, RefCntAutoPtr<IShaderResourceBinding>& out); // -> Frame/EffectTextures.cpp: a binding of the layer layout, effect image sets included
 
+    // ---- Extended effect parameters: floats kFxFloats .. kFxTotalFloats - 1 of an effect (Frame/EffectTextures.cpp) ----
+    // ONE dynamic STRUCTURED buffer of float4 (kMaxFx * kFxExtVec4 elements), seen by the effect HLSL as g_FxPX. A dynamic variable of the layer layout like g_FxTex0..7, bound by BindFxTextures into every binding
+    // at once. A draw whose chain has extended parameters (DrawCmd::FxExt) writes them with UploadFxExt right before its CommitShaderResources; every other draw never touches the buffer.
+    RefCntAutoPtr<IBuffer> FxExtBuf;
+    bool EnsureFxExtBuf();                                                      // -> Frame/EffectTextures.cpp: creates the buffer on first use (false = the device refused)
+    void TouchFxExt();                                                          // -> Frame/EffectTextures.cpp: maps it once (nothing written): call at the start of every frame, see there why
+    void UploadFxExt(const DrawCmd& d, const int* effectBySlot, int slotCount); // -> Frame/EffectTextures.cpp: effectBySlot[s] = the chain index of the effect the shader reads as slot s
+    void UploadTransExt(const TransExtData& ext);                               // -> Frame/EffectTextures.cpp: writes floats 16..127 into slot 0 of g_FxPX
+
     // ---- Stage 05: depth / matte pictures of a layer's source (Api/Layers.cpp SR_SetLastDrawAux, Frame/EffectTextures.cpp BindAux) ----
     struct AuxExtTex
     {
@@ -111,6 +138,7 @@ struct SRRenderer
         RefCntAutoPtr<ITexture> Tex;
     };
     std::vector<AuxExtTex> AuxExt;
+    std::vector<uint8_t>   AuxBgraScratch;
     // ---- Stage 08: the time window of an effect (Frame/Temporal.cpp, Shaders/LayerShaders.h kPSTimeDecl) ----
     struct TmpArray
     {
@@ -199,11 +227,14 @@ struct SRRenderer
     std::vector<DrawCmd> Draws;
     int CanvasW = 1920, CanvasH = 1080;
 
-    // ================================================================ BACKEND: D3D11 shared device / the process wide D3D12 device
+    // ================================================================ BACKEND: D3D11 shared device / D3D12 / Vulkan
+#ifdef _WIN32
     RefCntAutoPtr<IRenderDeviceD3D11> Dev11;     // only when attached to a host D3D11 device (SR_CreateShared)
-    bool                              Shared  = false;
     RefCntAutoPtr<IRenderDeviceD3D12> Dev12;     // only on the process-wide D3D12 device (SR_CreateD3D12Shared)
+#endif
+    bool                              Shared  = false;
     bool                              D12     = false;
+    bool                              Vk      = false;
     uint64_t                          FrameId = 0;
 
     // ================================================================ CANVAS: the offscreen picture at the project resolution, blit into the window
@@ -213,6 +244,11 @@ struct SRRenderer
     bool                                  CanvasValid = false;   // CanvasRT holds a finished picture (Redraw can just blit it again)
     RefCntAutoPtr<ITexture>               CanvasStaging;         // CPU readable copy of CanvasRT (SR_ReadCanvas): made on first use, again when the canvas size changes
     int                                   StagingW = 0, StagingH = 0;
+    bool                                  CaptureBackBuffer  = false;
+    RefCntAutoPtr<ITexture>               BackBufferStaging;
+    int                                   BackBufferStagingW = 0, BackBufferStagingH = 0;
+    std::vector<uint8_t>                  BackBufferCpu;
+    int                                   BackBufferW = 0, BackBufferH = 0;
     RefCntAutoPtr<IPipelineState>         BlitPoint, BlitLinear;
     RefCntAutoPtr<IShaderResourceBinding> BlitPointSrb, BlitLinearSrb;
 
@@ -288,6 +324,8 @@ struct SRRenderer
     RefCntAutoPtr<IPipelineState>         ModelMaskPso;    // opaque post-prepass variant: DepthWrite = False, Blend = False (shares m.Srb)
     RefCntAutoPtr<IPipelineState>         ModelBlendPso;   // the same pipeline, depth tested but NOT written: see-through surfaces do not hide each other
     RefCntAutoPtr<ITexture>               WhiteTex;
+    RefCntAutoPtr<ITexture>               FlatNormalTex;
+    std::vector<RefCntAutoPtr<ITexture>>  PbrTextures; // 1-based handles: handle - 1
     std::vector<MeshData>                 ModelParts;
     bool                                  ModelReady = false;
     std::string                           MeshError;
@@ -387,6 +425,29 @@ struct SRRenderer
     bool RtWasTracing = false;                  // the previous frame traced the sun (the TLAS is bound again when tracing resumes)
     std::string RtBindInfo;                     // what the last BindTlasEverywhere did (goes into the log line)
     void BindTlasEverywhere(); // -> Shadows/RtBinding.cpp
+
+    // ---- NORMAL SHADOWS (SUN CASCADED SHADOW MAP) ----
+    RefCntAutoPtr<ITexture>               SunSmTex;
+    RefCntAutoPtr<ITextureView>           SunSmDsv[kSunCascadeCount];
+    RefCntAutoPtr<ITextureView>           SunSmSrv;
+    RefCntAutoPtr<ITexture>               SunSmDummy;
+    RefCntAutoPtr<ITextureView>           SunSmDummySrv;
+    int                                   SunSmSize = 0;
+    RefCntAutoPtr<IPipelineState>         SmMeshPso;
+    RefCntAutoPtr<IPipelineState>         SmModelCutoutPso;
+    RefCntAutoPtr<IShaderResourceBinding> SmMeshSrb;
+    RefCntAutoPtr<IShaderResourceBinding> SmModelCutoutSrb;
+    IShaderResourceVariable*              SmCutoutBaseTexVar = nullptr;
+    bool                                  SmMeshPosStream    = false;
+    bool                                  SmPipelinesTried   = false;
+    bool                                  SmPipelinesOk      = false;
+    int                                   SmSunLight         = -1;
+    Mat4                                  SmLightVP[kSunCascadeCount] = {};
+    float                                 SmSplits[3]        = {12.f, 48.f, 220.f};
+    float                                 SmTexelWorld[3]    = {0.01f, 0.04f, 0.2f};
+    bool EnsureSunShadowMap(int size);       // -> Shadows/ShadowMap.cpp
+    bool CreateShadowMapPipelines();         // -> Shadows/ShadowMap.cpp
+    void RenderSunShadowMap(const Mat4& camera); // -> Shadows/ShadowMap.cpp
     // ================================================================ SCENE SETTINGS from the host
     float                                 SpecularScale  = 1.f;              // multiplies every specular highlight
     // ---- Scene Viewer: Present on its own thread (Frame/Present.cpp). IDXGISwapChain::Present can wait for the display / the compositor for a whole refresh; done inside the
@@ -396,8 +457,12 @@ struct SRRenderer
         std::mutex              Mtx;
         std::condition_variable Cv;
         std::thread             Thread;
+#ifdef _WIN32
         IDXGISwapChain*         Dxgi     = nullptr; // kept alive by Swap
         UINT                    Interval = 0;
+#else
+        unsigned int            Interval = 0;
+#endif
         bool                    Pending  = false;
         bool                    Stop     = false;
         double                  SumMs = 0, MaxMs = 0; // how long IDXGISwapChain::Present took on the presenter thread (SR_AsyncPresentStats reads and resets)
@@ -410,7 +475,11 @@ struct SRRenderer
         // Frames already queued for the display (GetLastPresentCount - GetFrameStatistics.PresentCount) when this Present was called: [0] = not available, [1..4] = 0, 1, 2, 3 or more.
         // LongByDepth = of those, the Presents that took 4 ms or more. DescBuffers / DescEffect / DescFlags: the swap chain's own settings.
         int                     Depth[5] = {0, 0, 0, 0, 0}, LongByDepth[5] = {0, 0, 0, 0, 0};
+#ifdef _WIN32
         UINT                    DescBuffers = 0, DescEffect = 0, DescFlags = 0, MaxLatency = 0;
+#else
+        unsigned int            DescBuffers = 0, DescEffect = 0, DescFlags = 0, MaxLatency = 0;
+#endif
         bool                    LatencyApplied = false; // SPARKYEDIT_CAM_MAX_LATENCY was set on this swap chain
     } AP;
     std::atomic<bool> PresentInFlight{false}; // a Present of this swap chain is queued / running: the back buffer must not be drawn into
@@ -477,6 +546,7 @@ struct SRRenderer
     Mat4                                  ViewProj{};
     float                                 ViewEye[3]   = {0.f, 0.f, 5.f};
     float                                 ViewClear[3] = {0.07f, 0.07f, 0.075f};
+    float                                 SurroundColor[3] = {0.22f, 0.22f, 0.24f};
     std::vector<ViewVertex>               ViewGeo[2];            // 0: depth tested, 1: on top of everything
     RefCntAutoPtr<IPipelineState>         GeoPso[2];
     RefCntAutoPtr<IShaderResourceBinding> GeoSrb[2];
@@ -555,9 +625,9 @@ struct SRRenderer
     int                                   MultiUsed = 0;
     static bool MultiPassEffectsEnabled();                                                  // SPARKYEDIT_FX_MULTIPASS_EFFECTS (read once)
     IPipelineState* GetSubPassPso(int effect, int pass, bool* building);                    // -> Pipelines/EffectPipeline.cpp: null = compiling (*building = true) or failed (the effect is marked failed)
-    // inSrb / inTex / inLayout / inHd / alpha / cb: the picture the node reads, as for RunHostBlurPass (inTex = its ITexture when it is a premultiplied pass texture, else null); curW x curH = its size, inRoomX / Y = the room
-    // around the picture inside it. false = could not run (out.Why); true with out.Skipped = nothing drawn, the input goes on unchanged.
-    bool     RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBinding* inSrb, ITexture* inTex, IBuffer* cb, float inLayout, float inHd, float alpha, int curW, int curH, float inRoomX, float inRoomY, MultiPassResult& out);
+    // inSrb / inTex / inLayout / inHd / alpha / cb: the picture the node reads, as for RunHostBlurPass (inTex = its ITexture when it is a premultiplied pass texture, else null); outW x outH = output size (padded when outRoomX/Y > 0), inRoomX / Y = input room, outRoomX / Y = output room.
+    // false = could not run (out.Why); true with out.Skipped = nothing drawn, the input goes on unchanged.
+    bool     RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBinding* inSrb, ITexture* inTex, IBuffer* cb, float inLayout, float inHd, float alpha, int outW, int outH, float inRoomX, float inRoomY, float outRoomX, float outRoomY, MultiPassResult& out);
     void     TrimMultiWorks();                                                              // textures of nodes that are gone for a few seconds are given back
     uint64_t MultiWorkBytes() const;                                                        // memory of every multi pass work
     uint64_t MultiNodeEstimate(int effectId, int w, int h) const;                           // estimate of one node's textures at an input size (the pool budget)
@@ -752,10 +822,13 @@ struct SRRenderer
     bool EnsureAdjust();             // -> Frame/Canvas.cpp: the snapshot texture + bindings of the adjustment layers, sized like the canvas
     bool EnsureBlend();              // -> Frame/BlendComposite.cpp: the composite pipeline of the blend modes (built once; false when it cannot be, the layer is then drawn Normal)
     // -> Frame/BlendComposite.cpp: the blended layer (IsoMS / IsoRT) is mixed into the canvas by `mode` using a copy of the canvas. Leaves the canvas bound as the target. False = nothing drawn.
-    bool CompositeBlend(int mode, ITextureView* canvasRtv, ITextureView* dsv, const Viewport& vp, const Rect& scissor);
+    bool CompositeBlend(int mode, int matteMode, bool matteCaptured, ITextureView* canvasRtv, ITextureView* dsv, const Viewport& vp, const Rect& scissor);
     bool EnsureIsoDepth();           // -> Frame/Canvas.cpp: IsoDS, the depth buffer an isolated object is drawn against (same size, format and samples as the canvas depth)
     bool EnsureIsolate();            // -> Frame/Canvas.cpp: the transparent targets + bindings of the isolated 3D objects (SR_BeginIsolate), sized like the canvas
     void RenderCanvas(); // -> Frame/RenderCanvas.cpp
+    bool CanDrawDirect2D() const; // -> Frame/Present.cpp
+    void DrawDirect2D(); // -> Frame/Present.cpp
+    void FinishPresent(); // -> Frame/Present.cpp
     void Blit(); // -> Frame/Present.cpp
     void Draw(bool renderCanvas); // -> Frame/Present.cpp
     void WaitProducers();    // D3D12: the queue waits for the decoder to finish the pictures this frame samples [-> Api/D3D12Api.cpp]
@@ -780,6 +853,7 @@ inline bool Enabled()
 
 inline const std::string& Folder()
 {
+#ifdef _WIN32
     static const std::string folder = []() -> std::string {
         char  base[MAX_PATH] = {};
         DWORD n              = GetEnvironmentVariableA("LOCALAPPDATA", base, (DWORD)sizeof(base));
@@ -792,6 +866,10 @@ inline const std::string& Folder()
         return GetFileAttributesA(dir.c_str()) != INVALID_FILE_ATTRIBUTES ? dir : std::string();
     }();
     return folder;
+#else
+    static const std::string empty;
+    return empty;
+#endif
 }
 
 struct Hash128
@@ -856,9 +934,15 @@ inline std::string PathOf(const ShaderCreateInfo& ci, RENDER_DEVICE_TYPE type)
 // File: "SPK1" + uint64 size + the bytecode. False = no file / not a file of ours / cut short.
 inline bool Load(const std::string& path, std::vector<unsigned char>& bytecode)
 {
+#ifdef _WIN32
     FILE* f = nullptr;
     if (fopen_s(&f, path.c_str(), "rb") != 0 || !f)
         return false;
+#else
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f)
+        return false;
+#endif
     bool ok = false;
     char magic[4] = {};
     uint64_t size = 0;
@@ -875,6 +959,7 @@ inline void Store(const std::string& path, const void* bytecode, uint64_t size)
 {
     if (!bytecode || size == 0)
         return;
+#ifdef _WIN32
     const std::string temp = path + "." + std::to_string(GetCurrentProcessId()) + ".tmp";
     FILE*             f    = nullptr;
     if (fopen_s(&f, temp.c_str(), "wb") != 0 || !f)
@@ -883,6 +968,16 @@ inline void Store(const std::string& path, const void* bytecode, uint64_t size)
     std::fclose(f);
     if (!ok || !MoveFileExA(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
         DeleteFileA(temp.c_str());
+#else
+    const std::string temp = path + ".tmp";
+    FILE*             f    = std::fopen(temp.c_str(), "wb");
+    if (!f)
+        return;
+    const bool ok = std::fwrite("SPK1", 1, 4, f) == 4 && std::fwrite(&size, sizeof(size), 1, f) == 1 && std::fwrite(bytecode, 1, (size_t)size, f) == (size_t)size;
+    std::fclose(f);
+    if (!ok || std::rename(temp.c_str(), path.c_str()) != 0)
+        std::remove(temp.c_str());
+#endif
 }
 } // namespace ShaderCache
 
@@ -913,7 +1008,11 @@ inline void SparkyCreateShader(DevicePtr&& dev, const ShaderCreateInfo& ci, ISha
                 *ppShader = shader.Detach();
                 return;
             }
+#ifdef _WIN32
             DeleteFileA(cachePath.c_str()); // damaged or from an incompatible build: compile it again below, the file is replaced
+#else
+            std::remove(cachePath.c_str());
+#endif
         }
     }
 
@@ -945,5 +1044,5 @@ inline void SparkyCreateShader(DevicePtr&& dev, const ShaderCreateInfo& ci, ISha
 void RtBuildPartGeometry(SRRenderer* r, int id, const float* verts, int vertexCount, const uint32_t* indices, int indexCount, const unsigned char* rgba, int texW, int texH);
 void RtBuildPendingGeometry(SRRenderer* r);
 
-// Shared by SR_Create, SR_CreateShared and SR_CreateD3D12Shared. hostDevice != null: attach to that ID3D11Device* (D3D11 only) instead of creating one.
-SRRenderer* CreateImpl(void* hwnd, uint32_t width, uint32_t height, int backend, void* hostDevice, bool processD3D12 = false); // -> Api/Lifecycle.cpp (SR_Create, SR_CreateShared, SR_CreateD3D12Shared)
+// Shared by SR_Create, SR_CreateShared, SR_CreateD3D12Shared and SR_CreateVulkanShared. hostDevice != null: attach to that ID3D11Device* (D3D11 only) instead of creating one.
+SRRenderer* CreateImpl(void* hwnd, uint32_t width, uint32_t height, int backend, void* hostDevice, bool processD3D12 = false, void* display = nullptr); // -> Api/Lifecycle.cpp

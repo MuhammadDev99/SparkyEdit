@@ -241,12 +241,15 @@ public class StartupTests : ITest
             ThemeColors.Apply(false);
             Check("theme: back to dark restores the exact original colours", ThemeColors.Neutral[1].Color == darkSurface && ThemeColors.Neutral[13].Color == darkText && ThemeColors.Danger[1].Color == darkTint && changes == 2);
 
-            Check("settings: the default theme is Dark (existing users see no change)", new AppSettings().Theme == AppThemeMode.Dark);
+            Check("settings: the default theme is System", new AppSettings().Theme == AppThemeMode.System);
             var json = new JsonSerializerSettings { Converters = { new StringEnumConverter() } };
             string text = JsonConvert.SerializeObject(new AppSettings { Theme = AppThemeMode.Light }, json);
             Check("settings: the theme is saved by name", text.Contains("\"Theme\": \"Light\"") || text.Contains("\"Theme\":\"Light\""));
             Check("settings: it reads back", JsonConvert.DeserializeObject<AppSettings>(text, json)?.Theme == AppThemeMode.Light);
-            Check("settings: an older file without a theme reads as Dark", JsonConvert.DeserializeObject<AppSettings>("{\"ShowStartupWindow\":false}", json)?.Theme == AppThemeMode.Dark);
+            string sysText = JsonConvert.SerializeObject(new AppSettings { Theme = AppThemeMode.System }, json);
+            Check("settings: System theme is saved by name", sysText.Contains("\"Theme\": \"System\"") || sysText.Contains("\"Theme\":\"System\""));
+            Check("settings: System theme reads back", JsonConvert.DeserializeObject<AppSettings>(sysText, json)?.Theme == AppThemeMode.System);
+            Check("settings: an older file without a theme reads as System", JsonConvert.DeserializeObject<AppSettings>("{\"ShowStartupWindow\":false}", json)?.Theme == AppThemeMode.System);
         }
         finally
         {

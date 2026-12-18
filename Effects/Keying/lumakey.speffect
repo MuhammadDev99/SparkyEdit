@@ -1,0 +1,14 @@
+{
+  "id": "lumakey",
+  "name": "Luma Key / Unmult",
+  "description": "Knocks out black or white backgrounds cleanly with optical Unmult color recovery so fire, flares, sparks, and anime overlays keep pure saturated edges.",
+  "category": "Keying",
+  "shader": "lumakey.hlsl",
+  "params": [
+    { "name": "Threshold", "default": 12, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Softness", "default": 25, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Unmult Color", "type": "checkbox", "default": 1 },
+    { "name": "Key White", "type": "checkbox", "default": 0 },
+    { "name": "Invert", "type": "checkbox", "default": 0 }
+  ]
+}

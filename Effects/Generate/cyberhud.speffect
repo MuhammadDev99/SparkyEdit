@@ -1,0 +1,16 @@
+{
+  "id": "cyberhud",
+  "name": "Cyberpunk HUD Visor",
+  "description": "Tactical helmet visor overlay with rotating segmented targeting rings, corner framing brackets, and animated telemetry.",
+  "category": "Generate",
+  "shader": "cyberhud.hlsl",
+  "params": [
+    { "name": "HUD Color",  "type": "color", "default": [0.10, 0.92, 1.0, 1.0] },
+    { "name": "Centre",     "type": "point", "default": [0.5, 0.5] },
+    { "name": "Scale",      "default": 100, "min": 30, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity",  "default": 95,  "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",      "default": 65,  "min": 0,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Brackets",   "default": 80,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Visor Tint", "default": 18,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "id": "goldenhour",
+  "name": "Golden Hour",
+  "description": "Warm low-angle directional sunlight with golden highlight bloom and gentle sky-to-ground gradient.",
+  "category": "Light",
+  "shader": "goldenhour.hlsl",
+  "params": [
+    {
+      "name": "Warmth",
+      "default": 65,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Sun Glow",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Sun Angle",
+      "default": 35,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "deg",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 15,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Sun Color",
+      "type": "color",
+      "default": [
+        1.0,
+        0.72,
+        0.34,
+        1.0
+      ]
+    }
+  ]
+}

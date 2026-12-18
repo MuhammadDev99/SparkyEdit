@@ -1,0 +1,35 @@
+{
+  "id": "barrelsplit",
+  "name": "Multi-Lens Video Wall",
+  "description": "Instant 2x2 or 3x3 tiled multi-cam video wall with crisp borders.",
+  "category": "Distort",
+  "shader": "barrelsplit.hlsl",
+  "params": [
+    {
+      "name": "Grid",
+      "default": 2,
+      "min": 2,
+      "max": 5,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Border",
+      "default": 15,
+      "min": 0,
+      "max": 50,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

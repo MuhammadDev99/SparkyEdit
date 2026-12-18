@@ -384,6 +384,14 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
                 _scrubGuide.Add(frame);
             }
         }
+        if (state.IsScrubbing
+            && state.PlayheadFramePreview == frame
+            && state.SnapGuideFrames.Count == _scrubGuide.Count
+            && (_scrubGuide.Count == 0 || state.SnapGuideFrames[0] == _scrubGuide[0]))
+        {
+            return;
+        }
+
         state.SnapGuideFrames = _scrubGuide; // empty = no guide line
 
         _scrubFrame = frame;

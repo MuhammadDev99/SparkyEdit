@@ -20,11 +20,7 @@ public static class TransitionSettingsMath
     {
         if (settings != null)
             return settings;
-        float[]? d = def?.DefaultParams;
-        var values = new TransitionSettings(d is { Length: > 0 } ? d[0] : 0f, d is { Length: > 1 } ? d[1] : 0f, d is { Length: > 2 } ? d[2] : 0f, d is { Length: > 3 } ? d[3] : 0f);
-        for (int i = TransitionSettings.MaxParams; d != null && i < TransitionSettings.MaxPairParams && i < d.Length; i++)
-            values = values.WithParam(i, d[i]); // a pair transition has up to 15 values
-        return values;
+        return def != null ? TransitionSettings.From(def.DefaultParams) : new TransitionSettings(0f, 0f, 0f, 0f);
     }
 
     /// <summary>The value brought into the parameter's range and onto its step (NaN / infinity: the default).</summary>

@@ -1,0 +1,15 @@
+{
+  "id": "droste",
+  "name": "Droste Infinite Spiral",
+  "description": "Conformal log-polar Escher/Droste recursion that twists the frame into an infinite self-similar spiral zoom.",
+  "category": "Distort",
+  "shader": "droste.hlsl",
+  "params": [
+    { "name": "Inner Scale", "default": 45,  "min": 15,   "max": 85,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Branches",    "default": 1,   "min": 1,    "max": 4,   "step": 1, "decimals": 0 },
+    { "name": "Twist",       "default": 100, "min": -200, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Zoom Speed",  "default": 40,  "min": -200, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Rotation",    "default": 0,   "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0,    "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

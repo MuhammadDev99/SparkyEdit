@@ -1,0 +1,17 @@
+{
+  "id": "pixelsorter",
+  "name": "Pixel Sorter",
+  "description": "Sorts pixels into sleek streaks along any angle based on luminance, hue, or saturation thresholds.",
+  "category": "Stylize",
+  "shader": "pixelsorter.hlsl",
+  "params": [
+    { "name": "Threshold Low", "default": 25, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Threshold High", "default": 80, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Length", "default": 35, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Angle", "default": 90, "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Sort By", "type": "dropdown", "choices": ["Luminance", "Hue", "Saturation"], "default": 0 },
+    { "name": "Direction", "type": "dropdown", "choices": ["Brightest First", "Darkest First"], "default": 0 },
+    { "name": "Randomness", "default": 35, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix", "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

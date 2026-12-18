@@ -1,0 +1,27 @@
+{
+  "id": "filmstrip",
+  "name": "35mm Filmstrip Sprockets",
+  "description": "Frames the clip inside a moving 35mm cinema filmstrip with perforated sprocket holes and frame dividers.",
+  "category": "Transform",
+  "shader": "filmstrip.hlsl",
+  "params": [
+    {
+      "name": "Speed",
+      "default": 35,
+      "min": -150,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Border",
+      "default": 12,
+      "min": 5,
+      "max": 25,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

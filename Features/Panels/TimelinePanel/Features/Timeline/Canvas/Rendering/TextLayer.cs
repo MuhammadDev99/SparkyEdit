@@ -5,8 +5,6 @@ using SparkyEdit.PlaybackPipeline.SceneComposition;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Drawing;
-using System.Runtime.Versioning;
 
 public enum TextAlign
 {
@@ -107,7 +105,6 @@ public sealed class TextStyle : IDisposable
 /// An 8-bit coverage mask that text is drawn into. The atlas combines it with the icon bitmap, so text no longer
 /// goes through the "draw white on black, take the brightest channel" workaround.
 /// </summary>
-[SupportedOSPlatform("windows")]
 public sealed unsafe class TextLayer : IDisposable
 {
     private readonly SKBitmap _bitmap;
@@ -134,7 +131,7 @@ public sealed unsafe class TextLayer : IDisposable
     }
 
     /// <summary>Draws text inside <paramref name="rect"/>, vertically centred, baseline snapped to a whole pixel.</summary>
-    public void Draw(string text, TextStyle style, RectangleF rect, TextAlign align)
+    public void Draw(string text, TextStyle style, SKRect rect, TextAlign align)
     {
         if (string.IsNullOrEmpty(text))
             return;
@@ -153,11 +150,11 @@ public sealed unsafe class TextLayer : IDisposable
         }
 
         float x = align is TextAlign.Center or TextAlign.CenterEllipsis
-            ? MathF.Round(rect.X + (rect.Width - w) * 0.5f)
-            : rect.X;
+            ? MathF.Round(rect.Left + (rect.Width - w) * 0.5f)
+            : rect.Left;
 
         float lineHeight = m.Descent - m.Ascent;
-        float baseline = MathF.Round(rect.Y + (rect.Height - lineHeight) * 0.5f - m.Ascent);
+        float baseline = MathF.Round(rect.Top + (rect.Height - lineHeight) * 0.5f - m.Ascent);
 
         if (!shape)
         {

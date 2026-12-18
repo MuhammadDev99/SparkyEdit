@@ -77,7 +77,7 @@ public static class SparkyFormat
     public const string Extension = ".sparky";
 
     /// <summary>The version this build WRITES. Reading older versions goes through migrations.</summary>
-    public const int CurrentVersion = 11; // 11: the project can carry the custom effects and transitions ("customEffects" / "customTransitions", each the self-contained JSON of one definition): older builds would drop them on their next save, so they refuse the file; 10: the project can carry the Assets panel's folders ("assetFolders", see AssetFolderDto): older builds would drop them on their next save, so they refuse the file; 9: the project can carry roto effects ("rotoAssets", see RotoAssetDto): older builds would drop them on their next save, so they refuse the file; 8: a track can carry a second point ("x2" / "y2" of TrackAssetDto: a two point track that also follows rotation and scale; older builds would read it as a one point track and drop the second point on their next save, so they refuse the file); 7: the project can carry tracks ("trackAssets", see TrackAssetDto) and clips the Tracking effect; 6: transitions can carry settings (shader parameters and a speed curve); 5: imported 3D model assets (glTF) with a "model" block; 4: 3D primitive assets (cube / sphere) with a "shape"; 2: clips can carry effects; 3: keyframes can carry a speed curve. Older builds would drop either on their next save, so they refuse the file
+    public const int CurrentVersion = 13; // 13: PBR Material assets (Kind Material, MaterialDto on AssetDto) and materialAsset param on Material effect; 12: the project can carry shared transforms (Kind SharedTransform, its movement in "sharedEffects" of the AssetDto) and clips can point at one ("sharedTransformId" of the ClipDto): older builds would drop them on their next save, so they refuse the file; 11: the project can carry the custom effects and transitions ("customEffects" / "customTransitions", each the self-contained JSON of one definition): older builds would drop them on their next save, so they refuse the file; 10: the project can carry the Assets panel's folders ("assetFolders", see AssetFolderDto): older builds would drop them on their next save, so they refuse the file; 9: the project can carry roto effects ("rotoAssets", see RotoAssetDto): older builds would drop them on their next save, so they refuse the file; 8: a track can carry a second point ("x2" / "y2" of TrackAssetDto: a two point track that also follows rotation and scale; older builds would read it as a one point track and drop the second point on their next save, so they refuse the file); 7: the project can carry tracks ("trackAssets", see TrackAssetDto) and clips the Tracking effect; 6: transitions can carry settings (shader parameters and a speed curve); 5: imported 3D model assets (glTF) with a "model" block; 4: 3D primitive assets (cube / sphere) with a "shape"; 2: clips can carry effects; 3: keyframes can carry a speed curve. Older builds would drop either on their next save, so they refuse the file
 
     /// <summary>Oldest version this build still knows how to migrate. Older files are rejected with a clear message.</summary>
     public const int OldestReadableVersion = 1;
@@ -260,6 +260,14 @@ public sealed record AssetDto
     /// <summary>SequenceAsset only (and EditedClipAsset, Kind EditedClip): id of the timeline (in <see cref="SparkyFile.Timelines"/>) the sequence plays / the edited clip's snapshot is.</summary>
     public int? TimelineId { get; init; }
 
+    /// <summary>SharedTransform only: the Transform parameters of the group (position, rotation, scale, pivot, with their keyframes in frames of the timeline the members sit in). Omitted when the group does nothing.</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public IReadOnlyList<EffectDto>? SharedEffects { get; init; }
+
+    /// <summary>SharedTransform only: 1 = Individual Origins (each member turns about its own centre). Omitted for Median Point, the default, so files of ordinary groups stay byte for byte as before.</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public int? SharedPivot { get; init; }
+
     /// <summary>ProjectAsset only: path of the other project file it plays. Present = the timeline is NOT in this file (it is read from there); missing = embedded (<see cref="TimelineId"/>).</summary>
     public string? LinkedFile { get; init; }
 
@@ -289,6 +297,30 @@ public sealed record AssetDto
 
     /// <summary>TransitionAsset only, text transitions: the id of the Text Effects preset that plays (no shader, no definition). Missing = a picture or audio transition.</summary>
     public string? TextPresetId { get; init; }
+
+    /// <summary>MaterialAsset (Kind Material) only: PBR surface material properties and optional texture map paths.</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public MaterialDto? Material { get; init; }
+}
+
+public sealed record MaterialDto
+{
+    public uint BaseColor { get; init; } = 0xFFDCE2EC;
+    public double Metallic { get; init; }
+    public double Roughness { get; init; } = 0.42;
+    public double Opacity { get; init; } = 1.0;
+    public double NormalStrength { get; init; } = 1.0;
+    public double AoStrength { get; init; } = 1.0;
+    public uint EmissiveColor { get; init; } = 0xFF000000;
+    public double EmissiveStrength { get; init; }
+    public double UvTiling { get; init; } = 1.0;
+    public string? AlbedoMapPath { get; init; }
+    public string? MetallicMapPath { get; init; }
+    public string? RoughnessMapPath { get; init; }
+    public string? OpacityMapPath { get; init; }
+    public string? NormalMapPath { get; init; }
+    public string? AoMapPath { get; init; }
+    public string? EmissiveMapPath { get; init; }
 }
 
 /// <summary>Everything a TextAsset is. Missing members in older / newer files fall back to the TextAsset defaults.</summary>
@@ -393,6 +425,19 @@ public sealed record TrackDto
     public bool IsLocked { get; init; }
     public bool IsTargeted { get; init; } = true;
     public bool IsSyncLocked { get; init; } = true;
+
+    [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+    public float AudioGainDb { get; init; }
+
+    [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+    public float AudioPan { get; init; }
+
+    [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+    public bool IsMuted { get; init; }
+
+    [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+    public bool IsSolo { get; init; }
+
     public IReadOnlyList<ClipDto> Clips { get; init; } = [];
     public IReadOnlyList<TransitionDto> Transitions { get; init; } = [];
 }
@@ -414,6 +459,10 @@ public sealed record ClipDto
     public LabelColor? Color { get; init; }
     public int? LinkId { get; init; }
     public int? GroupId { get; init; }
+
+    /// <summary>The id of the shared transform asset this clip moves with (see SharedTransformAsset). Omitted when it has none. Not the same thing as <see cref="GroupId"/> (clips selected together).</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public int? SharedTransformId { get; init; }
 
     /// <summary>Effect parameters that differ from their defaults. Omitted from the file when the clip has none.</summary>
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
@@ -804,6 +853,14 @@ internal sealed class MigrateV9ToV10 : ISparkyMigration
 internal sealed class MigrateV10ToV11 : ISparkyMigration
 {
     public int FromVersion => 10;
+
+    public void Apply(Newtonsoft.Json.Linq.JObject root) { }
+}
+
+/// <summary>v11 -> v12 only ADDS the optional "sharedEffects" of an asset and "sharedTransformId" of a clip, so a v11 tree is already a valid v12 tree.</summary>
+internal sealed class MigrateV11ToV12 : ISparkyMigration
+{
+    public int FromVersion => 11;
 
     public void Apply(Newtonsoft.Json.Linq.JObject root) { }
 }

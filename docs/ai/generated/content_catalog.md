@@ -2,48 +2,154 @@
 
 Effects, transitions and particle presets are DATA FILES, not code: drop a file in `Effects/`, `Transitions/` or `Particles/` and it appears in the app (see `EffectLibrary`, `TransitionLibrary`, `ParticleLibrary`). Ids below are what scripts and the MCP `get_catalog` use.
 
-## Effects (`.speffect` + `.hlsl`) - 90 files
+## Effects (`.speffect` + `.hlsl`) - 360 files
 
 ### Backdrop
+- `flutedglass` (Fluted & Prism Glass) `Effects/Backdrop/flutedglass.speffect` - shader `flutedglass.hlsl` [sparky:backdrop sparky:backdrop-reach] - params: Tint, Style, Rib Count, Angle, Refraction, Dispersion, Frost Blur, Specular, Tint Amount
 - `glasscard` (Glass Card) `Effects/Backdrop/glasscard.speffect` - shader `glasscard.hlsl` [sparky:backdrop sparky:backdrop-reach] - params: Tint, Blur, Tint Amount, Edge Bend, Edge Width, Rim Light, Frost Grain
 - `heathaze` (Heat Haze) `Effects/Backdrop/heathaze.speffect` - shader `heathaze.hlsl` [sparky:backdrop sparky:backdrop-reach] - params: Amount, Scale, Speed, Rise, Detail
 - `lightwrap` (Light Wrap) `Effects/Backdrop/lightwrap.speffect` - shader `lightwrap.hlsl` [sparky:backdrop sparky:backdrop-reach] - params: Width, Intensity, Softness, Saturation
+- `loupe` (Magnifying Glass Loupe) `Effects/Backdrop/loupe.speffect` - shader `loupe.hlsl` [sparky:backdrop sparky:backdrop-reach] - params: Rim Color, Magnification, Curvature, Chroma, Specular, Rim Width, Rim Glow
 - `refracttitle` (Refract Title) `Effects/Backdrop/refracttitle.speffect` - shader `refracttitle.hlsl` [sparky:backdrop sparky:backdrop-reach] - params: Tint, Bend, Thickness, Dispersion, Tint Amount, Shine
 ### Blur
+- `anamorphicblur` (Anamorphic Oval Bokeh) `Effects/Multipass/anamorphicblur.speffect` - shader `anamorphicblur.hlsl` [sparky:linear sparky:multipass] - params: Radius, Squeeze, Highlight Boost, Mix
 - `automotionblur` (Auto Motion Blur) `Effects/Blur/automotionblur.speffect` - shader `automotionblur.hlsl` [sparky:automotion sparky:object sparky:pad] - params: Motion source, Amount, Shutter angle, Smoothing (frames), Max length, Highlights
 - `blur` (Blur) `Effects/Blur/blur.speffect` - shader `blur.hlsl` [sparky:pad] - params: Radius, Repeat Edges
+- `denoise` (Edge-Preserving Denoise) `Effects/Blur/denoise.speffect` - shader `denoise.hlsl` [sparky:frame] - params: Amount, Radius, Edge Threshold, Sharpen Edges, Chroma Smooth
+- `diopter` (Split Diopter Lens) `Effects/Blur/diopter.speffect` - shader `diopter.hlsl` [sparky:frame] - params: Split Pos, Angle, Blur, Zoom, Seam Soft, Mix
+- `directionalblur` (Directional Blur) `Effects/Blur/directionalblur.speffect` - shader `directionalblur.hlsl` [sparky:pad] - params: Amount, Angle, Bias, Repeat Edges
 - `gaussianblur` (Gaussian Blur) `Effects/Blur/gaussianblur.speffect` - shader `gaussianblur.hlsl` [sparky:gpu-gaussian] - params: Radius, Repeat Edges
 - `lensblur` (Lens Blur) `Effects/Multipass/lensblur.speffect` - shader `lensblur.hlsl` [sparky:depth sparky:multipass] - params: Radius, Highlight Boost, Focus Depth, Focus Range
 - `motionblur` (Motion Blur) `Effects/Blur/motionblur.speffect` - shader `motionblur.hlsl` [sparky:motion sparky:object sparky:pad] - params: Mode, Amount, Angle, Shutter angle, Centre, Highlights
+- `petzval` (Petzval Swirly Bokeh) `Effects/Blur/petzval.speffect` - shader `petzval.hlsl` [sparky:frame] - params: Swirl Amount, Center Sharp, Highlight Boost, Vignette, Mix
+- `prismbokeh` (Vintage Prism Bokeh) `Effects/Multipass/prismbokeh.speffect` - shader `prismbokeh.hlsl` [sparky:linear sparky:multipass] - params: Radius, Highlight Boost, Chroma Ring, Center Sharp, Mix
+- `softfocus` (Soft Focus) `Effects/softfocus.speffect` - shader `softfocus.hlsl` [sparky:multipass] - params: Radius, Diffusion, Highlight Lift, Warmth
+- `spinblur` (Radial Spin Blur) `Effects/Blur/spinblur.speffect` - shader `spinblur.hlsl` [sparky:frame] - params: Angle, Samples, Centre, Edge Mode
+- `temporaldenoise` (Temporal Video Denoise) `Effects/Blur/temporaldenoise.speffect` - shader `temporaldenoise.hlsl` [sparky:time] - params: Strength, Motion Threshold, Frames, Chroma Boost, Detail Preserve
+- `tiltshift` (Tilt-Shift) `Effects/Blur/tiltshift.speffect` - shader `tiltshift.hlsl` [sparky:frame] - params: Blur Amount, Focus Position, Focus Band, Angle, Falloff, Saturation Pop, Contrast Pop
+- `vignetteblur` (Radial Edge Softener) `Effects/Blur/vignetteblur.speffect` - shader `vignetteblur.hlsl` [sparky:frame] - params: Blur, Radius, Softness, Mix
 ### Color
+- `aerochrome` (Kodak Aerochrome Infrared) `Effects/Color/aerochrome.speffect` - shader `aerochrome.hlsl` [sparky:linear sparky:pointwise] - params: Intensity, Crimson Shift, Sky Depth, Skin Protect, Contrast, Warmth
+- `ambernoir` (Amber Noir) `Effects/ambernoir.speffect` - shader `ambernoir.hlsl` [sparky:pointwise] - params: Shadow Crush, Amber Mix, Original Color
+- `arcticblue` (Arctic Frost) `Effects/arcticblue.speffect` - shader `arcticblue.hlsl` [sparky:pointwise] - params: Chill, Crispness, Ice Highlights
 - `blackandwhite` (Black & White) `Effects/Color/blackandwhite.speffect` - shader `blackandwhite.hlsl` - params: Amount
+- `bleachbypass` (Cinema Bleach Bypass) `Effects/Color/bleachbypass.speffect` - shader `bleachbypass.hlsl` [sparky:linear sparky:pointwise] - params: Intensity, Contrast, Desaturate, Shadow Crush, Highlight Metal, Cool Cast
 - `brightnesscontrast` (Brightness & Contrast) `Effects/Color/brightnesscontrast.speffect` - shader `brightnesscontrast.hlsl` - params: Brightness, Contrast
+- `channelmixer` (Channel Mixer) `Effects/Color/channelmixer.speffect` - shader `channelmixer.hlsl` [sparky:pointwise] - params: Red Source, Green Source, Blue Source, Alpha Source, Red Gain, Green Gain, Blue Gain, Mix
 - `cinegrade` (Cine Grade) `Effects/Color/cinegrade.speffect` - shader `cinegrade.hlsl` [sparky:linear] - params: Exposure, Contrast, Saturation, Hue Shift, Warmth, Tint, Tonemap
+- `cinestill` (Tungsten Night Film) `Effects/Color/cinestill.speffect` - shader `cinestill.hlsl` [sparky:linear sparky:pointwise] - params: Intensity, Cool Shadows, Warm Highs
+- `colorgrade` (Color Grade) `Effects/Color/colorgrade.speffect` - shader `colorgrade.hlsl` [sparky:linear] - params: Exposure, Contrast, Highlights, Shadows, Temperature, Tint, Saturation, Lift, Gamma, Gain
+- `colorwheels` (Color Wheels) `Effects/Color/colorwheels.speffect` - shader `colorwheels.hlsl` [sparky:linear] - params: Lift R, Lift G, Lift B, Lift Master, Gamma R, Gamma G, Gamma B, Gamma Master, Gain R, Gain G, Gain B, Gain Master
+- `crossprocess` (Cross-Process Film) `Effects/Color/crossprocess.speffect` - shader `crossprocess.hlsl` [sparky:linear sparky:pointwise] - params: Intensity, Contrast, Cyan Shadows, Yellow Highlights, Magenta Mids, Saturation
+- `curves` (Curves) `Effects/Color/curves.speffect` - shader `curves.hlsl`
+- `cyanotype` (Cyanotype Blueprint) `Effects/Color/cyanotype.speffect` - shader `cyanotype.hlsl` [sparky:frame] - params: Intensity, Contrast, Grid, Paper Grain, Brush Edge, Invert
+- `cybergrade` (Neon Cyber Grade) `Effects/Color/cybergrade.speffect` - shader `cybergrade.hlsl` [sparky:linear sparky:pointwise] - params: Intensity, Contrast, Neon Pop
+- `dayfornight` (Hollywood Day-for-Night) `Effects/Color/dayfornight.speffect` - shader `dayfornight.hlsl` [sparky:linear sparky:pointwise] - params: Intensity, Darkness, Moonlight Blue, Contrast, Desaturate
+- `desertheat` (Desert Ochre) `Effects/desertheat.speffect` - shader `desertheat.hlsl` [sparky:pointwise] - params: Heat, Desert Dust, Contrast
+- `duotonepop` (Duotone Pop) `Effects/duotonepop.speffect` - shader `duotonepop.hlsl` [sparky:pointwise] - params: Contrast, Shadow Color, Highlight Color
+- `ektar` (Ektar Print) `Effects/ektar.speffect` - shader `ektar.hlsl` [sparky:pointwise] - params: Warmth, Punch, Print Fade
+- `exposure` (Exposure) `Effects/Color/exposure.speffect` - shader `exposure.hlsl` [sparky:pointwise] - params: Exposure, Offset, Gamma, Highlight Rolloff
+- `fadedmatte` (Matte Indie Film) `Effects/Color/fadedmatte.speffect` - shader `fadedmatte.hlsl` [sparky:pointwise] - params: Intensity, Black Lift, Warmth
+- `fill` (Fill) `Effects/Color/fill.speffect` - shader `fill.hlsl` [sparky:frame] - params: Color, Color 2, Gradient, Angle, Opacity
 - `hueshift` (Hue Shift) `Effects/Color/hueshift.speffect` - shader `hueshift.hlsl` - params: Hue
+- `ilford` (Ilford Silver) `Effects/ilford.speffect` - shader `ilford.hlsl` [sparky:pointwise] - params: Contrast, Red Filter, Silver Tone
+- `infraredbw` (Infrared Wood Effect B&W) `Effects/Color/infraredbw.speffect` - shader `infraredbw.hlsl` [sparky:pointwise] - params: Intensity, Foliage Glow, Sky Darken
 - `invert` (Invert) `Effects/Color/invert.speffect` - shader `invert.hlsl` - params: Amount
+- `iridescent` (Iridescent Oil Slick) `Effects/Color/iridescent.speffect` - shader `iridescent.hlsl` [sparky:linear sparky:pointwise] - params: Intensity, Frequency, Phase, Speed, Metallic, Saturation
+- `kodachrome` (Kodachrome 64 Slide) `Effects/Color/kodachrome.speffect` - shader `kodachrome.hlsl` [sparky:linear sparky:pointwise] - params: Intensity, Warmth, Contrast
+- `levels` (Levels) `Effects/Color/levels.speffect` - shader `levels.hlsl` - params: Input Black, Input White, Gamma, Output Black, Output White
+- `lomography` (Lomo Toy Camera) `Effects/Color/lomography.speffect` - shader `lomography.hlsl` [sparky:frame] - params: Intensity, Vignette, Saturation
+- `lut` (LUT) `Effects/Color/lut.speffect` - shader `lut.hlsl` - params: LUT, Amount
+- `matrixgreen` (Cyber Emerald) `Effects/matrixgreen.speffect` - shader `matrixgreen.hlsl` [sparky:pointwise] - params: Emerald Tint, Contrast, Phosphor Glow
+- `noirgold` (Noir & Gold Duotone) `Effects/Color/noirgold.speffect` - shader `noirgold.hlsl` [sparky:pointwise] - params: Intensity, Gold Tint, Contrast
+- `pastelpop` (Pastel Pop) `Effects/pastelpop.speffect` - shader `pastelpop.hlsl` [sparky:pointwise] - params: Shadow Lift, Airiness, Blush Tint
+- `portra` (Pastel Film Portrait) `Effects/Color/portra.speffect` - shader `portra.hlsl` [sparky:linear sparky:pointwise] - params: Intensity, Shadow Lift, Warmth
 - `posterize` (Posterize) `Effects/Color/posterize.speffect` - shader `posterize.hlsl` - params: Levels, Mix
 - `saturation` (Saturation) `Effects/Color/saturation.speffect` - shader `saturation.hlsl` - params: Saturation
+- `selectivecolor` (Selective Color (HSL)) `Effects/Color/selectivecolor.speffect` - shader `selectivecolor.hlsl` [sparky:pointwise] - params: Target Hue, Hue Width, Min Saturation, Softness, Hue Shift, Saturation, Lightness, Desaturate Outside, Show Matte
 - `sepia` (Sepia) `Effects/Color/sepia.speffect` - shader `sepia.hlsl` - params: Amount
+- `solarize` (Darkroom Solarize) `Effects/Color/solarize.speffect` - shader `solarize.hlsl` [sparky:pointwise] - params: Threshold, Intensity, Color Mode, Contrast, Tint
 - `solidcolor` (Solid Color) `Effects/Color/solidcolor.speffect` - shader `solidcolor.hlsl` - params: Color
 - `splittone` (Split Tone) `Effects/Color/splittone.speffect` - shader `splittone.hlsl` - params: Shadows, Highlights, Balance
+- `tealorange` (Blockbuster Teal & Orange) `Effects/Color/tealorange.speffect` - shader `tealorange.hlsl` [sparky:linear sparky:pointwise] - params: Intensity, Teal Depth, Orange Pop, Contrast
+- `technicolor` (3-Strip Technicolor) `Effects/Color/technicolor.speffect` - shader `technicolor.hlsl` [sparky:linear sparky:pointwise] - params: Intensity, Saturation, Contrast
 - `temperature` (Temperature & Tint) `Effects/Color/temperature.speffect` - shader `temperature.hlsl` - params: Temperature, Tint
+- `thermal` (Thermal / FLIR Vision) `Effects/Color/thermal.speffect` - shader `thermal.hlsl` [sparky:pointwise] - params: Palette, Contrast, Heat Shift, Noise, Mix
 - `tint` (Tint) `Effects/Color/tint.speffect` - shader `tint.hlsl` - params: Color
+- `tritone` (Tritone & Colorama) `Effects/Color/tritone.speffect` - shader `tritone.hlsl` [sparky:pointwise] - params: Shadows, Midtones, Highlights, Cycle Speed, Blend
+- `vaporwave` (Vaporwave Dream) `Effects/Color/vaporwave.speffect` - shader `vaporwave.hlsl` [sparky:frame] - params: Shadow Color, Highlight Color, Intensity, Cyan Boost, Haze, Scanlines
+- `velvia` (Velvia Slide) `Effects/velvia.speffect` - shader `velvia.hlsl` [sparky:pointwise] - params: Vibrance, Contrast, Black Depth
 - `vibrance` (Vibrance) `Effects/Color/vibrance.speffect` - shader `vibrance.hlsl` - params: Amount
+- `vintage70s` (Vintage 70s) `Effects/vintage70s.speffect` - shader `vintage70s.hlsl` [sparky:pointwise] - params: Paper Fade, Mustard Warmth, Saturation
+- `xray` (X-Ray Radiograph) `Effects/Color/xray.speffect` - shader `xray.hlsl` [sparky:pointwise] - params: Tint, Intensity, Contrast, Glow, Invert
 ### Depth
 - `depthfog` (Depth Fog) `Effects/Depth/depthfog.speffect` - shader `depthfog.hlsl` [sparky:depth sparky:pointwise] - params: Fog Colour, Density, Start, End, Height
 - `depthglitch` (Depth Glitch) `Effects/Depth/depthglitch.speffect` - shader `depthglitch.hlsl` [sparky:depth] - params: Depth, Softness, Amount, Blocks, Speed, Colour Split, Region
+- `depthrim` (Depth Rim Light) `Effects/Depth/depthrim.speffect` - shader `depthrim.hlsl` [sparky:depth sparky:pointwise] - params: Rim Color, Intensity, Angle, Width, Max Depth, Relief, Softness
+- `depthscan` (Depth LiDAR Scan) `Effects/Depth/depthscan.speffect` - shader `depthscan.hlsl` [sparky:depth sparky:pointwise] - params: Scan Color, Scan Depth, Speed, Pulse Width, Contour Lines, Line Glow, Trail Fade, Darken Scene, Grid Overlay
+- `depthslice` (Depth Z-Slice) `Effects/Depth/depthslice.speffect` - shader `depthslice.hlsl` [sparky:cuts sparky:depth sparky:pointwise] - params: Glow Color, Near, Far, Feather, Edge Glow, Invert, Show Matte
 - `relight` (Relight) `Effects/Depth/relight.speffect` - shader `relight.hlsl` [sparky:depth sparky:pointwise] - params: Light Colour, Light, Intensity, Ambient, Relief, Height, Wrap, Smooth
 - `subjectglow` (Subject Glow) `Effects/Depth/subjectglow.speffect` - shader `subjectglow.hlsl` [sparky:matte] - params: Glow Colour, Radius, Intensity, Falloff
 ### Distort
+- `barrelsplit` (Multi-Lens Video Wall) `Effects/Distort/barrelsplit.speffect` - shader `barrelsplit.hlsl` [sparky:frame] - params: Grid, Border, Mix
+- `blackhole` (Black Hole Gravitational Lens) `Effects/Distort/blackhole.speffect` - shader `blackhole.hlsl` [sparky:frame] - params: Halo Color, Centre, Mass, Horizon, Halo Glow, Spin, Chroma
 - `bulge` (Lens Bulge) `Effects/Distort/bulge.speffect` - shader `bulge.hlsl` [sparky:frame] - params: Amount, Radius, Centre
+- `cylinderscroll` (3D Cylinder Roll) `Effects/Distort/cylinderscroll.speffect` - shader `cylinderscroll.hlsl` [sparky:frame] - params: Speed, Shading, Mix
+- `datamosh` (Datamosh) `Effects/Distort/datamosh.speffect` - shader `datamosh.hlsl` [sparky:frame sparky:time] - params: Intensity, Block Size, Smear, Chroma Glitch, Threshold, Speed, Seed
+- `diamondprism` (Diamond Crystal Prism) `Effects/Distort/diamondprism.speffect` - shader `diamondprism.hlsl` [sparky:frame] - params: Facet Count, Refraction, Dispersion, Sparkle, Speed, Mix
+- `displacementmap` (Displacement Map) `Effects/Distort/displacementmap.speffect` - shader `displacementmap.hlsl` [sparky:backdrop sparky:frame] - params: Map Source, Horizontal, Vertical, Map Scale, Speed, Chromatic, Edge Mode
+- `droste` (Droste Infinite Spiral) `Effects/Distort/droste.speffect` - shader `droste.hlsl` [sparky:frame] - params: Inner Scale, Branches, Twist, Zoom Speed, Rotation, Mix
+- `fisheyedome` (Fisheye Dome) `Effects/fisheyedome.speffect` - shader `fisheyedome.hlsl` [sparky:linear] - params: Curvature, Zoom, Edge Vignette
+- `fluidwarp` (Fluid Curl Warp) `Effects/Distort/fluidwarp.speffect` - shader `fluidwarp.hlsl` [sparky:frame] - params: Amount, Scale, Speed, Chroma, Detail, Mix
 - `frostedglass` (Frosted Glass) `Effects/Multipass/frostedglass.speffect` - shader `frostedglass.hlsl` [sparky:multipass] - params: Frost, Refraction, Grain Size, Sheen
+- `glassblocks` (Architectural Glass Blocks) `Effects/Distort/glassblocks.speffect` - shader `glassblocks.hlsl` [sparky:frame] - params: Blocks, Refraction, Dispersion, Grout Width, Specular, Mix
+- `glasscrack` (Impact Glass Fracture) `Effects/Distort/glasscrack.speffect` - shader `glasscrack.hlsl` [sparky:frame] - params: Impact Point, Spokes, Rings, Refraction, Crack Bright, Crack Width, Spread
+- `glassripple` (Wavy Shower Glass) `Effects/Distort/glassripple.speffect` - shader `glassripple.hlsl` [sparky:frame] - params: Strength, Frequency, Mix
 - `glitch` (Glitch) `Effects/Distort/glitch.speffect` - shader `glitch.hlsl` - params: Intensity, Band size, Speed, Colour tear
+- `glitchbars` (Glitch Bars) `Effects/glitchbars.speffect` - shader `glitchbars.hlsl` [sparky:frame] - params: Glitch Amount, Bar Count, Flicker Rate
 - `heatdistort` (Heat Distort) `Effects/Distort/heatdistort.speffect` - shader `heatdistort.hlsl` - params: Amount, Scale, Speed, Rise
+- `heatripple` (Heat Mirage) `Effects/heatripple.speffect` - shader `heatripple.hlsl` [sparky:frame] - params: Shimmer, Rise Speed, Turbulence
+- `hexkaleido` (Hex Kaleidoscope) `Effects/hexkaleido.speffect` - shader `hexkaleido.hlsl` [sparky:frame] - params: Sectors, Spin Speed, Zoom
+- `hyperglitch` (Hyper Glitch Engine) `Effects/Distort/hyperglitch.speffect` - shader `hyperglitch.hlsl` [sparky:frame] - params: Intensity, Block Shift, Slice Tear, RGB Split, Speed, Invert Flicker
+- `impactflash` (Sapphire Impact Flash) `Effects/Distort/impactflash.speffect` - shader `impactflash.hlsl` [sparky:frame] - params: Flash Color, Amount, Pulse Rate, Zoom Punch, Flash, Chroma, Twist
+- `lenspinch` (Hyperbolic Lens Pinch) `Effects/Distort/lenspinch.speffect` - shader `lenspinch.hlsl` [sparky:frame] - params: Centre, Amount, Radius
+- `marblefluid` (Marbled Ink Fluid) `Effects/Distort/marblefluid.speffect` - shader `marblefluid.hlsl` [sparky:frame] - params: Swirl, Scale, Comb Waves, Speed, Chroma, Mix
+- `meltdrip` (Melting Paint Drip) `Effects/Distort/meltdrip.speffect` - shader `meltdrip.hlsl` [sparky:frame] - params: Amount, Drip Scale, Speed, Sheen, Wave, Mix
 - `mirror` (Mirror) `Effects/Distort/mirror.speffect` - shader `mirror.hlsl` [sparky:frame] - params: Side
+- `mirrorball` (Disco Mirror Ball) `Effects/Distort/mirrorball.speffect` - shader `mirrorball.hlsl` [sparky:frame] - params: Tiles, Spin Speed, Sparkle, Mix
+- `mirrorgrid` (Mirror Wall Grid) `Effects/Distort/mirrorgrid.speffect` - shader `mirrorgrid.hlsl` [sparky:frame] - params: Columns, Offset, Tile Zoom, Bevel, Gap, Animate, Mix
+- `motiontile` (Motion Tile) `Effects/Distort/motiontile.speffect` - shader `motiontile.hlsl` [sparky:frame] - params: Offset X, Offset Y, Tile Scale, Mirror Edges, Phase Shift
+- `opticscompensation` (Optics Compensation) `Effects/Distort/opticscompensation.speffect` - shader `opticscompensation.hlsl` [sparky:frame] - params: FOV, Reverse Lens, Scale, Edge Mode, Centre
+- `origami` (Origami Paper Fold) `Effects/Distort/origami.speffect` - shader `origami.hlsl` [sparky:frame] - params: Fold Count, Fold Depth, Warp, Crease Glow, Angle, Mix
+- `pageturn` (Page Turn) `Effects/Distort/pageturn.speffect` - shader `pageturn.hlsl` [sparky:frame] - params: Fold Progress, Fold Angle, Curl Radius, Back Opacity, Shadow, Specular, Back Tint, Corner
+- `peephole` (Door Peephole Fisheye) `Effects/Distort/peephole.speffect` - shader `peephole.hlsl` [sparky:frame] - params: Strength, Radius, Chroma, Glass Glint, Edge Soft, Zoom
 - `pixelate` (Pixelate) `Effects/Distort/pixelate.speffect` - shader `pixelate.hlsl` - params: Blocks
+- `pixelmelt` (Digital Pixel Melt) `Effects/Distort/pixelmelt.speffect` - shader `pixelmelt.hlsl` [sparky:frame] - params: Amount, Column Scale, Threshold, Speed, Seed, Mix
+- `pixelshift` (Pixel Sort Drift) `Effects/pixelshift.speffect` - shader `pixelshift.hlsl` [sparky:linear] - params: Luma Threshold, Drift Distance, Angle
+- `polarcoords` (Polar Coordinates) `Effects/Distort/polarcoords.speffect` - shader `polarcoords.hlsl` [sparky:frame] - params: Interpolation, Mode, Rotation, Zoom, Centre
+- `prismclone` (Prism Clone Filter) `Effects/Distort/prismclone.speffect` - shader `prismclone.hlsl` [sparky:frame] - params: Clones, Spread, Angle, Blend, Chroma, Spin Speed
+- `prismspin` (Prism Spin) `Effects/prismspin.speffect` - shader `prismspin.hlsl` [sparky:frame] - params: Spin Angle, Speed, Zoom
+- `radialmirror` (Quad Mirror) `Effects/radialmirror.speffect` - shader `radialmirror.hlsl` [sparky:linear] - params: Mirror Pivot, Axis
 - `rgbsplit` (RGB Split) `Effects/Distort/rgbsplit.speffect` - shader `rgbsplit.hlsl` - params: Amount, Angle
+- `ripplepond` (Concentric Water Ripples) `Effects/Distort/ripplepond.speffect` - shader `ripplepond.hlsl` [sparky:frame] - params: Centre, Amplitude, Frequency, Speed
+- `shockwave` (Shockwave) `Effects/Distort/shockwave.speffect` - shader `shockwave.hlsl` [sparky:frame] - params: Progress, Strength, Ring Width, Chromatic, Centre, Glow, Ripples
+- `sliceshift` (Slice Shift) `Effects/sliceshift.speffect` - shader `sliceshift.hlsl` [sparky:frame] - params: Slice Count, Offset, Wave Speed
+- `slitstretch` (Elastic Slit Stretch) `Effects/Distort/slitstretch.speffect` - shader `slitstretch.hlsl` [sparky:frame] - params: Position, Vertical, Mix
+- `sphere` (3D Sphere) `Effects/Distort/sphere.speffect` - shader `sphere.hlsl` [sparky:frame] - params: Radius, Rotation X, Rotation Y, Rotation Z, Centre, Light Intensity, Specular
+- `spiralzoom` (Spiral Vortex) `Effects/spiralzoom.speffect` - shader `spiralzoom.hlsl` [sparky:frame] - params: Center, Twist, Radius
 - `swirl` (Swirl) `Effects/Distort/swirl.speffect` - shader `swirl.hlsl` [sparky:frame] - params: Angle, Radius, Centre
+- `tinyplanet` (Tiny Planet Projection) `Effects/Distort/tinyplanet.speffect` - shader `tinyplanet.hlsl` [sparky:frame] - params: Zoom, Rotation, Spin Speed, Mix
+- `tunnel` (3D Hyper-Tunnel) `Effects/Distort/tunnel.speffect` - shader `tunnel.hlsl` [sparky:frame] - params: Fog Color, Speed, Twist, Repeat, Depth Fog, Zoom, Mix
+- `turbulentdisplace` (Turbulent Displace) `Effects/Distort/turbulentdisplace.speffect` - shader `turbulentdisplace.hlsl` [sparky:frame sparky:pad] - params: Amount, Scale, Complexity, Speed, Edge Mode
+- `twirlvortex` (Double Vortex Pinch) `Effects/Distort/twirlvortex.speffect` - shader `twirlvortex.hlsl` [sparky:frame] - params: Strength, Separation, Mix
+- `voronoiprism` (Voronoi Crystal Prism) `Effects/Distort/voronoiprism.speffect` - shader `voronoiprism.hlsl` [sparky:frame] - params: Scale, Refraction, Dispersion, Edge Glint, Animate, Mix
+- `warpchroma` (Chromatic Warp) `Effects/Distort/warpchroma.speffect` - shader `warpchroma.hlsl` [sparky:frame] - params: Amount, Mode, Angle, Samples, Centre, Falloff, Edge Mode
+- `warpdrive` (Hyper-Speed Warp Drive) `Effects/Distort/warpdrive.speffect` - shader `warpdrive.hlsl` [sparky:frame] - params: Streak Color, Centre, Warp Amount, Star Streaks, Speed, Chroma
 - `wave` (Wave) `Effects/Distort/wave.speffect` - shader `wave.hlsl` - params: Amplitude, Frequency, Speed
+- `wavegrid` (Wave Mesh) `Effects/wavegrid.speffect` - shader `wavegrid.hlsl` [sparky:frame] - params: Amplitude, Frequency, Speed
+- `whipzoom` (Whip Zoom) `Effects/Distort/whipzoom.speffect` - shader `whipzoom.hlsl` [sparky:frame] - params: Zoom, Pan X, Pan Y, Rotation, Motion Blur, Chromatic, Edge Mode
+- `wobblelens` (Jelly Wobble) `Effects/wobblelens.speffect` - shader `wobblelens.hlsl` [sparky:frame] - params: Wobble, Speed, Ripple Rings
+- `zigzagwave` (Triangular Zig-Zag Warp) `Effects/Distort/zigzagwave.speffect` - shader `zigzagwave.hlsl` [sparky:frame] - params: Amplitude, Frequency, Speed
 - `zoomblur` (Zoom Blur) `Effects/Distort/zoomblur.speffect` - shader `zoomblur.hlsl` [sparky:frame] - params: Amount, Centre, Samples
 ### Dynamics
 - `audio-compressor` (Compressor) `Effects/Audio/compressor.speffect` - params: Threshold, Ratio, Attack, Release, Make-up Gain
@@ -53,16 +159,74 @@ Effects, transitions and particle presets are DATA FILES, not code: drop a file 
 - `audio-pitch` (Voice Changer) `Effects/Audio/pitch.speffect` - params: Pitch, Fine Tune, Grain Size, Mix
 - `audio-robot` (Robot Voice) `Effects/Audio/robot.speffect` - params: Frequency, Wobble, Mix, Wave
 ### Generate
+- `audiospectrum` (Audio Spectrum) `Effects/Generate/audiospectrum.speffect` - shader `audiospectrum.hlsl` [sparky:frame sparky:pointwise] - params: Style, Sensitivity, Bar Count, Glow, B0, B1, B2, B3, B4, B5, B6, B7, Hue, Hue Spread, Mix
+- `caustics` (Water Caustics) `Effects/Generate/caustics.speffect` - shader `caustics.hlsl` [sparky:frame] - params: Color, Scale, Speed, Intensity, Sharpness, Refract, Chromatic
 - `checkerboard` (Checkerboard) `Effects/Generate/checkerboard.speffect` - shader `checkerboard.hlsl` [sparky:frame] - params: Count, Angle, Offset, Color 1, Color 2, Softness, Scroll
+- `cyberhud` (Cyberpunk HUD Visor) `Effects/Generate/cyberhud.speffect` - shader `cyberhud.hlsl` [sparky:frame sparky:pointwise] - params: HUD Color, Centre, Scale, Intensity, Speed, Brackets, Visor Tint
 - `dots` (Dots) `Effects/Generate/dots.speffect` - shader `dots.hlsl` [sparky:frame] - params: Count, Size, Angle, Offset, Dot color, Background, Softness, Scroll
+- `fourcolorgradient` (4-Color Gradient) `Effects/Generate/fourcolorgradient.speffect` - shader `fourcolorgradient.hlsl` [sparky:frame] - params: Top Left, Top Right, Bottom Left, 4th Corner Hue, Motion Speed, Blend
+- `fractalnoise` (Fractal Noise) `Effects/Generate/fractalnoise.speffect` - shader `fractalnoise.hlsl` [sparky:frame sparky:pointwise] - params: Style, Scale, Detail, Speed, Contrast, Warp, Mix, Color
 - `gradient` (Gradient) `Effects/Generate/gradient.speffect` - shader `gradient.hlsl` [sparky:frame] - params: Angle, Repeat, Offset, Start color, End color, Scroll
+- `grid` (3D Horizon Grid) `Effects/Generate/grid.speffect` - shader `grid.hlsl` [sparky:frame] - params: Color, Mode, Scale, Line Width, Speed, Horizon, Glow, Opacity
+- `lightning` (Lightning) `Effects/Generate/lightning.speffect` - shader `lightning.hlsl` [sparky:frame sparky:pointwise] - params: Start, End, Intensity, Thickness, Jaggedness, Speed, Color, Branches, Mix
+- `plexusweb` (3D Cyber Plexus Web) `Effects/Generate/plexusweb.speffect` - shader `plexusweb.hlsl` [sparky:frame sparky:pointwise] - params: Web Color, Density, Speed, Line Width, Node Size, Intensity, Background
+- `radarsweep` (Tactical Radar Sweep) `Effects/Generate/radarsweep.speffect` - shader `radarsweep.hlsl` [sparky:frame sparky:pointwise] - params: Radar Color, Centre, Speed, Intensity, Rings, Blips, Background
+- `radiowaves` (Radio Waves) `Effects/Generate/radiowaves.speffect` - shader `radiowaves.hlsl` [sparky:frame] - params: Color, Sides, Frequency, Thickness, Speed, Centre, Spin
+- `speedlines` (Anime Speed Lines) `Effects/Generate/speedlines.speffect` - shader `speedlines.hlsl` [sparky:frame] - params: Color, Style, Density, Inner Clear, Speed, Centre, Opacity
 - `squares` (Squares) `Effects/Generate/squares.speffect` - shader `squares.hlsl` [sparky:frame] - params: Count, Size, Angle, Offset, Square color, Background, Softness, Scroll
+- `starfield` (Starfield) `Effects/Generate/starfield.speffect` - shader `starfield.hlsl` [sparky:frame] - params: Color, Speed, Density, Warp Streaks, Star Size, Centre, Background
 - `stripes` (Stripes) `Effects/Generate/stripes.speffect` - shader `stripes.hlsl` [sparky:frame] - params: Count, Angle, Thickness, Offset, Stripe color, Background, Softness, Scroll
+- `synthhorizon` (Synthwave Horizon) `Effects/Generate/synthhorizon.speffect` - shader `synthhorizon.hlsl` [sparky:frame sparky:pointwise] - params: Sun Color, Grid Color, Horizon, Speed, Sun Size, Intensity, Background
+- `targetlock` (Target Reticle) `Effects/targetlock.speffect` - shader `targetlock.hlsl` [sparky:frame] - params: Target Point, Radius, Thickness, HUD Color
 ### Keying
 - `chromakey` (Chroma Key) `Effects/Keying/chromakey.speffect` - shader `chromakey.hlsl` [sparky:cuts] - params: Key Color, Similarity, Smoothness, Spill Suppression, Edge Shrink, Edge Feather, Show Matte, Paint Luma Range, Paint Color Range
+- `lumakey` (Luma Key / Unmult) `Effects/Keying/lumakey.speffect` - shader `lumakey.hlsl` [sparky:cuts sparky:pointwise] - params: Threshold, Softness, Unmult Color, Key White, Invert
+- `mattechoker` (Matte Choker) `Effects/Keying/mattechoker.speffect` - shader `mattechoker.hlsl` [sparky:frame] - params: Choke, Radius, Softness, Edge Contrast, Invert Matte
+- `spillsuppressor` (Spill Suppressor) `Effects/Keying/spillsuppressor.speffect` - shader `spillsuppressor.hlsl` [sparky:pointwise] - params: Spill Color, Amount, Balance, Luma Preserve, Desaturate Spill
 ### Light
 - `anamorphic` (Anamorphic Streaks) `Effects/Multipass/anamorphic.speffect` - shader `anamorphic.hlsl` [sparky:multipass] - params: Threshold, Streak Length, Intensity, Ghost, Tint
+- `animeaura` (Anime Power Aura) `Effects/Light/animeaura.speffect` - shader `animeaura.hlsl` [sparky:frame] - params: Aura Color, Intensity, Flame Scale, Speed, Threshold, Sparks, Heat Shimmer
+- `aurora` (Aurora Borealis Curtains) `Effects/Light/aurora.speffect` - shader `aurora.hlsl` [sparky:frame sparky:pointwise] - params: Color 1, Color 2, Intensity, Speed, Scale, Height, Vertical Pos
+- `beatrings` (Expanding Beat Rings) `Effects/Light/beatrings.speffect` - shader `beatrings.hlsl` [sparky:frame] - params: Ring Color, Centre, Frequency, Speed, Intensity, Wave Kick, Thickness
+- `biolum` (Bioluminescent Pandora Glow) `Effects/Multipass/biolum.speffect` - shader `biolum.hlsl` [sparky:linear sparky:multipass] - params: Glow Color 1, Glow Color 2, Intensity, Twilight, Spores, Threshold
 - `bloomhdr` (Bloom HDR) `Effects/Multipass/bloomhdr.speffect` - shader `bloomhdr.hlsl` [sparky:multipass] - params: Threshold, Knee, Intensity, Spread, Tint
+- `bokehdust` (Golden Bokeh Dust) `Effects/Light/bokehdust.speffect` - shader `bokehdust.hlsl` [sparky:frame sparky:pointwise] - params: Color 1, Color 2, Density, Orb Size, Speed, Intensity, Softness
+- `candlelight` (Warm Candle Flicker) `Effects/Light/candlelight.speffect` - shader `candlelight.hlsl` [sparky:frame sparky:pointwise] - params: Origin, Intensity, Flicker, Radius, Warmth
+- `causticlight` (Sunlit Pool Caustics) `Effects/Light/causticlight.speffect` - shader `causticlight.hlsl` [sparky:frame sparky:pointwise] - params: Tint, Intensity, Scale, Speed
+- `cineflare` (Live Optical Anamorphic Flare) `Effects/Multipass/cineflare.speffect` - shader `cineflare.hlsl` [sparky:linear sparky:multipass] - params: Flare Color, Threshold, Streak Length, Ghost Intensity, Intensity
+- `datastream` (Data Stream) `Effects/datastream.speffect` - shader `datastream.hlsl` [sparky:frame] - params: Density, Speed, Columns, Stream Color
+- `deepglow` (Deep Exponential Glow) `Effects/Multipass/deepglow.speffect` - shader `deepglow.hlsl` [sparky:linear sparky:multipass] - params: Tint, Threshold, Exposure, Radius, Chromatic, Core Weight
+- `dreammist` (Black Pro-Mist) `Effects/Multipass/dreammist.speffect` - shader `dreammist.hlsl` [sparky:linear sparky:multipass] - params: Strength, Highlight Bloom, Shadow Lift, Spread, Warmth, Contrast Keep
+- `fireembers` (Fire Embers) `Effects/fireembers.speffect` - shader `fireembers.hlsl` [sparky:frame] - params: Density, Rise Speed, Ember Size, Ember Color
+- `flarestreak` (Diagonal Prism Streak) `Effects/Multipass/flarestreak.speffect` - shader `flarestreak.hlsl` [sparky:linear sparky:multipass] - params: Tint, Threshold, Length, Angle, Intensity
+- `flickerbulb` (Flicker Bulb) `Effects/flickerbulb.speffect` - shader `flickerbulb.hlsl` [sparky:frame] - params: Flicker Depth, Flicker Rate, Warm Dip
+- `godrays` (God Rays) `Effects/Light/godrays.speffect` - shader `godrays.hlsl` [sparky:frame sparky:pad] - params: Intensity, Length, Threshold, Falloff, Source, Warmth
+- `goldenhour` (Golden Hour) `Effects/goldenhour.speffect` - shader `goldenhour.hlsl` [sparky:linear] - params: Warmth, Sun Glow, Sun Angle, Contrast, Sun Color
+- `halation` (Film Halation) `Effects/Multipass/halation.speffect` - shader `halation.hlsl` [sparky:linear sparky:multipass] - params: Threshold, Intensity, Spread, Edge Bias, Core Mix, Hue Shift, Red Tint
+- `holoshield` (Hex Energy Forcefield) `Effects/Light/holoshield.speffect` - shader `holoshield.hlsl` [sparky:frame sparky:pointwise] - params: Shield Color, Hex Scale, Intensity, Speed
+- `lasergrid` (Laser Grid) `Effects/lasergrid.speffect` - shader `lasergrid.hlsl` [sparky:frame] - params: Grid Density, Intensity, Tilt, Scroll Speed, Laser Color
+- `laserscan` (Neon Laser Scan) `Effects/Light/laserscan.speffect` - shader `laserscan.hlsl` [sparky:frame sparky:pointwise] - params: Laser Color, Beams, Speed, Thickness, Intensity, Angle, Cross Grid
+- `lensflare` (Lens Flare) `Effects/Light/lensflare.speffect` - shader `lensflare.hlsl` [sparky:frame sparky:pointwise] - params: Source, Intensity, Scale, Anamorphic, Ghosts, Rays, Color
+- `lightsweep` (Light Sweep) `Effects/Light/lightsweep.speffect` - shader `lightsweep.hlsl` [sparky:frame sparky:pointwise] - params: Position, Auto Speed, Angle, Width, Intensity, Softness, Color
+- `moonbeams` (Volumetric Moonbeams) `Effects/Light/moonbeams.speffect` - shader `moonbeams.hlsl` [sparky:frame sparky:pointwise] - params: Beam Color, Intensity, Angle, Speed, Mist
+- `neonhalo` (Neon Halo) `Effects/neonhalo.speffect` - shader `neonhalo.hlsl` [sparky:multipass] - params: Edge Threshold, Halo Spread, Intensity, Dim Background, Halo Color
+- `neonwash` (Bi-Color Studio Gels) `Effects/Light/neonwash.speffect` - shader `neonwash.hlsl` [sparky:frame sparky:pointwise] - params: Left Gel, Right Gel, Intensity, Angle, Softness
+- `plasmafield` (Plasma Energy Field) `Effects/Light/plasmafield.speffect` - shader `plasmafield.hlsl` [sparky:frame sparky:pointwise] - params: Color 1, Color 2, Intensity, Scale, Speed, Warp, Sharpness
+- `prismedge` (Prism Edge) `Effects/prismedge.speffect` - shader `prismedge.hlsl` [sparky:linear] - params: Strength, Spread, Edge Threshold, Angle
+- `rainbowspray` (Rainbow Spray) `Effects/rainbowspray.speffect` - shader `rainbowspray.hlsl` [sparky:frame] - params: Intensity, Angle, Speed, Sparkles
+- `rainbowveil` (Prismatic Rainbow Veil) `Effects/Light/rainbowveil.speffect` - shader `rainbowveil.hlsl` [sparky:frame sparky:pointwise] - params: Intensity, Scale, Speed, Angle, Spread, Warmth
+- `saberbeam` (Saber Energy Beam) `Effects/Light/saberbeam.speffect` - shader `saberbeam.hlsl` [sparky:frame sparky:pointwise] - params: Core Color, Start, End, Thickness, Glow, Turbulence, Speed, Preset
+- `scifiscanner` (Biometric Scan Beam) `Effects/Light/scifiscanner.speffect` - shader `scifiscanner.hlsl` [sparky:frame sparky:pointwise] - params: Beam Color, Speed, Intensity
+- `slingportal` (Dimensional Sling Portal) `Effects/Light/slingportal.speffect` - shader `slingportal.hlsl` [sparky:frame] - params: Fire Color, Centre, Radius, Intensity, Spin Speed, Sparks, Heat Warp
+- `snowfall` (Snowfall) `Effects/snowfall.speffect` - shader `snowfall.hlsl` [sparky:frame] - params: Amount, Fall Speed, Wind, Flake Size
+- `spotlight` (Stage Spotlight Cone) `Effects/Light/spotlight.speffect` - shader `spotlight.hlsl` [sparky:frame sparky:pointwise] - params: Light Color, Origin, Target, Cone Width, Intensity, Ambient
+- `starburst` (Optical Starburst) `Effects/Multipass/starburst.speffect` - shader `starburst.hlsl` [sparky:linear sparky:multipass] - params: Tint, Points, Threshold, Length, Intensity, Angle, Rainbow
+- `starlight` (Starlight Glint) `Effects/starlight.speffect` - shader `starlight.hlsl` [sparky:linear] - params: Threshold, Intensity, Ray Length, Angle, Glint Tint
+- `sunburst` (Golden Sunburst) `Effects/Light/sunburst.speffect` - shader `sunburst.hlsl` [sparky:frame sparky:pointwise] - params: Color, Source, Intensity, Rays, Spread, Speed, Warm Wash
+- `sunflare` (Sun Flare) `Effects/sunflare.speffect` - shader `sunflare.hlsl` [sparky:linear] - params: Sun Position, Intensity, Flare Size, Sun Color
+- `supernova` (Prismatic Supernova Rays) `Effects/Multipass/supernova.speffect` - shader `supernova.hlsl` [sparky:linear sparky:multipass] - params: Centre, Threshold, Ray Length, Intensity, Rainbow, Decay
+- `teslaarcs` (Tesla Electro-Arcs) `Effects/Light/teslaarcs.speffect` - shader `teslaarcs.hlsl` [sparky:frame sparky:pointwise] - params: Arc Color, Bolts, Intensity, Jaggedness, Speed, Thickness, Aura
+- `velvetglow` (Velvet Glamour Soften) `Effects/Multipass/velvetglow.speffect` - shader `velvetglow.hlsl` [sparky:linear sparky:multipass] - params: Glow, Spread, Warmth, Mix
 ### Modulation
 - `audio-autowah` (Auto-Wah) `Effects/Audio/autowah.speffect` - params: Mode, Rate, Sensitivity, Depth, Frequency, Resonance (Q), Mix
 - `audio-chorus` (Chorus) `Effects/Audio/chorus.speffect` - params: Rate, Depth, Voices, Mix
@@ -84,36 +248,143 @@ Effects, transitions and particle presets are DATA FILES, not code: drop a file 
 - `audio-reverb` (Reverb) `Effects/Audio/reverb.speffect` - params: Room Size, Damping, Width, Mix
 - `audio-spatial` (Speaker Acoustics) `Effects/Audio/spatial.speffect` - params: Directional, Gain, Reflections and reverb, Wall absorption, Quality, Keep in sync with the picture
 ### Stylize
+- `anaglyph` (3D Anaglyph Stereoscopic) `Effects/Stylize/anaglyph.speffect` - shader `anaglyph.hlsl` [sparky:frame] - params: Mode, Separation, Vertical Shift, Desaturate, Contrast, Mix
+- `ascii` (ASCII / Matrix) `Effects/Stylize/ascii.speffect` - shader `ascii.hlsl` [sparky:frame] - params: Tint, Mode, Cell Size, Contrast, Rain Speed, Background, Mix
+- `asciiart` (ASCII Matrix) `Effects/asciiart.speffect` - shader `asciiart.hlsl` [sparky:linear] - params: Cell Size, Color Mix, Contrast, Terminal Color
+- `beadart` (Bead Mosaic) `Effects/beadart.speffect` - shader `beadart.hlsl` [sparky:linear] - params: Bead Size, Hole Size, Gloss Sheen
+- `bevelalpha` (Bevel Alpha) `Effects/Stylize/bevelalpha.speffect` - shader `bevelalpha.hlsl` - params: Thickness, Light Angle, Intensity, Softness, Specular
+- `blueprintgrid` (CAD Technical Blueprint) `Effects/Stylize/blueprintgrid.speffect` - shader `blueprintgrid.hlsl` [sparky:frame] - params: Paper Color, Line Strength, Grid, Mix
+- `blueprintink` (Blueprint Ink) `Effects/blueprintink.speffect` - shader `blueprintink.hlsl` [sparky:linear] - params: Line Strength, Grid Opacity, Grid Cells, Blueprint Color
+- `brickmosaic` (Studded Brick Mosaic) `Effects/Stylize/brickmosaic.speffect` - shader `brickmosaic.hlsl` [sparky:frame] - params: Brick Count, Stud Height, Gloss, Seam Depth, Saturation, Mix
 - `cartoon` (Cartoon) `Effects/Stylize/cartoon.speffect` - shader `cartoon.hlsl` [sparky:object] - params: Color Levels, Shade Softness, Flatten Detail, Saturation, Line Color, Line Width, Line Detail, Outline Shape, Darkest Shade, Keep Detail
+- `cctv` (CCTV Security Cam) `Effects/Stylize/cctv.speffect` - shader `cctv.hlsl` [sparky:frame] - params: Tint, Compression, Scanlines, Noise, Fisheye, Color Retain, REC Dot, Vignette
+- `chalkboard` (Chalkboard Sketch) `Effects/chalkboard.speffect` - shader `chalkboard.hlsl` [sparky:linear] - params: Chalk Strength, Slate Dust, Pastel Color, Board Color
+- `charcoal` (Charcoal & Chalk Noir) `Effects/Stylize/charcoal.speffect` - shader `charcoal.hlsl` [sparky:frame] - params: Chalk Color, Paper Tone, Chalk Glow, Edge Detail, Grain, Contrast, Mix
+- `chromableed` (Analog Chroma Bleed) `Effects/Stylize/chromableed.speffect` - shader `chromableed.hlsl` [sparky:frame] - params: Smear, Phase Shift, Saturation, Luma Sharp, Mix
+- `chromemorph` (Liquid Chrome Morph) `Effects/Stylize/chromemorph.speffect` - shader `chromemorph.hlsl` [sparky:frame] - params: Metal Tint, Blob Scale, Warp, Chrome Mix, Speed, Shine, Mix
+- `comicbook` (Comic Book Pop-Art) `Effects/Stylize/comicbook.speffect` - shader `comicbook.hlsl` [sparky:frame] - params: Ink Color, Color Levels, Dot Scale, Dot Strength, Outline, Saturation, Mix
+- `crossstitch` (Cross-Stitch Embroidery) `Effects/Stylize/crossstitch.speffect` - shader `crossstitch.hlsl` [sparky:frame] - params: Fabric Color, Stitch Size, Thread Width, Sheen, Saturation, Mix
 - `crt` (CRT Monitor) `Effects/Stylize/crt.speffect` - shader `crt.hlsl` - params: Curvature, Scanlines, Mask, Flicker
+- `cyberrain` (Cyberpunk Wet Street) `Effects/Stylize/cyberrain.speffect` - shader `cyberrain.hlsl` [sparky:frame] - params: Horizon, Reflect Strength, Ripples, Rain Streaks, Speed, Neon Boost
+- `denimweave` (Denim Weave) `Effects/denimweave.speffect` - shader `denimweave.hlsl` [sparky:linear] - params: Thread Density, Weave Depth, Indigo Dye
+- `digitalrain` (Binary Code Cascade) `Effects/Stylize/digitalrain.speffect` - shader `digitalrain.hlsl` [sparky:frame] - params: Code Color, Columns, Speed, Mix
+- `dotmatrix` (Dot Matrix LED) `Effects/dotmatrix.speffect` - shader `dotmatrix.hlsl` [sparky:linear] - params: LED Pitch, Dot Fill, Glow Bleed
 - `dropshadow` (Drop Shadow) `Effects/Stylize/dropshadow.speffect` - shader `dropshadow.hlsl` [sparky:pad] - params: Color, Direction, Distance, Softness, Shadow Only
 - `edgedetect` (Edge Detect) `Effects/Stylize/edgedetect.speffect` - shader `edgedetect.hlsl` - params: Strength, Thickness, Show picture, Invert
 - `emboss` (Emboss) `Effects/Stylize/emboss.speffect` - shader `emboss.hlsl` - params: Strength, Angle, Keep colour
+- `embossgold` (Stamped Wax Relief) `Effects/Stylize/embossgold.speffect` - shader `embossgold.hlsl` [sparky:frame] - params: Wax Color, Depth, Angle, Mix
+- `energyoutline` (Energy Outline) `Effects/Stylize/energyoutline.speffect` - shader `energyoutline.hlsl` [sparky:multipass sparky:pad sparky:reach] - params: Glow Radius, Thickness, Intensity, Turbulence, Speed, Hue, Core Heat
+- `fabricweave` (Woven Tapestry) `Effects/Stylize/fabricweave.speffect` - shader `fabricweave.hlsl` [sparky:frame] - params: Thread Count, Weave Depth, Saturation, Mix
 - `filmgrain` (Film Grain) `Effects/Stylize/filmgrain.speffect` - shader `filmgrain.hlsl` - params: Amount, Size
 - `filmlook` (Film Look) `Effects/Stylize/filmlook.speffect` - shader `filmlook.hlsl` - params: Look, Look Amount, Grain, Grain Size, Dust, Weave, Frame Rate
-- `glow` (Glow) `Effects/Stylize/glow.speffect` - shader `glow.hlsl` [sparky:pad sparky:reach] - params: Threshold, Radius, Intensity
+- `flicker` (Flicker) `Effects/Stylize/flicker.speffect` - shader `flicker.hlsl` [sparky:pointwise] - params: Intensity, Speed, Sharpness, Flash Bright, Seed
+- `gameboycam` (Pocket Camera Dither) `Effects/Stylize/gameboycam.speffect` - shader `gameboycam.hlsl` [sparky:frame] - params: Dither, Contrast, Mix
+- `glow` (Glow) `Effects/Stylize/glow.speffect` - shader `glow.hlsl` [sparky:multipass sparky:pad sparky:reach] - params: Threshold, Radius, Intensity, Falloff, Anamorphic, Saturation, Chromatic
+- `goldfoil` (Metallic Gold Foil) `Effects/Stylize/goldfoil.speffect` - shader `goldfoil.hlsl` [sparky:frame] - params: Custom Tint, Metal, Relief, Shine, Light Angle, Sweep Speed, Contrast, Mix
 - `halftone` (Halftone) `Effects/Stylize/halftone.speffect` - shader `halftone.hlsl` - params: Dot size, Angle, Softness, Colour dots
+- `hexmosaic` (Hexagon Mosaic) `Effects/Stylize/hexmosaic.speffect` - shader `hexmosaic.hlsl` [sparky:frame] - params: Border Color, Cell Size, Border Width, Bevel, Saturation, Mix
+- `holofoil` (Holographic Foil Sticker) `Effects/Stylize/holofoil.speffect` - shader `holofoil.hlsl` [sparky:frame] - params: Intensity, Grating Scale, Sweep Speed, Sparkles, Rainbow Shift, Angle
+- `hologram` (Sci-Fi Hologram) `Effects/Stylize/hologram.speffect` - shader `hologram.hlsl` [sparky:frame] - params: Color, Scanlines, Edge Glow, Glitch, Speed, Flicker, Opacity, Chroma Split
+- `icefreeze` (Crystalline Ice Freeze) `Effects/Stylize/icefreeze.speffect` - shader `icefreeze.hlsl` [sparky:frame] - params: Ice Tint, Freeze, Crystal Scale, Refraction, Sparkle, Cold Grade, Mix
 - `inkbleed` (Ink Bleed) `Effects/Stylize/inkbleed.speffect` - shader `inkbleed.hlsl` [sparky:frame] - params: Amount, Scale, Warp, Speed, Softness, Ink
+- `inksmoke` (Liquid Ink Smoke) `Effects/Stylize/inksmoke.speffect` - shader `inksmoke.hlsl` [sparky:frame] - params: Smoke Color, Edge Color, Progress, Turbulence, Scale, Speed, Edge Glow
+- `innerglow` (Inner Glow) `Effects/Stylize/innerglow.speffect` - shader `innerglow.hlsl` [sparky:frame] - params: Color, Mode, Size, Opacity, Choke, Offset X, Offset Y, Source
+- `kaleidoscope` (Kaleidoscope) `Effects/Stylize/kaleidoscope.speffect` - shader `kaleidoscope.hlsl` [sparky:frame] - params: Segments, Rotation, Spin Speed, Zoom, Centre
+- `kintsugi` (Kintsugi Gold Cracks) `Effects/Stylize/kintsugi.speffect` - shader `kintsugi.hlsl` [sparky:frame] - params: Gold Color, Crack Scale, Crack Width, Shard Shift, Glint, Warp, Mix
+- `kuwahara` (Anisotropic Kuwahara) `Effects/Multipass/kuwahara.speffect` - shader `kuwahara.hlsl` [sparky:multipass] - params: Radius, Anisotropy, Sharpness, Ink Edges, Saturation, Mix
+- `ledwall` (LED Jumbotron Wall) `Effects/Stylize/ledwall.speffect` - shader `ledwall.hlsl` [sparky:frame] - params: Grid Size, Dot Size, Brightness, Glow, Dead Pixels, Mix
 - `lensdirt` (Lens Dirt) `Effects/Stylize/lensdirt.speffect` - shader `lensdirt.hlsl` - params: Amount, Threshold, Spread, Dirt, Scale, Tint
 - `lightleak` (Light Leak) `Effects/Stylize/lightleak.speffect` - shader `lightleak.hlsl` - params: Amount, Speed, Drift, Zoom, Tint, Plate
+- `linocut` (Linocut Print) `Effects/linocut.speffect` - shader `linocut.hlsl` [sparky:linear] - params: Ink Threshold, Gouge Density, Carve Angle, Ink Color, Paper Color
+- `liquidchrome` (Liquid Chrome) `Effects/Stylize/liquidchrome.speffect` - shader `liquidchrome.hlsl` [sparky:frame] - params: Bevel Depth, Smoothness, Chrome, Refraction, Light Angle, Specular, Env Tint, Mix
 - `longshadow` (Long Shadow) `Effects/Stylize/longshadow.speffect` - shader `longshadow.hlsl` [sparky:pad] - params: Color, Direction, Length, Fade
+- `magma` (Molten Magma Veins) `Effects/Multipass/magma.speffect` - shader `magma.hlsl` [sparky:linear sparky:multipass] - params: Vein Scale, Heat, Obsidian, Speed, Glow, Mix
+- `marblecarve` (Marble Relief) `Effects/marblecarve.speffect` - shader `marblecarve.hlsl` [sparky:linear] - params: Chisel Depth, Marble Veins, Light Angle
+- `matrixrain` (Matrix Digital Rain) `Effects/Stylize/matrixrain.speffect` - shader `matrixrain.hlsl` [sparky:frame] - params: Rain Color, Columns, Speed, Glow, Video Blend, Trail Length, Mix
+- `mercury` (Liquid Mercury) `Effects/Stylize/mercury.speffect` - shader `mercury.hlsl` [sparky:frame] - params: Tint, Relief, Ripple, Speed, Shine, Color Keep, Mix
+- `mosaicglass` (Byzantine Tile Mosaic) `Effects/Stylize/mosaicglass.speffect` - shader `mosaicglass.hlsl` [sparky:frame] - params: Grout Color, Tile Count, Grout Width, Tilt, Mix
+- `neonedges` (Neon Edge Glow) `Effects/Multipass/neonedges.speffect` - shader `neonedges.hlsl` [sparky:linear sparky:multipass] - params: Color 1, Color 2, Threshold, Intensity, Glow, Background, Hue Cycle
+- `neonposter` (Neon Posterize) `Effects/neonposter.speffect` - shader `neonposter.hlsl` [sparky:linear] - params: Color Bands, Neon Edge, Saturation
+- `nightvision` (Night Vision Goggles) `Effects/Stylize/nightvision.speffect` - shader `nightvision.hlsl` [sparky:frame] - params: Phosphor, Gain, Noise, Scanlines, Vignette, Barrel, Bloom, Mix
+- `oilpaint` (Oil Paint) `Effects/Stylize/oilpaint.speffect` - shader `oilpaint.hlsl` [sparky:frame] - params: Brush Radius, Sharpness, Saturation, Canvas Texture, Mix
+- `oldprojector` (Silent Film Projector) `Effects/Stylize/oldprojector.speffect` - shader `oldprojector.hlsl` [sparky:frame] - params: Scratches, Dust, Flicker, Jitter, Sepia, Vignette, Grain, Speed
+- `opart` (Kinetic Op-Art Illusion) `Effects/Stylize/opart.speffect` - shader `opart.hlsl` [sparky:frame] - params: Color 1, Color 2, Frequency, Warp, Speed, Mix
 - `outline` (Outline) `Effects/Stylize/outline.speffect` - shader `outline.hlsl` [sparky:pad] - params: Color, Width, Position
+- `palscan` (PAL Broadcast) `Effects/palscan.speffect` - shader `palscan.hlsl` [sparky:frame] - params: Scanline Depth, Chroma Crawl, Line Count
 - `paper` (Paper) `Effects/Stylize/paper.speffect` - shader `paper.hlsl` - params: Seed, Boil (fps), Blend Mode
+- `parchment` (Aged Parchment Map) `Effects/Stylize/parchment.speffect` - shader `parchment.hlsl` [sparky:frame] - params: Age, Burn Edges, Stains, Contrast, Grain, Mix
+- `pastelchalk` (Soft Pastel Drawing) `Effects/Stylize/pastelchalk.speffect` - shader `pastelchalk.hlsl` [sparky:frame] - params: Stroke Size, Paper Grain, Saturation, Mix
+- `phosphor` (Arcade Phosphor Mask) `Effects/Stylize/phosphor.speffect` - shader `phosphor.hlsl` [sparky:frame] - params: Cell Scale, Mask Strength, Scanlines, Bloom Boost, Stagger, Mix
+- `pixelconsole` (Retro Console LCD) `Effects/Stylize/pixelconsole.speffect` - shader `pixelconsole.hlsl` [sparky:frame] - params: Palette, Pixel Size, Grid Depth, Contrast, Vignette, Mix
+- `pixelsorter` (Pixel Sorter) `Effects/Stylize/pixelsorter.speffect` - shader `pixelsorter.hlsl` [sparky:frame] - params: Threshold Low, Threshold High, Length, Angle, Sort By, Direction, Randomness, Mix
+- `pointillism` (Pointillism Painting) `Effects/Stylize/pointillism.speffect` - shader `pointillism.hlsl` [sparky:frame] - params: Canvas Color, Dot Size, Jitter, Color Shift, Saturation, Softness, Mix
+- `rainlens` (Rain on Lens) `Effects/Stylize/rainlens.speffect` - shader `rainlens.hlsl` [sparky:frame] - params: Amount, Drop Size, Speed, Refraction, Fog, Trails, Specular, Seed
+- `retrobit` (Retro 1-Bit / Bayer Dither) `Effects/Stylize/retrobit.speffect` - shader `retrobit.hlsl` [sparky:frame] - params: Dark Color, Light Color, Palette, Pixel Size, Dither, Contrast, Mix
+- `risograph` (Risograph Print) `Effects/Stylize/risograph.speffect` - shader `risograph.hlsl` [sparky:frame] - params: Ink 1, Ink 2, Misalign, Grain, Contrast, Paper Texture, Ink Density, Mix
+- `roughenedges` (Matte Choker / Roughen) `Effects/Stylize/roughenedges.speffect` - shader `roughenedges.hlsl` [sparky:cuts] - params: Choke / Expand, Feather, Roughness, Scale, Evolution
+- `scatter` (Scatter) `Effects/Stylize/scatter.speffect` - shader `scatter.hlsl` [sparky:frame] - params: Amount, Grain Size, Direction, Fade Out, Animate, Seed
+- `scratchboard` (Etched Scratchboard) `Effects/Stylize/scratchboard.speffect` - shader `scratchboard.hlsl` [sparky:frame] - params: Etch Color, Line Strength, Hatch, Mix
 - `sharpen` (Sharpen) `Effects/Stylize/sharpen.speffect` - shader `sharpen.hlsl` - params: Amount, Radius
+- `signalloss` (Broadcast Signal Loss) `Effects/Stylize/signalloss.speffect` - shader `signalloss.hlsl` [sparky:frame] - params: Intensity, Tear Amount, Static Snow, Color Bars, Speed, Roll
+- `silkglowcc` (Silk Glow CC) `Effects/Stylize/silkglowcc.speffect` - shader `silkglowcc.hlsl` [sparky:multipass] - params: Smooth, Crispness, Glow, Glow Radius, Contrast, Vibrance
+- `silkscreen` (Warhol Pop Silkscreen) `Effects/Stylize/silkscreen.speffect` - shader `silkscreen.hlsl` [sparky:frame] - params: Color 1, Color 2, Color 3, Contrast, Mix
+- `sinnoir` (Sin City Accent Noir) `Effects/Stylize/sinnoir.speffect` - shader `sinnoir.hlsl` [sparky:frame sparky:pointwise] - params: Accent Hue, Hue Width, Contrast, Accent Boost, Grain, Mix
+- `sketch` (Pencil / Graphite Sketch) `Effects/Stylize/sketch.speffect` - shader `sketch.hlsl` [sparky:frame] - params: Ink Color, Paper Color, Edge Strength, Hatch Density, Color Mix, Paper Grain, Boil FPS, Mix
+- `spiderverse` (Spider-Verse Pop Print) `Effects/Stylize/spiderverse.speffect` - shader `spiderverse.hlsl` [sparky:frame] - params: Dot Scale, Hatch Strength, CMYK Split, Outline, Saturation, Mix
+- `stainedglass` (Stained Glass Mosaic) `Effects/Stylize/stainedglass.speffect` - shader `stainedglass.hlsl` [sparky:frame] - params: Border Color, Cell Size, Border Width, Bevel, Jitter, Animate, Saturation, Mix
+- `stainedink` (Sumi-e Ink Wash) `Effects/Stylize/stainedink.speffect` - shader `stainedink.hlsl` [sparky:frame] - params: Bleed, Contrast, Paper Grain, Mix
+- `stainedwood` (Woodburn Relief) `Effects/stainedwood.speffect` - shader `stainedwood.hlsl` [sparky:linear] - params: Grain Scale, Burn Depth, Color Stain
+- `stippleink` (Pen & Ink Stippling) `Effects/Stylize/stippleink.speffect` - shader `stippleink.hlsl` [sparky:frame] - params: Ink Color, Density, Contrast, Mix
+- `strobeflash` (Club Strobe & Invert) `Effects/Stylize/strobeflash.speffect` - shader `strobeflash.hlsl` [sparky:frame sparky:pointwise] - params: Rate, Intensity, Invert Hits
+- `super8` (Vintage Super-8 Film Gate) `Effects/Stylize/super8.speffect` - shader `super8.hlsl` [sparky:frame] - params: Gate Border, Sprocket, Warmth, Weave, Grain, Dust, Speed, Mix
+- `tapejitter` (Betamax Tape Tracking) `Effects/Stylize/tapejitter.speffect` - shader `tapejitter.hlsl` [sparky:frame] - params: Intensity, Speed, Noise
+- `thermalink` (Fluorescent Blacklight) `Effects/Stylize/thermalink.speffect` - shader `thermalink.hlsl` [sparky:frame] - params: Glow, Hue Shift, Mix
+- `threshold` (Threshold (Manga Ink)) `Effects/Stylize/threshold.speffect` - shader `threshold.hlsl` [sparky:pointwise] - params: Threshold, Softness, Grain, Invert, Dark Color, Light Color
+- `topomap` (Topographic Contour Map) `Effects/Stylize/topomap.speffect` - shader `topomap.hlsl` [sparky:frame] - params: Line Color, Style, Levels, Line Width, Relief, Mix
+- `trinitron` (Trinitron CRT Glass) `Effects/Multipass/trinitron.speffect` - shader `trinitron.hlsl` [sparky:linear sparky:multipass] - params: Curvature, Grille, Phosphor Glow, Scanlines, Glass Glint, Chroma
+- `underwater` (Underwater Abyss) `Effects/Stylize/underwater.speffect` - shader `underwater.hlsl` [sparky:frame] - params: Water Tint, Depth Tint, Wave, Caustics, Speed, Bubbles, Mix
+- `vhsstatic` (VHS Tracking) `Effects/vhsstatic.speffect` - shader `vhsstatic.hlsl` [sparky:frame] - params: Tracking Tear, Static Snow, Drift Speed
+- `vhstape` (VHS Tape) `Effects/Stylize/vhstape.speffect` - shader `vhstape.hlsl` [sparky:frame] - params: Chroma Bleed, Tracking Noise, Tape Wear, Head Switch, Scanlines, Sharpness, Speed
 - `vignette` (Vignette) `Effects/Stylize/vignette.speffect` - shader `vignette.hlsl` [sparky:frame] - params: Amount, Softness
+- `watercolor` (Wet Watercolor) `Effects/Multipass/watercolor.speffect` - shader `watercolor.hlsl` [sparky:multipass] - params: Bleed, Edge Darken, Paper Grain, Warp, Saturation, Mix
+- `wireframe` (Neon Wireframe Relief) `Effects/Stylize/wireframe.speffect` - shader `wireframe.hlsl` [sparky:frame] - params: Color 1, Color 2, Line Count, Height, Thickness, Glow, Background, Mix
+- `woodcut` (Woodcut Engraving) `Effects/Stylize/woodcut.speffect` - shader `woodcut.hlsl` [sparky:frame] - params: Ink Color, Paper Color, Line Count, Angle, Wave, Contrast, Paper Grain, Mix
 ### Time
+- `doubleexposure` (Double Exposure) `Effects/Time/doubleexposure.speffect` - shader `doubleexposure.hlsl` [sparky:time] - params: Ghost Tint, Frame Offset, Opacity, Zoom, Shift X, Shift Y, Tint Amount
 - `echo` (Echo) `Effects/Time/echo.speffect` - shader `echo.hlsl` [sparky:time] - params: Tint, Echoes, Spacing, Decay, Tint Amount, Mix
+- `framediff` (Motion Glow Diff) `Effects/framediff.speffect` - shader `framediff.hlsl` [sparky:time] - params: Motion Gain, Keep Background, Motion Color
+- `frametrail` (Slow-Shutter Cinema Drag) `Effects/Time/frametrail.speffect` - shader `frametrail.hlsl` [sparky:time] - params: Frames, Mix
+- `lighttrails` (Long-Exposure Light Trails) `Effects/Time/lighttrails.speffect` - shader `lighttrails.hlsl` [sparky:linear sparky:time] - params: Trail Tint, Length, Threshold, Decay, Intensity, Hue Shift, Tint Amount
+- `liquidtrail` (Liquid Motion Trail) `Effects/Time/liquidtrail.speffect` - shader `liquidtrail.hlsl` [sparky:time] - params: Trail Color, Length, Warp, Decay, Intensity, Tint Amount
+- `motionheat` (Motion Velocity Heatmap) `Effects/Time/motionheat.speffect` - shader `motionheat.hlsl` [sparky:time] - params: Sensitivity, Mix
+- `motionoutline` (Motion-Diff Neon Trails) `Effects/Time/motionoutline.speffect` - shader `motionoutline.hlsl` [sparky:time] - params: Color 1, Color 2, Sensitivity, Glow, Background, Spread
 - `motionsmear` (Motion Smear) `Effects/Time/motionsmear.speffect` - shader `motionsmear.hlsl` [sparky:time] - params: Length, Sensitivity, Strength
+- `posterizetime` (Posterize Time) `Effects/Time/posterizetime.speffect` - params: Frame Rate, Hold Offset
+- `reverseplayback` (Reverse Playback) `Effects/Time/reverseplayback.speffect` - params: Reversed
+- `rgbtime` (Temporal RGB Phase Delay) `Effects/Time/rgbtime.speffect` - shader `rgbtime.hlsl` [sparky:time] - params: Stride, Intensity, Saturation, Channel Order
 - `slitscan` (Slit Scan) `Effects/Time/slitscan.speffect` - shader `slitscan.hlsl` [sparky:time] - params: Direction, Depth, Curve, Smooth
+- `strobeecho` (Step-Print Strobe Echo) `Effects/Time/strobeecho.speffect` - shader `strobeecho.hlsl` [sparky:time] - params: Color A, Color B, Stride, Intensity, Decay, Tint Mix
+- `stutterframe` (Frame Stutter) `Effects/stutterframe.speffect` - shader `stutterframe.hlsl` [sparky:time] - params: Hold Frames, Live Blend
+- `timeblur` (Temporal Echo Blur) `Effects/timeblur.speffect` - shader `timeblur.hlsl` [sparky:time] - params: Trail Mix, Decay
 - `timedisplace` (Time Displace) `Effects/Time/timedisplace.speffect` - shader `timedisplace.hlsl` [sparky:time] - params: Amount, Scale, Speed, Soften, Mix
+- `timeghost` (Negative Motion Ghost) `Effects/Time/timeghost.speffect` - shader `timeghost.hlsl` [sparky:time] - params: Offset, Intensity
 ### Tone
 - `audio-equalizer` (Equalizer) `Effects/Audio/equalizer.speffect` - params: Low, Low Freq, Mid, Mid Freq, Mid Width (Q), High, High Freq
 - `audio-filter` (Filter) `Effects/Audio/filter.speffect` - params: Type, Frequency, Resonance (Q), Slope
 ### Transform
+- `cinemascope` (CinemaScope Letterbox) `Effects/Transform/cinemascope.speffect` - shader `cinemascope.hlsl` [sparky:frame sparky:pointwise] - params: Aspect, Bar Opacity, Vignette, Contrast, Border Soft
 - `crop` (Crop) `Effects/Transform/crop.speffect` - shader `crop.hlsl` [sparky:cuts sparky:frame] - params: Left, Top, Right, Bottom, Feather, Zoom
+- `filmstrip` (35mm Filmstrip Sprockets) `Effects/Transform/filmstrip.speffect` - shader `filmstrip.hlsl` [sparky:frame] - params: Speed, Border
+- `letterboxtilt` (Dutch Letterbox) `Effects/letterboxtilt.speffect` - shader `letterboxtilt.hlsl` [sparky:linear] - params: Dutch Angle, Letterbox Bars, Zoom
+- `polaroid` (Polaroid Instant Frame) `Effects/Transform/polaroid.speffect` - shader `polaroid.hlsl` [sparky:frame] - params: Frame Color, Border Size, Vintage Grade, Inner Shadow, Paper Grain, Tilt
 - `roundcorners` (Round Corners) `Effects/Transform/roundcorners.speffect` - shader `roundcorners.hlsl` [sparky:cuts sparky:frame] - params: Border color, Radius, Feather, Border
+### Utility
+- `clipmask` (Mask) `Effects/Utility/clipmask.speffect` - shader `clipmask.hlsl` [sparky:cuts]
+- `link` (Link) `Effects/Utility/link.speffect` - params: Target, Source type, Source clip, Source, Delay, Smooth, Curve, Source min, Source max, Output min, Output max, Invert, Wobble speed, Attack, Release, Threshold, Quantize steps, Source speed (motion), Noise seed, Marker decay, Response 0%, Response 25%, Response 50%, Response 75%, Response 100%
+- `smoothframes` (Smooth Frames) `Effects/Utility/smoothframes.speffect` - params: Use Interpolated Frames
+- `speedramp` (Speed Ramp) `Effects/Utility/speedramp.speffect` - params: Speed, Source Span, Linked: fit length, Rejoin real time, Affect audio
 
-## Transitions (`.sptrans` + `.hlsl`) - 31 files
+## Transitions (`.sptrans` + `.hlsl`) - 30 files
 
 ### 3D
 - `cube3d` (3D Cube) `Transitions/Scene/cube.sptrans` - params: Direction, Pull Back, Sheen, FOV
@@ -136,7 +407,6 @@ Effects, transitions and particle presets are DATA FILES, not code: drop a file 
 - `organicdissolve` (Organic Dissolve) `Transitions/Dissolve/organicdissolve.sptrans` - shader `organicdissolve.hlsl` - params: Scale, Edge Width, Glow, Detail
 - `pixeldissolve` (Pixel Dissolve) `Transitions/Dissolve/pixeldissolve.sptrans` - shader `pixeldissolve.hlsl` - params: Blocks, Softness
 ### Distort
-- `glitch` (Glitch) `Transitions/glitch.sptrans` - shader `glitch.hlsl` - params: Intensity, Slices, RGB split, Block size
 - `glitch` (Glitch) `Transitions/Distort/glitch.sptrans` - shader `glitch.hlsl` - params: Intensity, Slices, RGB split, Block size
 - `pixelate` (Pixelate) `Transitions/Distort/pixelate.sptrans` - shader `pixelate.hlsl` - params: Blocks
 ### Motion

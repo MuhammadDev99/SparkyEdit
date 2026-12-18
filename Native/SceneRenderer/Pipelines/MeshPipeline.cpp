@@ -147,28 +147,64 @@ bool SRRenderer::CreateMeshPipeline()
     ci.GraphicsPipeline.InputLayout.NumElements    = 3;
 
     ci.PSODesc.ResourceLayout.DefaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE;
-    // g_RtMask (ray query variant only) is replaced whenever the canvas changes size, so it is a dynamic variable, set per draw (DrawMesh)
-    ShaderResourceVariableDesc rtVars[] = {{SHADER_TYPE_PIXEL, "g_RtMask", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC}};
+    // g_RtMask (ray query variant only), g_SunShadowMap, and g_Pbr* are dynamic variables, set per draw (DrawMesh)
+    ShaderResourceVariableDesc rtVars[] = {
+        {SHADER_TYPE_PIXEL, "g_RtMask", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_SunShadowMap", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrAlbedo", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrMetallic", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrRoughness", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrAo", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrEmissiveTex", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrOpacityTex", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+    };
+    ShaderResourceVariableDesc smOnlyVars[] = {
+        {SHADER_TYPE_PIXEL, "g_SunShadowMap", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrAlbedo", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrMetallic", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrRoughness", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrAo", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrEmissiveTex", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrOpacityTex", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+    };
     if (RtMeshPs)
     {
         ci.PSODesc.ResourceLayout.Variables    = rtVars;
-        ci.PSODesc.ResourceLayout.NumVariables = 1;
+        ci.PSODesc.ResourceLayout.NumVariables = _countof(rtVars);
     }
+    else
+    {
+        ci.PSODesc.ResourceLayout.Variables    = smOnlyVars;
+        ci.PSODesc.ResourceLayout.NumVariables = _countof(smOnlyVars);
+    }
+    SamplerDesc smSd{FILTER_TYPE_COMPARISON_LINEAR, FILTER_TYPE_COMPARISON_LINEAR, FILTER_TYPE_COMPARISON_POINT,
+                     TEXTURE_ADDRESS_CLAMP, TEXTURE_ADDRESS_CLAMP, TEXTURE_ADDRESS_CLAMP};
+    smSd.ComparisonFunc = COMPARISON_FUNC_LESS_EQUAL;
+    SamplerDesc pbrSd{FILTER_TYPE_LINEAR, FILTER_TYPE_LINEAR, FILTER_TYPE_LINEAR,
+                      TEXTURE_ADDRESS_WRAP, TEXTURE_ADDRESS_WRAP, TEXTURE_ADDRESS_WRAP};
+    ImmutableSamplerDesc smSamplers[] = {
+        {SHADER_TYPE_PIXEL, "g_SunShadowSampler", smSd},
+        {SHADER_TYPE_PIXEL, "g_PbrSampler", pbrSd},
+    };
+    ci.PSODesc.ResourceLayout.ImmutableSamplers    = smSamplers;
+    ci.PSODesc.ResourceLayout.NumImmutableSamplers = _countof(smSamplers);
     // g_SunTLAS stays a mutable variable: a mutable variable is bound ONCE per binding and a rebind is ignored. That is why the renderer's TLAS is one object for good
     // (RtShadows.cpp: created once with a fixed capacity, only rebuilt, never replaced).
 
     Device->CreateGraphicsPipelineState(ci, &MeshPso);
     if (!MeshPso && RtMeshPs && unshadowedPs)
     {
-        // The ray query pixel shader made no pipeline on this machine: ray traced shadows are off for good, the meshes are lit without shadows
+        // The ray query pixel shader made no pipeline on this machine: ray traced shadows are off for good, the meshes fall back to normal shadow maps
         RtStatus = "the ray traced mesh pipeline could not be created: " + (g_lastError.empty() ? std::string("unknown error") : g_lastError) + " [Diligent messages:" + g_errorTrail + "]";
         OutputDebugStringA(("SceneRenderer: " + RtStatus + "\n").c_str());
         g_lastError.clear();
         RtShadersOk = false;
         RtMeshPs.Release();
         RtModelPs.Release();
-        ci.PSODesc.ResourceLayout.Variables    = nullptr; // the unshadowed shader has no g_RtMask
-        ci.PSODesc.ResourceLayout.NumVariables = 0;
+        ci.PSODesc.ResourceLayout.Variables    = smOnlyVars; // the unshadowed shader has no g_RtMask, but keeps g_SunShadowMap and g_Pbr*
+        ci.PSODesc.ResourceLayout.NumVariables = _countof(smOnlyVars);
         ci.pVS = vs;
         ci.pPS = unshadowedPs;
         Device->CreateGraphicsPipelineState(ci, &MeshPso);
@@ -196,8 +232,10 @@ bool SRRenderer::CreateMeshPipeline()
         dci.pPS          = nullptr;
         dci.GraphicsPipeline.BlendDesc.RenderTargets[0].BlendEnable           = False;
         dci.GraphicsPipeline.BlendDesc.RenderTargets[0].RenderTargetWriteMask = COLOR_MASK_NONE;
-        dci.PSODesc.ResourceLayout.Variables    = nullptr; // g_RtMask is a pixel shader variable
-        dci.PSODesc.ResourceLayout.NumVariables = 0;
+        dci.PSODesc.ResourceLayout.Variables           = nullptr; // g_RtMask / g_SunShadowMap are pixel shader variables
+        dci.PSODesc.ResourceLayout.NumVariables        = 0;
+        dci.PSODesc.ResourceLayout.ImmutableSamplers   = nullptr;
+        dci.PSODesc.ResourceLayout.NumImmutableSamplers = 0;
         // The cheaper depth only vertex shader (clip position only) reading the position only stream. SPARKYEDIT_RT_DEPTHVS=0 skips it; a failure here falls back to the colour vertex shader below.
         MeshDepthPosStream = false;
         if (DepthVs)

@@ -47,6 +47,7 @@ REQUIRED_FILES = [
     "Features/Panels/TranscribePanel/transcribe_worker.py",
     "Features/Panels/ImageGenPanel/image_gen_worker.py",
     "Features/Panels/DepthPanel/depth_worker.py",
+    "Features/Panels/SlowMoPanel/rife_worker.py",
     "Features/Panels/VocalIsolatorPanel/vocal_isolator_worker.py",
     "Features/Shared/Services/AiInstaller/ai_fetch_weights.py",
 ]

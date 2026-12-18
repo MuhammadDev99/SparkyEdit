@@ -8,7 +8,7 @@ Run `python tools/gen_ai_index.py --check` to see whether it is stale.
 | where is class/method X? | `grep -w X docs/ai/generated/symbols.tsv` (columns: kind, name, container, path:line, access, signature-or-summary) |
 | everything inside one module | `docs/ai/generated/files/<module with / replaced by _>.md` |
 | how big is each part, which module owns which namespace | `modules.md`, `deps.md` |
-| a native call (`SR_*`, VideoDecoder, AudioRT) from either side | `pinvoke.md` |
+| a native call (`SR_*`, VideoDecoder, AudioRT, AudioIO) from either side | `pinvoke.md` |
 | which MCP tool does X | `mcp_tools.md` |
 | which effect / transition / particle preset exists, its parameters | `content_catalog.md` |
 | how to test something without the GUI | `selftests.md` |

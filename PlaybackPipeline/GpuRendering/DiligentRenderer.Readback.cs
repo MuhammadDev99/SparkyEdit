@@ -12,6 +12,12 @@ public sealed unsafe partial class DiligentRenderer
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern int SR_ReadCanvas(IntPtr renderer, byte* dst, int dstPitch, int dstCapacity, int* width, int* height);
 
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SR_SetCaptureBackBuffer(IntPtr renderer, int enabled);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int SR_ReadBackBuffer(IntPtr renderer, byte* dst, int dstPitch, int dstCapacity, int* width, int* height);
+
     private const string OutdatedDll = "SceneRenderer.dll is too old for export (it has no SR_ReadCanvas). Rebuild it with BuildDlls.py.";
 
     /// <summary>Why the last readback failed (empty when it did not).</summary>
@@ -84,6 +90,69 @@ public sealed unsafe partial class DiligentRenderer
             }
             if (ok == 0)
                 return FailRead(NativeReadError("The picture could not be read back from the GPU."));
+            width = w;
+            height = h;
+            ReadbackError = string.Empty;
+            return true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return FailRead(OutdatedDll);
+        }
+    }
+
+    public void SetCaptureBackBuffer(bool enabled)
+    {
+        if (_handle == IntPtr.Zero)
+            return;
+        try
+        {
+            IntPtr native = _handle;
+            int flag = enabled ? 1 : 0;
+            RenderThread.Invoke(() => SR_SetCaptureBackBuffer(native, flag));
+        }
+        catch (EntryPointNotFoundException) { }
+    }
+
+    public bool TryReadBackBuffer(ref byte[]? bgra, out int width, out int height)
+    {
+        width = height = 0;
+        if (_handle == IntPtr.Zero)
+            return FailRead("The renderer is not running.");
+
+        try
+        {
+            IntPtr native = _handle;
+            var (found, w, h) = RenderThread.Invoke(() =>
+            {
+                int rw = 0, rh = 0;
+                int result = SR_ReadBackBuffer(native, null, 0, 0, &rw, &rh);
+                return (result, rw, rh);
+            });
+            if (found == 0 || w <= 0 || h <= 0)
+                return FailRead(NativeReadError("No captured backbuffer available."));
+
+            int pitch = w * 4;
+            long needed = (long)pitch * h;
+            if (needed > int.MaxValue)
+                return FailRead("The backbuffer is too big to read back.");
+            if (bgra == null || bgra.Length < needed)
+                bgra = new byte[needed];
+
+            int ok;
+            fixed (byte* p = bgra)
+            {
+                IntPtr dst = (IntPtr)p;
+                int length = bgra.Length;
+                (ok, w, h) = RenderThread.Invoke(() =>
+                {
+                    int rw = 0, rh = 0;
+                    int result = SR_ReadBackBuffer(native, (byte*)dst, pitch, length, &rw, &rh);
+                    return (result, rw, rh);
+                });
+            }
+            if (ok == 0)
+                return FailRead(NativeReadError("Could not read captured backbuffer."));
             width = w;
             height = h;
             ReadbackError = string.Empty;

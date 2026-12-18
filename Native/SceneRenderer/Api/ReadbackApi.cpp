@@ -7,6 +7,8 @@
 SR_API int SR_ReadCanvas(SRRenderer* r, uint8_t* dst, int dstPitch, int dstCapacity, int* width, int* height)
 {
     CtxLock ctxLock; // copy, Flush, WaitForIdle and Map on the shared immediate context
+    if (r && !r->CanvasValid && !r->Draws.empty() && !g_deviceLost && !r->DeviceLost)
+        r->RenderCanvas();
     if (!r || !r->CanvasRT || !r->CanvasValid)
     {
         g_lastError = "SR_ReadCanvas: there is no finished canvas yet (nothing has been drawn)";
@@ -79,5 +81,51 @@ SR_API int SR_ReadCanvas(SRRenderer* r, uint8_t* dst, int dstPitch, int dstCapac
         std::memcpy(dst + (size_t)y * (size_t)dstPitch, src + (size_t)y * (size_t)mapped.Stride, rowBytes);
 
     r->Ctx->UnmapTextureSubresource(r->CanvasStaging, 0, 0);
+    return 1;
+}
+
+SR_API void SR_SetCaptureBackBuffer(SRRenderer* r, int enabled)
+{
+    CtxLock ctxLock;
+    if (!r)
+        return;
+    r->CaptureBackBuffer = enabled != 0;
+    if (!r->CaptureBackBuffer)
+    {
+        r->BackBufferStaging.Release();
+        r->BackBufferStagingW = 0;
+        r->BackBufferStagingH = 0;
+        r->BackBufferCpu.clear();
+        r->BackBufferW = 0;
+        r->BackBufferH = 0;
+    }
+}
+
+SR_API int SR_ReadBackBuffer(SRRenderer* r, uint8_t* dst, int dstPitch, int dstCapacity, int* width, int* height)
+{
+    CtxLock ctxLock;
+    if (!r || r->BackBufferW <= 0 || r->BackBufferH <= 0 || r->BackBufferCpu.empty())
+    {
+        g_lastError = "SR_ReadBackBuffer: no captured backbuffer yet";
+        return 0;
+    }
+
+    const int w = r->BackBufferW, h = r->BackBufferH;
+    if (width)
+        *width = w;
+    if (height)
+        *height = h;
+    if (!dst)
+        return 1;
+
+    const size_t rowBytes = (size_t)w * 4;
+    if (dstPitch < (int)rowBytes || (size_t)dstCapacity < (size_t)dstPitch * (size_t)(h - 1) + rowBytes)
+    {
+        g_lastError = "SR_ReadBackBuffer: the destination buffer is too small";
+        return 0;
+    }
+
+    for (int y = 0; y < h; ++y)
+        std::memcpy(dst + (size_t)y * (size_t)dstPitch, r->BackBufferCpu.data() + (size_t)y * rowBytes, rowBytes);
     return 1;
 }

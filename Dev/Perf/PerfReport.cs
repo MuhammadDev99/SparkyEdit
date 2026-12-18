@@ -110,6 +110,9 @@ internal static class PerfReport
         Section(sb, "4. FRAME SOURCES, NAMED SPANS, DISCOVERED METRICS (only what the code or the runtime labelled itself; may be empty)");
         LabelSections(sb, r);
 
+        Section(sb, "4b. GPU UTILIZATION & RENDERING NOTES (nvidia-smi + runtime notes)");
+        GpuSection(sb, r);
+
         Section(sb, "5. WHAT THE UI THREAD WAS DOING *WHILE IT WAS STALLED* (profiler samples of the UI thread inside the late-probe windows)");
         if (!an.HasProfiler)
             sb.AppendLine("(no profiler data: " + (tr?.Error ?? tr?.Note ?? "profiler did not run") + ")");
@@ -322,6 +325,18 @@ internal static class PerfReport
                 Add(Sev.Note, $"the process used {F(cores)} of {r.Cores} cores: the machine itself is close to saturated.");
         }
 
+        // ---- GPU utilization (nvidia-smi)
+        if (r.GpuSamples.Count > 0)
+        {
+            double avgDec = r.GpuSamples.Average(s => s.DecUtilPct);
+            var selfProcs = r.GpuSamples.SelectMany(s => s.Processes).Where(p => p.Pid == Environment.ProcessId).ToList();
+            var xwayProcs = r.GpuSamples.SelectMany(s => s.Processes).Where(p => p.Name.Contains("Xwayland", StringComparison.OrdinalIgnoreCase)).ToList();
+            double selfAvg = selfProcs.Count > 0 ? selfProcs.Average(p => p.SmPct) : 0;
+            double xwayAvg = xwayProcs.Count > 0 ? xwayProcs.Average(p => p.SmPct) : 0;
+            if (avgDec < 0.5 && (selfAvg >= 8.0 || xwayAvg >= 8.0))
+                Add(Sev.Problem, $"GPU 3D/SM is high with 0% NVDEC: SparkyEdit avg {F(selfAvg, 1)}% SM, Xwayland avg {F(xwayAvg, 1)}% SM (see section 4b).");
+        }
+
         // ---- native dominated busy threads (share of the thread's ON-CPU time, not of its samples)
         if (an.HasProfiler)
             foreach (ThreadAcc a in r.Threads.Values.Where(a => !a.Own && a.CpuMs / 1000.0 / Math.Max(dur, 0.001) >= 0.15).OrderByDescending(a => a.CpuMs).Take(3))
@@ -502,6 +517,77 @@ internal static class PerfReport
                     what = $"{m.Count} readings, last {F(m.Last, 2)}, min {F(m.Min, 2)}, max {F(m.Max, 2)}";
                 sb.AppendLine($"  {Cut(kv.Key, 100),-100} | {m.Kind} | {what}");
             }
+        }
+    }
+
+    private static void GpuSection(StringBuilder sb, RecordingSession r)
+    {
+        var notes = PerfRecorder.GetNotes();
+        if (notes.Count > 0)
+        {
+            sb.AppendLine("runtime notes:");
+            foreach (var kv in notes)
+                sb.AppendLine($"  {kv.Key} = {kv.Value}");
+        }
+        else
+        {
+            sb.AppendLine("runtime notes: (none)");
+        }
+
+        if (r.GpuSamples.Count == 0)
+        {
+            sb.AppendLine("nvidia-smi samples: (none collected)");
+            return;
+        }
+
+        foreach (var gpuGroup in r.GpuSamples.GroupBy(s => (s.GpuIndex, s.PciBusId)).OrderBy(g => g.Key.GpuIndex))
+        {
+            var list = gpuGroup.ToList();
+            double[] utils = list.Select(s => (double)s.GpuUtilPct).OrderBy(x => x).ToArray();
+            double[] decs = list.Select(s => (double)s.DecUtilPct).OrderBy(x => x).ToArray();
+            double[] powers = list.Select(s => s.PowerW).OrderBy(x => x).ToArray();
+            double[] clks = list.Select(s => (double)s.ClockMhz).OrderBy(x => x).ToArray();
+            double vramMax = list.Max(s => s.VramMiB);
+            sb.AppendLine($"GPU {gpuGroup.Key.GpuIndex} ({gpuGroup.Key.PciBusId}, {list.Count} samples): 3D/SM avg {F(utils.Average(), 1)}% p50 {F(Pct(utils, 0.5), 0)}% max {F(utils[^1], 0)}% | NVDEC avg {F(decs.Average(), 1)}% max {F(decs[^1], 0)}% | power avg {F(powers.Average(), 1)}W max {F(powers[^1], 1)}W | clock avg {F(clks.Average(), 0)}MHz | VRAM max {F(vramMax, 0)} MiB");
+        }
+
+        // Per-process summary across all samples (deduplicated per timestamp by taking the most active / primary GPU)
+        var bySampleTime = r.GpuSamples
+            .GroupBy(s => s.AtMs)
+            .Select(g => g.OrderByDescending(x => x.VramMiB).ThenByDescending(x => x.GpuUtilPct).First())
+            .ToList();
+        var procAgg = bySampleTime
+            .SelectMany(s => s.Processes)
+            .GroupBy(p => (p.Pid, p.Name))
+            .Select(g => (
+                g.Key.Name,
+                g.Key.Pid,
+                Samples: g.Count(),
+                AvgSm: g.Average(x => x.SmPct),
+                MaxSm: g.Max(x => x.SmPct),
+                AvgDec: g.Average(x => x.DecPct),
+                MaxDec: g.Max(x => x.DecPct)))
+            .OrderByDescending(x => x.AvgSm)
+            .ThenByDescending(x => x.MaxSm)
+            .ToList();
+
+        if (procAgg.Count > 0)
+        {
+            sb.AppendLine("per-process GPU SM% (process | pid | samples | avg sm% | max sm% | avg dec% | max dec%):");
+            foreach (var p in procAgg.Take(15))
+                sb.AppendLine($"  {Cut(p.Name, 24),-24} | {p.Pid,7} | {p.Samples,7} | {F(p.AvgSm, 1),7} | {p.MaxSm,7} | {F(p.AvgDec, 1),8} | {p.MaxDec,8}");
+        }
+
+        sb.AppendLine("GPU timeline (t(s) | gpu% | dec% | powerW | SparkyEdit% | Xwayland% | other):");
+        int selfPid = Environment.ProcessId;
+        foreach (var s in bySampleTime.Take(60))
+        {
+            int selfSm = s.Processes.Where(p => p.Pid == selfPid).Select(p => p.SmPct).DefaultIfEmpty(0).Max();
+            int xwaySm = s.Processes.Where(p => p.Name.Contains("Xwayland", StringComparison.OrdinalIgnoreCase)).Select(p => p.SmPct).DefaultIfEmpty(0).Max();
+            var others = s.Processes
+                .Where(p => p.Pid != selfPid && !p.Name.Contains("Xwayland", StringComparison.OrdinalIgnoreCase) && p.SmPct > 0)
+                .Select(p => $"{p.Name}:{p.SmPct}%");
+            sb.AppendLine($"  {F(s.AtMs / 1000.0, 2),6} | {s.GpuUtilPct,4} | {s.DecUtilPct,4} | {F(s.PowerW, 1),6} | {selfSm,11} | {xwaySm,9} | {string.Join(", ", others)}");
         }
     }
 

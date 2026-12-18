@@ -408,6 +408,74 @@ SR_API void SR_SetLastDrawCrop(SRRenderer* r, float left, float top, float right
     d.Cropped = d.Crop[0] > 0.f || d.Crop[1] > 0.f || d.Crop[2] > 0.f || d.Crop[3] > 0.f;
 }
 
+SR_API int SR_CreatePbrTexture(SRRenderer* r, int width, int height, const void* rgbaBytes, int srgb)
+{
+    if (!r || !r->Device || !rgbaBytes || width <= 0 || height <= 0)
+        return 0;
+    TextureDesc td;
+    td.Name      = "Sparky PBR texture";
+    td.Type      = RESOURCE_DIM_TEX_2D;
+    td.Width     = (Uint32)width;
+    td.Height    = (Uint32)height;
+    td.Format    = srgb ? TEX_FORMAT_RGBA8_UNORM_SRGB : TEX_FORMAT_RGBA8_UNORM;
+    td.BindFlags = BIND_SHADER_RESOURCE;
+    td.Usage     = USAGE_IMMUTABLE;
+    TextureSubResData sub;
+    sub.pData  = rgbaBytes;
+    sub.Stride = (Uint64)width * 4;
+    TextureData data;
+    data.pSubResources   = &sub;
+    data.NumSubresources = 1;
+    RefCntAutoPtr<ITexture> tex;
+    r->Device->CreateTexture(td, &data, &tex);
+    if (!tex)
+        return 0;
+    for (size_t i = 0; i < r->PbrTextures.size(); ++i)
+    {
+        if (!r->PbrTextures[i])
+        {
+            r->PbrTextures[i] = tex;
+            return (int)(i + 1);
+        }
+    }
+    r->PbrTextures.push_back(tex);
+    return (int)r->PbrTextures.size();
+}
+
+SR_API void SR_DestroyPbrTexture(SRRenderer* r, int texHandle)
+{
+    if (!r || texHandle <= 0 || (size_t)texHandle > r->PbrTextures.size())
+        return;
+    r->PbrTextures[(size_t)(texHandle - 1)].Release();
+}
+
+SR_API void SR_SetLastDrawPbr(SRRenderer* r, float baseR, float baseG, float baseB, float metallic, float roughness, float normalStrength, float aoStrength, float emissiveR, float emissiveG, float emissiveB, float uvTiling, int albedoTex, int metallicTex, int roughnessTex, int normalTex, int aoTex, int emissiveTex, float opacity, int opacityTex)
+{
+    if (!r || r->Draws.empty() || r->Draws.back().Mesh < 0)
+        return;
+    DrawCmd& d = r->Draws.back();
+    d.HasPbr       = true;
+    d.PbrBase[0]   = std::isfinite(baseR) ? std::clamp(baseR, 0.f, 1.f) : 1.f;
+    d.PbrBase[1]   = std::isfinite(baseG) ? std::clamp(baseG, 0.f, 1.f) : 1.f;
+    d.PbrBase[2]   = std::isfinite(baseB) ? std::clamp(baseB, 0.f, 1.f) : 1.f;
+    d.PbrMetallic  = std::isfinite(metallic) ? std::clamp(metallic, 0.f, 1.f) : 0.f;
+    d.PbrRoughness = std::isfinite(roughness) ? std::clamp(roughness, 0.04f, 1.f) : 0.5f;
+    d.PbrNormalStr = std::isfinite(normalStrength) ? std::clamp(normalStrength, 0.f, 2.f) : 1.f;
+    d.PbrAoStr     = std::isfinite(aoStrength) ? std::clamp(aoStrength, 0.f, 1.f) : 1.f;
+    d.PbrEmissive[0] = std::isfinite(emissiveR) ? std::max(0.f, emissiveR) : 0.f;
+    d.PbrEmissive[1] = std::isfinite(emissiveG) ? std::max(0.f, emissiveG) : 0.f;
+    d.PbrEmissive[2] = std::isfinite(emissiveB) ? std::max(0.f, emissiveB) : 0.f;
+    d.PbrUvTiling  = std::isfinite(uvTiling) ? std::clamp(uvTiling, 0.05f, 100.f) : 1.f;
+    d.PbrOpacity   = std::isfinite(opacity) ? std::clamp(opacity, 0.f, 1.f) : 1.f;
+    d.PbrTex[0]    = albedoTex;
+    d.PbrTex[1]    = metallicTex;
+    d.PbrTex[2]    = roughnessTex;
+    d.PbrTex[3]    = normalTex;
+    d.PbrTex[4]    = aoTex;
+    d.PbrTex[5]    = emissiveTex;
+    d.PbrTex[6]    = opacityTex;
+}
+
 // Same as SR_AddModelPartEx with smooth texture filtering (kept so a host built before the filter option still links).
 SR_API int SR_AddModelPart(SRRenderer* r, int part, const float* world, float opacity, const float* corners)
 {

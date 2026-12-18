@@ -186,7 +186,7 @@ public static class TextureSelfTest
         Check($"lut: identity within 1/255 on the ramp (worst {worst * 255:0.000}/255)", worst <= 1.0 / 255.0);
 
         // 2) a transform that is linear in the colour (exact under trilinear interpolation): a channel mix with a lift
-        Func<float, float, float, (float, float, float)> mix = (r, g, b) => (0.85f * r + 0.10f * g + 0.05f * b + 0.02f, 0.05f * r + 0.90f * g + 0.05f * b, 0.1f * r + 0.1f * g + 0.8f * b + 0.05f);
+        Func<float, float, float, (float, float, float)> mix = (r, g, b) => (0.83f * r + 0.10f * g + 0.05f * b + 0.02f, 0.05f * r + 0.90f * g + 0.05f * b, 0.10f * r + 0.10f * g + 0.75f * b + 0.05f);
         (int n33, float[] v33) = CubeLut.Parse(CubeText(33, mix));
         ushort[] strip33 = CubeLut.ToStrip(n33, v33);
         worst = Worst(strip33, n33, mix);

@@ -1,6 +1,7 @@
 ﻿namespace SparkyEdit.Features;
 
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 /// <summary>How a stereo audio clip draws its waveform on the timeline. Mono clips always show one lane.</summary>
@@ -77,20 +78,44 @@ public enum StartupSort
 
 /// <summary>
 /// The colour theme of the whole app. Saved by name in settings.json, so never rename a member (add new ones instead).
-/// Dark is the original look and the factory default.
+/// System is the factory default (follows the OS colour scheme); Dark and Light override it.
 /// </summary>
 public enum AppThemeMode
 {
     Dark,
-    Light
+    Light,
+    System
+}
+
+/// <summary>
+/// How the toolbars in the corner of the viewers show while the mouse is not over them. Saved by name in settings.json, so never rename a member (add new ones instead).
+/// </summary>
+public enum ViewerToolbarVisibility
+{
+    Normal,
+    Faded,
+    Hidden
+}
+
+/// <summary>
+/// The language of the user interface. Saved by name in settings.json, so never rename a member (add new ones instead).
+/// English is the source language and the factory default. Arabic is written right to left (see <see cref="Loc"/>).
+/// </summary>
+public enum AppLanguage
+{
+    English,
+    Arabic
 }
 
 /// <summary>The pages (tabs) of the settings window. Add a value here when a new group of settings appears.</summary>
 public enum SettingsPage
 {
     General,
+    Layout,
     Timeline,
     Viewer,
+    Audio,
+    Graphics,
     Storage,
     Sketchfab
 }
@@ -117,8 +142,14 @@ public sealed record AppSettings
 {
     // ---- General ----
 
-    /// <summary>Dark or light colours for the whole app. Applied by <see cref="ThemeService"/> at startup and live whenever it changes.</summary>
-    public AppThemeMode Theme { get; init; } = AppThemeMode.Dark;
+    /// <summary>Dark, light, or system-matched colours for the whole app. Applied by <see cref="ThemeService"/> at startup and live whenever it changes.</summary>
+    public AppThemeMode Theme { get; init; } = AppThemeMode.System;
+
+    /// <summary>Size of the editor interface in percent (text, icons, buttons and spacing together), 75 to 200. Applied live by <see cref="UiScale"/>; the settings and startup windows stay at 100 %.</summary>
+    public int UiScalePercent { get; init; } = UiScaleLimits.Default;
+
+    /// <summary>The language of the interface (English or Arabic). Applied by <see cref="Loc"/> at startup and live whenever it changes; Arabic also flips the layout of the translated windows to right to left.</summary>
+    public AppLanguage Language { get; init; } = AppLanguage.English;
 
     /// <summary>Show the startup window (new / open / recent projects) when SparkyEdit starts. Off = straight into an empty editor.</summary>
     public bool ShowStartupWindow { get; init; } = true;
@@ -129,18 +160,52 @@ public sealed record AppSettings
     /// <summary>Reverses <see cref="StartupSort"/> (Z to A, oldest first, smallest first).</summary>
     public bool StartupSortReversed { get; init; }
 
+    /// <summary>Automatically send anonymous crash reports and error diagnostics to sparkyedit.com to help improve SparkyEdit.</summary>
+    public bool SendCrashReports { get; init; } = true;
+
+    /// <summary>Automatically check sparkyedit.com for new SparkyEdit releases on startup.</summary>
+    public bool CheckForUpdates { get; init; } = true;
+
+    /// <summary>Version string the user chose to skip automatic update notifications for.</summary>
+    public string SkippedUpdateVersion { get; init; } = string.Empty;
+
     // ---- Timeline ----
 
     /// <summary>Drives <c>TimelineViewState.CombineWaveformChannels</c> (SingleLane = true).</summary>
     public ClipAudioWaveformLookPrefrence ClipAudioWaveformLook { get; init; } = ClipAudioWaveformLookPrefrence.DoubleLanes;
 
     /// <summary>Drives <c>ClipView.FilmstripMode</c> (Poster = HeadFrameOnly, Filmstrip = Continuous).</summary>
-    public ClipVideoFilmstripLookPrefrence ClipVideoFilmstripLook { get; init; } = ClipVideoFilmstripLookPrefrence.Poster;
+    public ClipVideoFilmstripLookPrefrence ClipVideoFilmstripLook { get; init; } = ClipVideoFilmstripLookPrefrence.Filmstrip;
 
     // ---- Viewer ----
 
     /// <summary>Draw a small performance read-out (fps, decode / present time, GPU, proxy or original) in the top right corner of the viewport.</summary>
     public bool ShowViewportPerformance { get; init; } = false;
+
+    /// <summary>The toolbars in the corner of the Viewer and the Scene Viewer: always drawn (Normal), slightly transparent until the mouse is over them (Faded), or invisible until the mouse is over them (Hidden).</summary>
+    public ViewerToolbarVisibility ViewerToolbar { get; init; } = ViewerToolbarVisibility.Faded;
+
+    // ---- Graphics ----
+
+    /// <summary>
+    /// The graphics card SparkyEdit decodes and renders on: the adapter name as Windows reports it ("name#2" for a second identical card).
+    /// Empty = automatic (the first hardware GPU, as before). Read at startup, so a change needs a restart. Resolve it through <see cref="GpuCatalog"/>.
+    /// </summary>
+    public string RenderGpu { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The NVIDIA GPU (its UUID, "GPU-...") the local AI tools run on. Empty = automatic (each tool's own default).
+    /// Applied when an AI worker process starts. Resolve it through <see cref="GpuCatalog"/>.
+    /// </summary>
+    public string AiGpu { get; init; } = string.Empty;
+
+    // ---- Audio ----
+
+    /// <summary>Preferred audio output device name (empty = system default).</summary>
+    public string AudioOutputDevice { get; init; } = string.Empty;
+
+    /// <summary>Preferred audio input (microphone) device name (empty = system default).</summary>
+    public string AudioInputDevice { get; init; } = string.Empty;
 
     // ---- Asset panel (chosen in the panel, remembered here) ----
 
@@ -179,6 +244,11 @@ public sealed record AppSettings
     /// <summary>Where optional local AI models and their isolated Python runtimes are stored. Empty = default (<see cref="SparkyPaths.DefaultAiModelsRoot"/>). Always read through <see cref="SparkyPaths.AiModelsRoot"/>.</summary>
     public string AiModelsFolder { get; init; } = string.Empty;
 
+    // ---- Export (chosen in the export window, remembered here) ----
+
+    /// <summary>The export window's last choices (format, quality, size, audio, folders). Saved by <see cref="ExportWindow"/>.</summary>
+    public ExportPrefs Export { get; init; } = new();
+
     // ---- Sketchfab (the Sketchfab window) ----
 
     /// <summary>
@@ -192,6 +262,40 @@ public sealed record AppSettings
 
     /// <summary>Import a model into the asset panel as soon as its download is finished.</summary>
     public bool SketchfabAddAfterDownload { get; init; } = true;
+
+    // ---- Workspaces (Docking) ----
+
+    /// <summary>Name of the active workspace preset ("Editing", "3D / VFX", "Compact", "Dual Monitor").</summary>
+    public string ActiveWorkspace { get; init; } = "Editing";
+
+    /// <summary>Serialized <see cref="WorkspaceLayout"/> JSON. Empty = use the active preset.</summary>
+    public string WorkspaceLayoutJson { get; init; } = string.Empty;
+
+    /// <summary>The layouts the user saved by name in Settings > Layout (at most <see cref="SavedWorkspaceLayouts.MaxCount"/>), in slot order. Kept by "Reset to defaults".</summary>
+    public IReadOnlyList<SavedWorkspaceLayout> SavedLayouts { get; init; } = [];
+
+    /// <summary>Where the editor window was when it closed: "x,y,width,height,maximized" (pixels, 1 = maximized). Empty = let the system place it. Kept by "Reset to defaults".</summary>
+    public string MainWindowPlace { get; init; } = string.Empty;
+}
+
+/// <summary>One layout saved by name: the name the user typed and the serialized <see cref="WorkspaceLayout"/> (main window tree and floating windows) it holds. Part of the settings file.</summary>
+public sealed record SavedWorkspaceLayout(string Name, string Json);
+
+/// <summary>Rules for the saved layouts list, so the settings page and the store agree on them.</summary>
+public static class SavedWorkspaceLayouts
+{
+    /// <summary>How many layouts can be saved.</summary>
+    public const int MaxCount = 16;
+
+    /// <summary>Longest name a layout can have.</summary>
+    public const int MaxNameLength = 40;
+
+    /// <summary>A name as it is stored: trimmed, cut to <see cref="MaxNameLength"/>. Empty when there is nothing left.</summary>
+    public static string CleanName(string? name)
+    {
+        string text = (name ?? string.Empty).Trim();
+        return text.Length > MaxNameLength ? text[..MaxNameLength].TrimEnd() : text;
+    }
 }
 
 /// <summary>

@@ -1,0 +1,15 @@
+{
+  "id": "motionoutline",
+  "name": "Motion-Diff Neon Trails",
+  "description": "Isolates only moving subjects across neighboring frames as glowing neon silhouettes while optionally dimming the static background. Put it FIRST in the effect list.",
+  "category": "Time",
+  "shader": "motionoutline.hlsl",
+  "params": [
+    { "name": "Color 1",     "type": "color", "default": [0.05, 0.95, 1.0, 1.0] },
+    { "name": "Color 2",     "type": "color", "default": [1.0, 0.15, 0.65, 1.0] },
+    { "name": "Sensitivity", "default": 55,  "min": 5, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Glow",        "default": 110, "min": 0, "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Background",  "default": 25,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Spread",      "default": 50,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "radialmirror",
+  "name": "Quad Mirror",
+  "description": "Symmetrical 4-way quadrant reflection with optional center seam offset.",
+  "category": "Distort",
+  "shader": "radialmirror.hlsl",
+  "params": [
+    {
+      "name": "Mirror Pivot",
+      "type": "point",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "name": "Axis",
+      "type": "dropdown",
+      "choices": [
+        "Quad (X+Y)",
+        "Horizontal",
+        "Vertical"
+      ],
+      "default": 0
+    }
+  ]
+}

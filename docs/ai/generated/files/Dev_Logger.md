@@ -6,4 +6,4 @@
 - `LoggerWindow.cs` (584) LoggerWindow : ISingleton<LoggerWindow>, LoggerWindowView : Window - The log viewer: a non-modal window that lives next to the editor.
 - `PaperDebug.cs` (383) PaperDebug - Logger group "PaperDebug": a trail of numbered stages for the Paper effect (black screen hunt), so the first stage that says "!!" is where it goes wrong: 1 definition the .speffect / .hlsl that was loaded (which file, ho
 - `SelectLog.cs` (321) SelectLog - Only slow things are written line by line (see ThresholdMs).
-- `SparkyLogger.cs` (178) SparkyLogger, LogEntry, LogStore - Application-wide log.
+- `SparkyLogger.cs` (195) SparkyLogger, LogEntry, LogStore - Application-wide log.

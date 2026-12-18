@@ -1,0 +1,19 @@
+{
+  "id": "trinitron",
+  "name": "Trinitron CRT Glass",
+  "description": "Curved Sony Trinitron glass tube with aperture-grille phosphor slots, multi-pass phosphor halation glow, glass reflection, and rounded TV bezel.",
+  "category": "Stylize",
+  "shader": "trinitron.hlsl",
+  "passes": [
+    { "name": "glow",  "entry": "Glow",  "scale": 0.5, "input": "source", "format": "r11g11b10f" },
+    { "name": "final", "entry": "Final", "scale": 1.0, "input": "source", "extra": ["glow"] }
+  ],
+  "params": [
+    { "name": "Curvature",     "default": 28, "min": 0, "max": 80,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grille",        "default": 65, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Phosphor Glow", "default": 85, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Scanlines",     "default": 55, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Glass Glint",   "default": 45, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Chroma",        "default": 35, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

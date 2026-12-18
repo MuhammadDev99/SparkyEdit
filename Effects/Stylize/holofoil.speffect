@@ -1,0 +1,15 @@
+{
+  "id": "holofoil",
+  "name": "Holographic Foil Sticker",
+  "description": "Collectible holographic trading-card shader with diagonal micro-prismatic diffraction grating and glittery star-flake sparkles.",
+  "category": "Stylize",
+  "shader": "holofoil.hlsl",
+  "params": [
+    { "name": "Intensity",     "default": 80,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grating Scale", "default": 35,  "min": 8,   "max": 120, "step": 1, "decimals": 0 },
+    { "name": "Sweep Speed",   "default": 65,  "min": 0,   "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Sparkles",      "default": 85,  "min": 0,   "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Rainbow Shift", "default": 50,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Angle",         "default": 35,  "min": -90, "max": 90,  "step": 1, "unit": "°", "decimals": 0 }
+  ]
+}

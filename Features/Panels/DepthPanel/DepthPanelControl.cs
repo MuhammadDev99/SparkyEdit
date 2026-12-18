@@ -33,7 +33,7 @@ using TlClip = SparkyEdit.TimelinePanel.Core.Clip;
 using TlTimeline = SparkyEdit.TimelinePanel.Core.Timeline;
 
 /// <summary>
-/// The Depth Generation panel (a tab of <c>LeftPanelHost</c>): runs Depth Pro 2 on one or more
+/// The Depth Generation panel (a tab of <c>ToolPanels</c>): runs Depth Pro 2 on one or more
 /// selected video/image clips (Entire clip, In/Out range, or Entire source), caching per-source depth
 /// metadata and segments so already-generated frames are never computed again.
 /// </summary>

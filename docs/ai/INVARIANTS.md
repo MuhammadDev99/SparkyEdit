@@ -30,8 +30,10 @@ Note: the banner lists "planned" file names under `Features/SaveService/`; the r
 ## Native boundary
 - Export added / renamed / removed in `Native/` => matching C# `extern` in the same commit => `python BuildDlls.py` => C# build. `run.py` rebuilds a changed native DLL automatically by content hash.
 - `DiligentRenderer` has `s_*EntryPoint` flags (e.g. `s_effectDiagEntryPoint` in `DiligentRenderer.EffectPerf.cs`) that turn a feature off when the loaded native DLL lacks the export, so a new C# build still runs with an older DLL. Keep that pattern for new optional exports.
-- `RenderBackend` falls back from D3D12 to D3D11 when the DLLs lack the D3D12 entry points.
-- A running SparkyEdit locks its DLLs: close it before `BuildDlls.py`.
+- `RenderBackend` picks D3D12 (falling back to D3D11) on Windows, and Vulkan (`SR_InitVulkan`) on Linux.
+- `VideoDecoder_Linux.cpp` layout constants (`kLayoutBgra=0`, `kLayoutNv12=1`, `kLayoutI420=2`) must match `SRLayout` in `Native/SceneRenderer/SceneRenderer.h` and `PictureLayoutOf` in `LayerDecoder.cs`.
+- On Linux, `Native/SceneRenderer/Api/VkAdapterLookup.cpp` exports `VK_LAYER_SPARKY_device_select` so Diligent, Veldrid, and Avalonia share the GPU chosen by `SPARKYEDIT_VK_PCI_SLOT`. On multi-GPU Linux setups where `physicalDevices[0]` cannot present to X11, `VeldridSurfaceTarget` falls back to headless Vulkan + X11 blit.
+- A running SparkyEdit locks its DLLs on Windows: close it before `BuildDlls.py`.
 - Struct mirrors (`NativeAudioRT.cs`, `NativeTracker.cs`) must match the C++ headers exactly (pack 4, 4 byte fields for AudioRT).
 
 ## Effects and rendering (`docs/writing-effects.md`)
@@ -49,7 +51,7 @@ Note: the banner lists "planned" file names under `Features/SaveService/`; the r
 
 ## Documentation sync points
 - `ScriptGuide.md` and `ScriptGuide.cs` must contain the same text. New script API or MCP tool => update `McpGuide.cs`, the `McpServer.Instructions` tool map, and `MCP_README.md`.
-- The project was written partly without a .NET toolchain; `MCP_README.md` says parts were never compiled. Build before trusting.
+- Build before trusting assumptions about uncompiled paths (`python run.py --no-run` / `python tools/run_tests.py --fast`).
 
 ## Aux layout (Stage 05)
 * Every shader head that shares the layer layout (`kPSTransitionHead` and the head at the top of `LayerShaders.h`) declares `Texture2D g_AuxDepth, g_AuxMatte` after `g_FxTex7` and keeps them alive in `SparkyFxKeep()`. Both are DYNAMIC variables in `FxApplyLayout`; every binding gets the 1x1 placeholder in `BindFxTextures` and a draw with real pictures binds them just before `CommitShaderResources` and clears them after `Draw` (`BindDrawAux` / `ClearDrawAux`).

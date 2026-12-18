@@ -1,0 +1,14 @@
+{
+  "id": "solarize",
+  "name": "Darkroom Solarize",
+  "description": "Classic Sabattier darkroom effect folding tones above a threshold back down for surreal silver or psychedelic color solarization.",
+  "category": "Color",
+  "shader": "solarize.hlsl",
+  "params": [
+    { "name": "Threshold",  "default": 50,  "min": 5,  "max": 95,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity",  "default": 90,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Color Mode", "type": "dropdown", "choices": ["Color", "Silver Monochrome", "Duotone"], "default": 0 },
+    { "name": "Contrast",   "default": 125, "min": 50, "max": 220, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Tint",       "type": "color", "default": [0.95, 0.55, 0.2, 1.0] }
+  ]
+}

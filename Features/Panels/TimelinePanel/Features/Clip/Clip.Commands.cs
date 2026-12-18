@@ -450,8 +450,8 @@ public class ClipCommands : IClipCommands, ISingleton<ClipCommands>
                     TimelineEditor.Clips.SetEnabled(targets, enabled);
                 if (result.FxEnabled is { } fx)
                     TimelineEditor.Clips.SetFxEnabled(targets, fx);
-                if (result.Length != null || result.Gap != null)
-                    TimelineEditor.Clips.SetLengthAndGap(targets, result.Length, result.Gap);
+                if (result.Length != null || result.Gap != null || result.Speed != null)
+                    TimelineEditor.Clips.SetLengthAndGap(targets, result.Length, result.Gap, result.Speed);
             }
         );
     }
@@ -571,6 +571,16 @@ public class ClipCommands : IClipCommands, ISingleton<ClipCommands>
         Run("Could not group clips", "Group Clips", () => TimelineEditor.Clips.ToggleGroup(selected));
     }
 
+    void IClipCommands.ToggleStack()
+    {
+        IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
+        if (selected.Count < 2)
+            return;
+
+        string label = TimelineEditor.Clips.AreStacked(selected) ? "Place Clips Next to Each Other" : "Stack Clips";
+        Run("Could not arrange clips", label, () => TimelineEditor.Clips.ToggleStack(selected));
+    }
+
     void IClipCommands.ToggleLink()
     {
         IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
@@ -659,4 +669,53 @@ public class ClipCommands : IClipCommands, ISingleton<ClipCommands>
     }
 
     bool IClipCommands.CanMakeSequenceUnique() => TimelineEditor.Clips.CanMakeSequencesUnique(TimelineEditor.Clips.GetSelected());
+
+    void IClipCommands.SequenceSettings() => _ = SequenceSettingsAsync();
+
+    private static async Task SequenceSettingsAsync()
+    {
+        List<SparkyEdit.AssetPanel.SequenceAsset> sequences = [];
+        IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
+        for (int i = 0; i < selected.Count; i++)
+        {
+            if (selected[i].Type is ClipType.Sequence or ClipType.Project && selected[i].Asset is SparkyEdit.AssetPanel.SequenceAsset seq && !sequences.Contains(seq))
+                sequences.Add(seq);
+        }
+
+        if (sequences.Count == 0)
+            return;
+
+        Timeline firstTl = sequences[0].Timeline;
+        SequenceSettingsResult? result;
+        try
+        {
+            result = await SequenceSettingsWindow.Instance.Prompt(
+                sequences.Count,
+                sequences[0].Name,
+                firstTl.Width,
+                firstTl.Height,
+                firstTl.FrameRate);
+        }
+        catch (Exception ex)
+        {
+            CommandFailure.Report("Could not open sequence settings", ex);
+            return;
+        }
+
+        if (result == null)
+            return;
+
+        try
+        {
+            for (int i = 0; i < sequences.Count; i++)
+                TimelineEditor.Timeline.SetSettings(result.Width, result.Height, result.FrameRate, sequences[i].Timeline);
+
+            TimelineContext.Instance.RefreshTabs?.Invoke();
+            TimelineContext.Instance.ActiveCanvas?.Invalidate();
+        }
+        catch (Exception ex)
+        {
+            CommandFailure.Report("Could not update sequence settings", ex);
+        }
+    }
 }

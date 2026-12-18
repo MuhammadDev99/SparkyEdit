@@ -316,9 +316,21 @@ public sealed class InputDispatcher
                     return;
                 }
 
+                if (visual is global::SparkyEdit.SlowMoPanel.SlowMoPanelControl)
+                {
+                    SparkyContext.FocusedPanel = AppPanel.SlowMo;
+                    return;
+                }
+
                 if (visual is global::SparkyEdit.ViewerPanel.CameraViewerWindow)
                 {
                     SparkyContext.FocusedPanel = AppPanel.Viewport;
+                    return;
+                }
+
+                if (visual is global::SparkyEdit.SceneViewerPanel.SceneViewerPanelControl)
+                {
+                    SparkyContext.FocusedPanel = AppPanel.SceneViewer;
                     return;
                 }
 

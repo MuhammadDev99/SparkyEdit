@@ -1,0 +1,17 @@
+{
+  "id": "stainedglass",
+  "name": "Stained Glass Mosaic",
+  "description": "Splits the image into Voronoi crystal cells with dark leaded borders, 3D facet bevels, and optional animated cell drift.",
+  "category": "Stylize",
+  "shader": "stainedglass.hlsl",
+  "params": [
+    { "name": "Border Color", "type": "color", "default": [0.06, 0.06, 0.08, 1.0] },
+    { "name": "Cell Size",    "default": 32,  "min": 6, "max": 120, "step": 1, "decimals": 0 },
+    { "name": "Border Width", "default": 14,  "min": 0, "max": 50,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Bevel",        "default": 45,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Jitter",       "default": 85,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Animate",      "default": 0,   "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Saturation",   "default": 120, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",          "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

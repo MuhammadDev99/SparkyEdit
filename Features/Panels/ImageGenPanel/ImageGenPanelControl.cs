@@ -25,7 +25,7 @@ using System.Threading.Tasks;
 using AssetCore = SparkyEdit.AssetPanel.Core;
 
 /// <summary>
-/// The Image Generation panel (a tab of <c>LeftPanelHost</c>): generates images locally via
+/// The Image Generation panel (a tab of <c>ToolPanels</c>): generates images locally via
 /// Krea-2-Turbo (W4A4 Nunchaku), previews the result, and imports/places it onto the timeline.
 /// </summary>
 public sealed class ImageGenPanelControl : Grid

@@ -138,11 +138,37 @@ public sealed class ViewerGizmo
     /// <summary>The eight corners of the 3D box on screen (front face top left, top right, bottom right, bottom left, then the back face); null when <see cref="IsVolume"/> is false.</summary>
     public Vector2[]? Box => SingleInfo?.Box;
 
-    /// <summary>The pivot can be edited on one element at a time (a group has no pivot of its own: see Median Point).</summary>
-    public bool CanPivot => SingleInfo?.Pivot != null;
+    /// <summary>A single element has its pivot; a group of elements has each member's own pivot (<see cref="ElementPivots"/>), all edited together; a shared transform's pivot is <see cref="GroupPivotScreen"/>.</summary>
+    public bool CanPivot => PivotScreen != null || (IsGroup && ElementPivots.Count > 0);
+
+    private List<Vector2>? _elementPivots;
+
+    /// <summary>Several clips selected: where each one's own pivot (Anchor Point) is on screen. Empty for a single clip.</summary>
+    public IReadOnlyList<Vector2> ElementPivots
+    {
+        get
+        {
+            if (_elementPivots == null)
+            {
+                _elementPivots = [];
+                if (IsGroup)
+                {
+                    foreach (GizmoMember m in Members)
+                    {
+                        if (m.Info?.Pivot is { } p)
+                            _elementPivots.Add(p);
+                    }
+                }
+            }
+            return _elementPivots;
+        }
+    }
 
     /// <summary>Where the pivot (the Anchor Point) is on screen, or null.</summary>
-    public Vector2? PivotScreen => SingleInfo?.Pivot;
+    public Vector2? PivotScreen => GroupPivotScreen ?? SingleInfo?.Pivot;
+
+    /// <summary>Edit group mode: where the shared transform's pivot is on screen (set by the viewer after the box is built). Null otherwise.</summary>
+    public Vector2? GroupPivotScreen { get; set; }
 
     /// <summary>The point a Rotate drag measures its angle around: the pivot of a single element (Rotation turns around the Anchor Point), otherwise the middle of the box.</summary>
     public Vector2 RotationCenter => PivotScreen ?? Center;
@@ -429,6 +455,9 @@ public sealed class ViewerGizmo
         ParamValue position = SceneBuilder.Param(clip, transform, "position", local, scrub);
         ParamValue anchor = SceneBuilder.Param(clip, transform, "anchor", local, scrub);
         Vector3 pivotWorld = ViewerMath.PositionToWorld(position, canvasW, canvasH, flat);
+        // A member of a shared transform is drawn with the group's movement on top of its own: its pivot is where that puts the clip's origin
+        if (SharedTransformMatrix.At(clip, scene.Frame, canvasW, canvasH, flat, Matrix4x4.CreateTranslation(pivotWorld)) is { } groupMatrix)
+            pivotWorld = Vector3.Transform(pivotWorld, groupMatrix);
         Vector2? pivotScreen = map.ToWindow(pivotWorld);
 
         List<PivotSnap> snaps = [];
@@ -872,11 +901,18 @@ public sealed class ViewerGizmo
     /// <summary>True when the window pixel is on the pivot marker.</summary>
     public bool HitPivot(float x, float y, float scale)
     {
-        if (PivotScreen is not { } pivot)
-            return false;
         if (scale <= 0f)
             scale = 1f;
-        return Vector2.Distance(pivot, new Vector2(x, y)) <= (HandleHitRadius + 2f) * scale;
+        float reach = (HandleHitRadius + 2f) * scale;
+        Vector2 at = new(x, y);
+        if (PivotScreen is { } pivot)
+            return Vector2.Distance(pivot, at) <= reach;
+        foreach (Vector2 each in ElementPivots)
+        {
+            if (Vector2.Distance(each, at) <= reach)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>The index of the pivot snap point nearest to a window pixel, or -1.</summary>
@@ -1088,6 +1124,8 @@ public sealed class ViewerGizmo
                 AddCorner(ref h, m.TopRight);
                 AddCorner(ref h, m.BottomRight);
                 AddCorner(ref h, m.BottomLeft);
+                if (m.Info?.Pivot is { } memberPivot)
+                    AddCorner(ref h, memberPivot);
                 if (m.Info?.Box is { } memberBox)
                 {
                     foreach (Vector2 corner in memberBox)
@@ -1275,6 +1313,12 @@ public sealed class ViewerGizmo
             }
 
             AppendPivotMarker(into, pivotPoint, scale, pivotHot);
+        }
+        else if (pivot)
+        {
+            // Several clips: each one's own pivot, all dragged together
+            foreach (Vector2 each in ElementPivots)
+                AppendPivotMarker(into, each, scale, pivotHot);
         }
     }
 

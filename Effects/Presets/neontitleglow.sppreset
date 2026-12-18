@@ -1,0 +1,37 @@
+{
+  "id": "neontitleglow",
+  "name": "Neon Title Glow",
+  "description": "3D beveled title with cinematic HDR bloom and animated metallic Light Sweep.",
+  "effects": [
+    {
+      "id": "fx.bevelalpha",
+      "params": [
+        { "key": "thickness", "value": 1.8 },
+        { "key": "lightangle", "value": 135 },
+        { "key": "intensity", "value": 100 },
+        { "key": "softness", "value": 35 },
+        { "key": "specular", "value": 65 }
+      ]
+    },
+    {
+      "id": "fx.lightsweep",
+      "params": [
+        { "key": "autospeed", "value": 65 },
+        { "key": "angle", "value": 28 },
+        { "key": "width", "value": 20 },
+        { "key": "intensity", "value": 140 },
+        { "key": "softness", "value": 45 }
+      ]
+    },
+    {
+      "id": "fx.glow",
+      "params": [
+        { "key": "threshold", "value": 35 },
+        { "key": "radius", "value": 5.5 },
+        { "key": "intensity", "value": 120 },
+        { "key": "falloff", "value": 60 },
+        { "key": "chromatic", "value": 20 }
+      ]
+    }
+  ]
+}

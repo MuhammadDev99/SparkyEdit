@@ -1,0 +1,15 @@
+{
+  "id": "liquidtrail",
+  "name": "Liquid Motion Trail",
+  "description": "Fuses Echo and Turbulent Displace: pulls curl-warped glowing chromatic motion trails out of moving subjects while keeping the live frame crisp. Put it FIRST in the effect list.",
+  "category": "Time",
+  "shader": "liquidtrail.hlsl",
+  "params": [
+    { "name": "Trail Color", "type": "color", "default": [0.15, 0.85, 1.0, 1.0] },
+    { "name": "Length",      "default": 7,   "min": 1,  "max": 8,   "step": 1, "decimals": 0 },
+    { "name": "Warp",        "default": 55,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Decay",       "default": 82,  "min": 20, "max": 95,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity",   "default": 115, "min": 0,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Tint Amount", "default": 55,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

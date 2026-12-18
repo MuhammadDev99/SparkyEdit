@@ -69,7 +69,9 @@ PARAMETERS  ("params": [...], in the order the shader reads them)
   { "name": "Amount", "type": "slider", "default": 50, "min": 0, "max": 100, "unit": "%", "step": 1 }
   type: slider (default) | number | checkbox | dropdown (needs "choices": ["A","B"]) | color | point
   Floats are handed out in order: slider/number/checkbox/dropdown = 1 float, point = 2 (x,y), color = 4 (linear r,g,b,a; starts on a float4 boundary).
-  An effect has room for 15 floats in total. The key used by run_script is the name in lower case with only letters and digits ("Edge Width" -> "edgewidth"). Pass a "key" to choose another.
+  An effect has room for 127 floats in total. Parameters at float position 0..14 are e.values .. e.values4 (position 15 is the host's strength and is skipped); from position 16 on they live outside the struct: read ANY parameter with
+  SparkyParam(e, position) (float), SparkyParam2(e, position) (a point) or SparkyParam4(e, position) (a colour), position = the running float count above (a colour / point never straddles a float4, so the next one may start a few floats later).
+  An effect with 15 floats or fewer costs nothing extra. The key used by run_script is the name in lower case with only letters and digits ("Edge Width" -> "edgewidth"). Pass a "key" to choose another.
   The shader sees the value as a plain float: a checkbox is 0 or 1, a dropdown is the index.
 
 Example (a pulsing vignette with a colour):
@@ -105,7 +107,7 @@ It runs once per pixel for EACH clip of the cut: the leaving clip (t.incoming = 
       float  partner;   // 1 = both clips of a cut are drawn, 0 = a clip alone (fade at its start / end)
       float  seed;      // 0..1, the same for both clips: for random patterns
       float  aspect;    // clip picture width / height
-      float4 values;    // parameters (at most 4): x y z w
+      float4 values;    // parameters 0..3: x y z w (for 5..128 parameters, read any index 0..127 with SparkyParam(t, i))
       float2 screen;       // 0..1 over the whole CANVAS (same point for both clips, whatever their size)
       float  screenAspect; // canvas width / height
       float  cover;        // 1 = the arriving clip hides the leaving one completely
@@ -140,7 +142,7 @@ The standard library (section 2b) is available in transitions too. Do not define
 ------------------------------------------------------------------------------------
 USE PAIR MODE UNLESS YOU ONLY NEED A SIMPLE PER-CLIP ALPHA (wipes, iris, fades). A layer transition (section 2) sees one clip at a time and can only change that clip's alpha, so every such transition looks like a
 cross dissolve with a different mask. A pair transition runs ONCE per canvas pixel, sees BOTH clips and returns the final pixel: luma mattes, ink and liquid mixes, one clip refracting the other, light leaks, burn-through.
-Pass  "mode": "pair"  to create_transition. Your HLSL must define   float4 Transition(PairInput t)   (not TransitionInput). Up to 15 params (layer mode: 4).
+Pass  "mode": "pair"  to create_transition. Your HLSL must define   float4 Transition(PairInput t)   (not TransitionInput). Up to 128 params (for layer, pair, and scene; audio stays at 4).
 
   struct PairInput {
       float2 uv;        // 0..1 over the CANVAS, y down: the same point for both clips
@@ -151,7 +153,7 @@ Pass  "mode": "pair"  to create_transition. Your HLSL must define   float4 Trans
       float  duration;  // transition length in seconds
       float  hasFrom;   // 1 = the leaving clip exists (0 at a Head transition)
       float  hasTo;     // 1 = the arriving clip exists (0 at a Tail transition)
-      float4 values, values2, values3, values4;   // params 1-4, 5-8, 9-12, 13-15 (values4.w is reserved)
+      float4 values, values2, values3, values4;   // params 0-15 (for 17..128 params, read any index 0..127 with SparkyParam(t, i))
   };
   float4 FetchFrom(float2 uv);   // the leaving clip as it appears on the canvas (its transform, effects and opacity applied), STRAIGHT alpha, transparent outside the clip
   float4 FetchTo(float2 uv);     // the arriving clip, same rules
@@ -181,7 +183,7 @@ Built-in pair transitions to look at and extend: lumamatte, inkmix, refract, lig
 
 2a2. SCENE TRANSITIONS (create_transition with mode "scene"): true 3D mini-scenes
 ----------------------------------------------------------------------------------
-Pass  "mode": "scene"  and  "template": "<C# code>"  (up to 15 params) to build a true 3D transition powered by SparkyEdit's MSAA 3D mesh renderer, studio lighting rig (key + rim + fill), specular sheen, and deterministic baked physics.
+Pass  "mode": "scene"  and  "template": "<C# code>"  (up to 128 params) to build a true 3D transition powered by SparkyEdit's MSAA 3D mesh renderer, studio lighting rig (key + rim + fill), specular sheen, and deterministic baked physics.
 The template runs ONCE when created, edited, or trimmed (never per frame) in a strict sandbox with only: ctx (SceneTransitionContext), Mesh, SceneEase, System.Numerics, and System.Linq. No file/network/process access.
 
 Context API (ctx):
@@ -316,7 +318,7 @@ One pixel function in one pass cannot make real bloom, anamorphic streaks, glass
   Inside a pass:  Fetch(uv) the input (straight alpha, values above 1.0 are KEPT: sub-passes are HDR)   FetchPremul(uv) the same, premultiplied (average THIS in blurs and downsamples)
                   FetchPass(SPARKY_PASS_X, uv) an extra (a pass that is not an extra of the running one reads transparent black)   PassTexel() one texel of the pass's own texture (kernel offsets)   PassSize()
   Rules: work in LINEAR light for glows (SpSrgbToLinear in, SpLinearToSrgb + SpDither8 out in the last pass); weigh the taps of the FIRST downsample with SpKarisWeight so a single bright pixel never flickers;
-         fixed loops only, mark them [unroll]. No sparky:pad in a multi pass effect. Up to 8 passes. Cost = the sum of the passes: a few passes at 1/4 size are cheap, several at full size are not.
+         fixed loops only, mark them [unroll]. Supports sparky:pad (floats 7, 8 = room per side). Up to 8 passes. Cost = the sum of the passes: a few passes at 1/4 size are cheap, several at full size are not.
   Not cached while paused (the effect re-runs its passes), and nothing is fused into or behind it: the plan line shows it as  <id>#<pass>|<id>#<pass>.
 Example (soft glow in three passes):
     float4 Bright(EffectInput e) { float3 c = FetchPremul(e.uv).rgb; return float4(c * smoothstep(0.7, 1.0, max(c.r, max(c.g, c.b))), 1.0); }

@@ -1,0 +1,16 @@
+{
+  "id": "mercury",
+  "name": "Liquid Mercury",
+  "description": "Undulating molten silver and liquid mercury surface driven by luminance and animated ripples with metallic studio reflections.",
+  "category": "Stylize",
+  "shader": "mercury.hlsl",
+  "params": [
+    { "name": "Tint",       "type": "color", "default": [0.88, 0.93, 1.0, 1.0] },
+    { "name": "Relief",     "default": 75,  "min": 10, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Ripple",     "default": 45,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",      "default": 60,  "min": 0,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Shine",      "default": 110, "min": 0,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Color Keep", "default": 20,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",        "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

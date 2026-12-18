@@ -1,0 +1,10 @@
+@title: rocket.json
+@badge: ✓  create_model  →  Assets panel
+{"name":"Rocket","parts":[
+  {"type":"cylinder","size":[1.6,4,1.6],"position":[0,3,0],"color":"#e8ecf5"},
+  {"type":"cone","size":[1.6,1.8,1.6],"position":[0,5.9,0],"color":"#e4572e"},
+  {"type":"torus","radius":0.82,"tube":0.09,"position":[0,2.2,0],"color":"#e4572e"},
+  {"type":"sphere","size":0.8,"position":[0,3.8,0.7],"color":"#5ad1ff","unlit":true},
+  {"type":"box","size":[0.2,1.6,1.1],"position":[1,1.6,0],"color":"#e4572e","mirror":"x"},
+  {"type":"sphere","size":[0.8,1.6,0.8],"position":[0,0.5,0],"color":"#ffb02e","unlit":true}
+]}

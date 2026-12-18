@@ -42,8 +42,6 @@ public static class EffectPasses
             return [];
         if (arr.Count > MaxPasses)
             throw new InvalidDataException($"an effect can have at most {MaxPasses} passes, \"passes\" has {arr.Count}");
-        if (source.Contains("sparky:pad", StringComparison.Ordinal))
-            throw new InvalidDataException("a multi pass effect cannot carry sparky:pad (the room around the picture is not supported with \"passes\" yet): remove the marker, or make it a one pass effect");
         bool matte = source.Contains("sparky:matte", StringComparison.Ordinal);
         int maxExtras = matte ? MaxExtras - 1 : MaxExtras; // the third extra travels as g_AuxMatte
         string stripped = StripComments(source);

@@ -1,5 +1,6 @@
 namespace SparkyEdit.PlaybackPipeline.GpuRendering;
 
+using SkiaSharp;
 using System;
 using System.Globalization;
 using System.IO;
@@ -60,20 +61,18 @@ public sealed unsafe partial class DiligentRenderer
             string name = string.Create(CultureInfo.InvariantCulture, $"fx_r{_spId}_{++_fxDumpCount:0000}_{w}x{h}_gpu{gpuFrameMs:0.00}ms.png");
             string path = Path.Combine(s_fxDumpDir, name);
 
-            // BGRA8, top row first: the same memory layout as a top down 32 bit GDI+ bitmap (the alpha byte is ignored, the PNG is opaque)
-            using (var bmp = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+            // BGRA8, top row first (alpha ignored -> opaque PNG)
+            var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            using (var bmp = new SKBitmap(info))
             {
-                System.Drawing.Imaging.BitmapData bd = bmp.LockBits(new System.Drawing.Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
-                try
-                {
-                    for (int y = 0; y < h; y++)
-                        Marshal.Copy(_fxDumpBuf, y * w * 4, bd.Scan0 + y * bd.Stride, w * 4);
-                }
-                finally
-                {
-                    bmp.UnlockBits(bd);
-                }
-                bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                IntPtr dst = bmp.GetPixels();
+                int stride = bmp.RowBytes;
+                for (int y = 0; y < h; y++)
+                    Marshal.Copy(_fxDumpBuf, y * w * 4, dst + y * stride, w * 4);
+                using var image = SKImage.FromBitmap(bmp);
+                using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+                using var fs = File.OpenWrite(path);
+                data.SaveTo(fs);
             }
 
             SparkyLogger.Log($"dumped {name} ({effectLayers.ToString("0.0", CultureInfo.InvariantCulture)} effect layers/frame) -> {path}"

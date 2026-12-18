@@ -13,7 +13,6 @@ using SparkyEdit.PlaybackPipeline.VideoAndImageDecoding;
 /// opens the file, decodes the picture at <c>seconds</c>, then 30 consecutive pictures, and prints the timings. Nothing is drawn or saved:
 /// the pictures stay on the GPU.
 /// </summary>
-[SupportedOSPlatform("windows")]
 public static class DecoderSelfTest
 {
     public const string Flag = "--decoder-test";

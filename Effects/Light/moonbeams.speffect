@@ -1,0 +1,55 @@
+{
+  "id": "moonbeams",
+  "name": "Volumetric Moonbeams",
+  "description": "Cool silvery-blue diagonal shafts of moonlight piercing through soft drifting mist.",
+  "category": "Light",
+  "shader": "moonbeams.hlsl",
+  "params": [
+    {
+      "name": "Beam Color",
+      "type": "color",
+      "default": [
+        0.58,
+        0.78,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Intensity",
+      "default": 85,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "default": 28,
+      "min": -75,
+      "max": 75,
+      "step": 1,
+      "unit": "\u00b0",
+      "decimals": 0
+    },
+    {
+      "name": "Speed",
+      "default": 45,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mist",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

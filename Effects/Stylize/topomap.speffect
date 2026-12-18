@@ -1,0 +1,15 @@
+{
+  "id": "topomap",
+  "name": "Topographic Contour Map",
+  "description": "Cartographic elevation contours driven by image brightness with hillshade relief and selectable Parchment, Tactical HUD, or Bathymetry styles.",
+  "category": "Stylize",
+  "shader": "topomap.hlsl",
+  "params": [
+    { "name": "Line Color", "type": "color", "default": [0.12, 0.92, 0.72, 1.0] },
+    { "name": "Style",      "type": "dropdown", "choices": ["Parchment", "Tactical HUD", "Ocean Bathymetry", "Original Overlay"], "default": 1 },
+    { "name": "Levels",     "default": 16,  "min": 4,  "max": 48,  "step": 1, "decimals": 0 },
+    { "name": "Line Width", "default": 40,  "min": 10, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Relief",     "default": 55,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",        "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

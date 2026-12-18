@@ -227,7 +227,7 @@ public static class CameraLinks
                 continue;
 
             // which frame of the tracked video this frame shows (the same rule as TrackOffset: Match Source Video = the video's own timing, Time Offset lags / leads)
-            int delay = (int)Math.Round(SceneBuilder.ParamCore(clip, link, "delay", 0, scrub).X);
+            int delay = (int)Math.Round(SceneBuilder.ParamCore(clip, link, "delay", local, scrub).X);
             int sample;
             if (TrackLinks.MatchesSource(clip) && clip.Track?.Timeline is Timeline timeline && TrackLinks.FindSource(timeline, asset.SourceClipId) is { } source)
                 sample = frame - delay - source.Start;

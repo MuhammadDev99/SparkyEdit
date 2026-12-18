@@ -40,7 +40,7 @@
 #    define TK_API __declspec(dllimport)
 #  endif
 #else
-#  define TK_API
+#  define TK_API __attribute__((visibility("default")))
 #endif
 
 #ifdef __cplusplus

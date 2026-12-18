@@ -1,0 +1,27 @@
+{
+  "id": "stutterframe",
+  "name": "Frame Stutter",
+  "description": "Quantizes playback cadence by repeating held frames for a stop-motion / music-video feel.",
+  "category": "Time",
+  "shader": "stutterframe.hlsl",
+  "params": [
+    {
+      "name": "Hold Frames",
+      "default": 3,
+      "min": 1,
+      "max": 4,
+      "step": 1,
+      "unit": "f",
+      "decimals": 0
+    },
+    {
+      "name": "Live Blend",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

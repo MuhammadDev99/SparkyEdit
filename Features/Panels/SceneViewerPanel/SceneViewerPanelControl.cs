@@ -3,6 +3,7 @@ namespace SparkyEdit.SceneViewerPanel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using SparkyEdit.AssetPanel;
 using SparkyEdit.PlaybackPipeline.FrameScheduling;
 using SparkyEdit.PlaybackPipeline.GpuRendering;
@@ -16,6 +17,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Threading.Tasks;
 
 /// <summary>
 /// The Scene Viewer: a free camera (orbit / pan / zoom) inside the 3D world of the active timeline, like the Scene window of Unity. It fills its own window
@@ -27,11 +29,16 @@ using System.Text;
 /// Edits go through the same scrub session the Effect Controls panel uses, so the timeline, the panel and undo all stay in sync.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed partial class SceneViewerPanelControl : Border
+public sealed partial class SceneViewerPanelControl : Border, IPanelShortcutHandler
 {
-    private static readonly Vector3 ClearColor = new(0x12 / 255f, 0x12 / 255f, 0x14 / 255f); // #121214, like the reference
+    AppPanel IPanelShortcutHandler.Panel => AppPanel.SceneViewer;
+
+    bool IPanelShortcutHandler.TryHandle(KeyEventArgs e) => HandleTextKey(e) || HandleKey(e.Key, e.KeyModifiers);
+    private static readonly Vector3 ClearColorDark = new(0x12 / 255f, 0x12 / 255f, 0x14 / 255f); // #121214, like the reference
+    private static readonly Vector3 ClearColorLight = new(0xf4 / 255f, 0xf4 / 255f, 0xf6 / 255f); // #f4f4f6, light mode viewport
+    private static Vector3 ClearColor => global::SparkyEdit.Themes.ThemeColors.IsLight ? ClearColorLight : ClearColorDark;
     private const float GridY = -1f;       // the floor: the bottom edge of the canvas
-    private const int HudToolbar = 0, HudSnap = 3, HudTip = 4, HudStats = 5;
+    private const int HudToolbar = 0, HudMore = 1, HudSnap = 3, HudTip = 4, HudStats = 5;
 
     private readonly VideoSurface _surface;
     private readonly SceneCamera _cam = new();
@@ -65,6 +72,12 @@ public sealed partial class SceneViewerPanelControl : Border
     private readonly List<Item> _items = [];
     private readonly List<Item> _sel = [];
     private readonly List<RenderItem> _renderItems = [];
+    private readonly HashSet<string> _modelLoads = new(StringComparer.OrdinalIgnoreCase);
+
+    // Custom worlds with real 3D content (contract output "geometry"): frames still being asked of the worker, the last world shown per clip (kept on screen while the next frame loads), and a counter the scene hash watches so a finished frame redraws.
+    private readonly HashSet<string> _worldLoads = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, SparkyEdit.PlaybackPipeline.VideoAndImageDecoding.CustomWorldFrame> _lastWorlds = [];
+    private int _customWorldVersion;
 
     /// <summary>What a light clip is. A Sun and a Light asset are not layers (see <see cref="ClipResolver"/>), so they have no picture: the viewer gives them an icon and gizmos instead.</summary>
     private enum LightKind { None, Sun, Bulb }
@@ -94,8 +107,8 @@ public sealed partial class SceneViewerPanelControl : Border
 
     public SceneViewerPanelControl()
     {
-        Background = Avalonia.Media.Brushes.Black;
-        _surface = new VideoSurface { PublishesFrames = false };
+        Background = global::SparkyEdit.Themes.ThemeColors.Neutral[0];
+        _surface = new VideoSurface { PublishesFrames = false, FocusPanel = AppPanel.SceneViewer };
         _surface.StateChanged += OnSurfaceStateChanged;
         // (every handler is timed for the stutter log: a handler that takes more than 5 ms is logged, see NavSlow)
         _surface.OnPress = p => { double t = NavHandlerBegin(); bool r = OnPress(p); NavSlow("mouse press", t); return r; };
@@ -126,12 +139,18 @@ public sealed partial class SceneViewerPanelControl : Border
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        PanelShortcuts.Register(this);
         VideoSurface.FramePresented += OnFramePresented;
         TimelineEditor.OnChange += OnTimelineChanged;
+        global::SparkyEdit.Themes.ThemeColors.Changed += OnThemeChanged;
         _needFull = true;
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel != null)
         {
+            _topLevel.AddHandler(InputElement.KeyDownEvent, OnTopLevelKeyDown, RoutingStrategies.Tunnel);
+            _topLevel.AddHandler(InputElement.KeyUpEvent, OnTopLevelKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+            if (_topLevel is Window window)
+                window.Deactivated += OnTopLevelDeactivated;
             _running = true;
             _topLevel.RequestAnimationFrame(OnAnimationFrame);
         }
@@ -140,18 +159,48 @@ public sealed partial class SceneViewerPanelControl : Border
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _running = false;
+        PanelShortcuts.Unregister(this);
         BenchCancel("the Scene Viewer was closed");
         VideoSurface.FramePresented -= OnFramePresented;
         TimelineEditor.OnChange -= OnTimelineChanged;
+        global::SparkyEdit.Themes.ThemeColors.Changed -= OnThemeChanged;
         AbortDrag();
         ReleaseKeys();
         SetTextMode(false); // the typing on the picture is over with the window
         SceneListener.Clear(); // no navigation camera any more: the 3D speakers go back to the timeline's camera
-        _topLevel = null;
+        if (_topLevel != null)
+        {
+            _topLevel.RemoveHandler(InputElement.KeyDownEvent, OnTopLevelKeyDown);
+            _topLevel.RemoveHandler(InputElement.KeyUpEvent, OnTopLevelKeyUp);
+            if (_topLevel is Window window)
+                window.Deactivated -= OnTopLevelDeactivated;
+            _topLevel = null;
+        }
         lock (_mirrorLock)
             _mirror = [];
         base.OnDetachedFromVisualTree(e);
     }
+
+    private void OnTopLevelKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || !IsEffectivelyVisible || _topLevel == null)
+            return;
+        if (_topLevel.FocusManager?.GetFocusedElement() is TextBox)
+            return;
+
+        bool activeInteraction = _mode != Mode.None || _modal != ModalKind.None || _drag != null;
+        bool ownsWindow = _topLevel is not MainWindow
+            && _topLevel.FocusManager?.GetFocusedElement() is null or Window or SceneViewerPanelControl or VideoSurface;
+        if (!activeInteraction && SparkyContext.FocusedPanel != AppPanel.SceneViewer && !ownsWindow)
+            return;
+
+        if (HandleTextKey(e) || HandleKey(e.Key, e.KeyModifiers))
+            e.Handled = true;
+    }
+
+    private void OnTopLevelKeyUp(object? sender, KeyEventArgs e) => HandleKeyUp(e.Key, e.KeyModifiers);
+
+    private void OnTopLevelDeactivated(object? sender, EventArgs e) => ReleaseKeys();
 
     private void OnAnimationFrame(TimeSpan now)
     {
@@ -212,7 +261,15 @@ public sealed partial class SceneViewerPanelControl : Border
         // A new renderer holds nothing: draw the whole world and send every HUD picture again
         _needFull = true;
         _geoUploaded = false;
-        _hud.Toolbar.Upload = _hud.SnapBar.Upload = _hud.Tip.Upload = _hud.Stats.Upload = true;
+        _hud.Toolbar.Upload = _hud.More.Upload = _hud.SnapBar.Upload = _hud.Tip.Upload = _hud.Stats.Upload = true;
+    }
+
+    private void OnThemeChanged()
+    {
+        _needFull = true;
+        _geoUploaded = false;
+        _toolbarKey = string.Empty;
+        _statsBuiltOnce = false;
     }
 
     /// <summary>The scene viewer owns the keyboard once it was clicked: the native window took the Win32 focus, so give it back to Avalonia (the window's key handler).</summary>
@@ -261,6 +318,8 @@ public sealed partial class SceneViewerPanelControl : Border
 
     // ---------------------------------------------------------------- one frame ----------------------------------------------------------------
 
+    private static readonly bool s_diagNoScrub = Environment.GetEnvironmentVariable("SPARKYEDIT_DIAG_SCENEVIEW_SKIP_SCRUB") == "1";
+
     private static int ViewFrame(Timeline timeline, TimelineContext context)
         => context.ActiveState is { IsScrubbing: true } state ? state.PlayheadFramePreview : timeline.PlayheadPosition;
 
@@ -279,6 +338,8 @@ public sealed partial class SceneViewerPanelControl : Border
     /// </summary>
     private void Frame(bool cameraOnly = false)
     {
+        if (s_diagNoScrub && TimelineContext.Instance.ActiveState is { IsScrubbing: true })
+            return; // EXPERIMENT (GPU 3D while scrubbing): SPARKYEDIT_DIAG_SCENEVIEW_SKIP_SCRUB=1
         // An export is rendering through the shared device: this viewer draws nothing until it is done (it would take the render lock and the GPU
         // from the export on every display frame). The world is drawn in full again afterwards.
         if (SparkyEdit.Features.ExportJob.IsRunning)
@@ -389,6 +450,7 @@ public sealed partial class SceneViewerPanelControl : Border
             HashCode sceneHash = new();
             sceneHash.Add(mirrorVersion);
             sceneHash.Add(SceneSettings.Version);
+            sceneHash.Add(global::SparkyEdit.Themes.ThemeColors.IsLight);
             sceneHash.Add(_world?.Layers.Count ?? 0);
             sceneHash.Add(_cameraClip);
             sceneHash.Add(_cameraClipSelected);
@@ -404,8 +466,12 @@ public sealed partial class SceneViewerPanelControl : Border
                     sceneHash.Add(l.Model);
                     sceneHash.Add(l.MeshWorld);
                     sceneHash.Add(l.ParticleWorld);
+                    sceneHash.Add(l.CustomWorld);                // a world with real 3D content: it moved, or it is another frame of it
+                    sceneHash.Add(l.Source.Custom?.Frame);
+                    sceneHash.Add(_customWorldVersion);          // a frame finished loading in the background
                     sceneHash.Add(l.Opacity);
                     sceneHash.Add(l.Unlit);
+                    sceneHash.Add(l.PbrMaterial?.Version ?? 0);
                     sceneHash.Add(l.Pose); // a bone turned (a drag, or a keyframed pose at another frame)
                     if (l.MeshPin != null)
                     {
@@ -436,6 +502,7 @@ public sealed partial class SceneViewerPanelControl : Border
         geoHash.Add(_cam.Signature);
         geoHash.Add(SceneSettings.Version);
         geoHash.Add(SceneSettings.GizmoSize);
+        geoHash.Add(global::SparkyEdit.Themes.ThemeColors.IsLight);
         geoHash.Add(sceneSig);
         geoHash.Add(_tool);
         geoHash.Add(_median);
@@ -495,6 +562,7 @@ public sealed partial class SceneViewerPanelControl : Border
             Environment = full ? _world?.Environment : null,
             UploadGeo = uploadGeo,
             Toolbar = HudOp.Take(_hud.Toolbar),
+            More = HudOp.Take(_hud.More),
             Snap = HudOp.Take(_hud.SnapBar),
             Stats = HudOp.Take(_hud.Stats),
             Tip = HudOp.Take(_hud.Tip),
@@ -537,6 +605,40 @@ public sealed partial class SceneViewerPanelControl : Border
         image.Moved = false;
     }
 
+    /// <summary>
+    /// The render item of a custom world clip with real 3D content. Taken from the host's frame cache when the frame was already rendered; otherwise the worker is asked on a background task (never on this thread)
+    /// and the frame is drawn as soon as it arrives. Until then the last frame of this clip stays on screen. Null when the renderer cannot draw meshes (the flat picture path then applies).
+    /// </summary>
+    private RenderItem? TryCustomWorldItem(RenderLayer drawn)
+    {
+        if (drawn.Source.Custom is not { } req || !DiligentRenderer.MeshSupported || !DiligentRenderer.ModelSupported)
+            return null;
+        var host = SparkyEdit.PlaybackPipeline.VideoAndImageDecoding.CustomClipHost.Instance;
+        int owner = drawn.Source.Clip.Id;
+        if (host.TryGetWorld(req.Manifest, req.Frame, req.Width, req.Height, req.Params, out var world, geometryOnly: true))
+        {
+            _lastWorlds[owner] = world;
+            return world.IsEmpty ? new RenderItem(drawn, default) : new RenderItem(drawn, default, World: world);
+        }
+
+        string key = $"{req.Manifest.ManifestPath}|{req.Frame}|{req.Width}x{req.Height}|{req.Params.ToString(Newtonsoft.Json.Formatting.None)}";
+        if (_worldLoads.Count < 2 && _worldLoads.Add(key))
+        {
+            _ = Task.Run(() =>
+            {
+                try { host.RenderFrame(owner, req.Manifest, req.Frame, req.Time, req.Fps, req.Width, req.Height, req.Params, geometryOnly: true); }
+                catch { /* the host reports worker errors itself; a failed frame just stays as it was */ }
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    _worldLoads.Remove(key);
+                    _customWorldVersion++;
+                    _needFull = true;
+                });
+            });
+        }
+        return _lastWorlds.TryGetValue(owner, out var previous) && !previous.IsEmpty ? new RenderItem(drawn, default, World: previous) : null;
+    }
+
     /// <summary>The same layers as the camera viewer decoded them, with plain world matrices (no perspective folded in), for the free camera.</summary>
     private void BuildRenderItems(Dictionary<string, (LayerPicture Picture, PrimitiveShape? Mesh, ModelData? Model, ModelTextureFilter ModelFilter, ParticleCloud? Cloud, ParticleEmitter? Emitter)> mirror)
     {
@@ -562,6 +664,8 @@ public sealed partial class SceneViewerPanelControl : Border
                 _renderItems.Add(new RenderItem(drawn, default));
             else if (TryLiveEmitterItem(drawn) is { } live)
                 _renderItems.Add(live); // the emitter being shaped (Particle mode): built here from the live look, not taken from the camera viewer's last decode
+            else if (drawn.CustomWorld.HasValue && TryCustomWorldItem(drawn) is { } customItem)
+                _renderItems.Add(customItem); // a custom world's real 3D content: asked of its worker here, because the camera viewer does not decode 3D layers when the timeline has no Camera clip
             else if (mirror.TryGetValue(KeyOf(layer), out var shown))
             {
                 _renderItems.Add(new RenderItem(drawn, shown.Picture, shown.Mesh, shown.Model, shown.ModelFilter, shown.Cloud, shown.Emitter));
@@ -570,6 +674,37 @@ public sealed partial class SceneViewerPanelControl : Border
                     MeshPicker.Prepare(model); // builds the triangle hierarchy the mouse picking uses (in the background, once per model)
                     _navParts += model.Parts.Count;
                     _navTris += model.TriangleCount;
+                }
+            }
+            else if (drawn.Source.Asset is PrimitiveAsset prim)
+            {
+                _renderItems.Add(new RenderItem(drawn, default, Mesh: prim.Shape));
+            }
+            else if (drawn.Source.Asset is ModelAsset modelAsset)
+            {
+                string modelPath = !string.IsNullOrEmpty(modelAsset.ModelPath) && System.IO.File.Exists(modelAsset.ModelPath) ? modelAsset.ModelPath : string.Empty;
+                if (modelPath.Length > 0 && ModelImporter.TryGetParsed(modelPath) is { } parsed)
+                {
+                    _renderItems.Add(new RenderItem(drawn, default, null, parsed, modelAsset.TextureFilter));
+                    MeshPicker.Prepare(parsed);
+                    _navParts += parsed.Parts.Count;
+                    _navTris += parsed.TriangleCount;
+                }
+                else
+                {
+                    string loadKey = !string.IsNullOrEmpty(modelPath) ? modelPath : modelAsset.SourcePath;
+                    if (!string.IsNullOrEmpty(loadKey) && _modelLoads.Add(loadKey))
+                    {
+                        _ = Task.Run(() =>
+                        {
+                            ModelImporter.TryLoad(modelAsset, out _);
+                            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                            {
+                                _modelLoads.Remove(loadKey);
+                                _needFull = true;
+                            });
+                        });
+                    }
                 }
             }
         }
@@ -747,6 +882,8 @@ public sealed partial class SceneViewerPanelControl : Border
 
     private HudButton? _hudHover;
     private bool _snapPanel;      // the snap steps panel (left side) is shown
+    private bool _hudOver;        // the mouse is over the toolbar (or its flyout)
+    private bool _hudMore;        // the flyout of the toolbar buttons that do not fit is open
 
     private bool UpdateHud(int pw, int ph, float scale)
     {
@@ -758,8 +895,8 @@ public sealed partial class SceneViewerPanelControl : Border
             changed = true;
         }
 
-        HudState state = new((int)_tool, _median, _local, _snap, _snapMove, _snapRotate, _snapScale, _hudHover, _snapPanel, _textMode, _pathMode, _pathRound, _pathEdit, _particleMode, SceneSettings.ShowPhysicsStart, _poseMode);
-        string toolbarKey = state.Key + "|" + scale;
+        HudState state = new((int)_tool, _median, _local, _snap, _snapMove, _snapRotate, _snapScale, _hudHover, _snapPanel, _textMode, _pathMode, _pathRound, _pathEdit, _particleMode, SceneSettings.ShowPhysicsStart, _poseMode, _hudMore, (int)(ph / scale), HudTheme.Opacity(_hudOver || _hudMore));
+        string toolbarKey = state.Key + "|" + scale + "|" + global::SparkyEdit.Themes.ThemeColors.IsLight;
         if (toolbarKey != _toolbarKey)
         {
             _toolbarKey = toolbarKey;
@@ -776,10 +913,21 @@ public sealed partial class SceneViewerPanelControl : Border
         int panelX = originX + _hud.Toolbar.Width + gap;
         changed |= Place(_hud.SnapBar, panelX, originY);
 
+        // the flyout of the buttons that do not fit: right of the toolbar (and of the snap panel), level with the "more" button
+        int moreRight = panelX;
+        if (_hud.More.Present && _hud.TryGetRect(HudButton.More, out _, out float moreY, out _, out _))
+        {
+            int moreX = _hud.SnapBar.Present ? panelX + _hud.SnapBar.Width + gap : panelX;
+            int moreTop = Math.Clamp((int)moreY, gap, Math.Max(gap, ph - _hud.More.Height - gap));
+            changed |= Place(_hud.More, moreX, moreTop);
+            moreRight = moreX + _hud.More.Width + gap;
+        }
+
         if (_hud.Tip.Present && state.Hover is { } hovered && _hud.TryGetRect(hovered, out float bx, out float by, out float bw, out float bh))
         {
-            // a toolbar button: right of the toolbar, and of the panel when it is out (so the tooltip never covers it); a panel button: right of the button
+            // a toolbar button: right of the toolbar, and of the flyout / panel when it is out (so the tooltip never covers it); a panel button: right of the button
             float left = hovered >= HudButton.MoveDown ? bx + bw + gap
+                : _hud.More.Present ? moreRight
                 : _hud.SnapBar.Present ? panelX + _hud.SnapBar.Width + gap
                 : originX + _hud.Toolbar.Width + gap;
             int ty = Math.Clamp((int)(by + bh / 2f - _hud.Tip.Height / 2f), gap, Math.Max(gap, ph - _hud.Tip.Height - gap));

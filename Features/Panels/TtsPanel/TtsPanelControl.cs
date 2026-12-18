@@ -29,7 +29,7 @@ using System.Threading.Tasks;
 using AssetCore = SparkyEdit.AssetPanel.Core;
 
 /// <summary>
-/// The Text-to-Speech panel (a tab of <c>LeftPanelHost</c>): generates expressive speech via IndexTTS-2.5,
+/// The Text-to-Speech panel (a tab of <c>ToolPanels</c>): generates expressive speech via IndexTTS-2.5,
 /// lets the user audition the waveform, and imports/places the resulting WAV onto the timeline.
 /// </summary>
 public sealed class TtsPanelControl : Grid, IPanelShortcutHandler
@@ -114,6 +114,8 @@ public sealed class TtsPanelControl : Grid, IPanelShortcutHandler
     private readonly object _playGate = new();
     private WaveFileReader? _playReader;
     private WasapiOut? _playOut;
+    private SparkyEdit.PlaybackPipeline.AudioOutput.NativeAudioOutput? _nativePlayOut;
+    private float[] _nativePlayScratch = [];
     private bool _playingGenerated;
     private bool _playingVoiceRef;
 
@@ -328,7 +330,8 @@ public sealed class TtsPanelControl : Grid, IPanelShortcutHandler
         _timer.Tick += (_, _) => TickUi();
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
-            StopPlayback();
+            // Runs on whatever thread ends the process, NOT the UI thread: it must not touch a control or the DispatcherTimer.
+            ReleasePlaybackResources();
             DeleteTempFile();
         };
     }
@@ -590,7 +593,7 @@ public sealed class TtsPanelControl : Grid, IPanelShortcutHandler
         UpdateTimeLabel(clamped);
     }
 
-    private void StartPlayback(string wavPath, bool isGenerated)
+    private unsafe void StartPlayback(string wavPath, bool isGenerated)
     {
         StopPlayback();
         try
@@ -599,6 +602,47 @@ public sealed class TtsPanelControl : Grid, IPanelShortcutHandler
             ISampleProvider provider = reader.ToSampleProvider();
             if (provider.WaveFormat.Channels == 1)
                 provider = new MonoToStereoSampleProvider(provider);
+
+            if (!OperatingSystem.IsWindows())
+            {
+                SparkyEdit.PlaybackPipeline.AudioOutput.NativeAudioOutput? nativeOut = null;
+                nativeOut = new SparkyEdit.PlaybackPipeline.AudioOutput.NativeAudioOutput(
+                    provider.WaveFormat.SampleRate, 2, 100, (dstPtr, frames) =>
+                    {
+                        int need = frames * 2;
+                        if (_nativePlayScratch.Length < need)
+                            _nativePlayScratch = new float[need];
+                        int read = provider.Read(_nativePlayScratch, 0, need);
+                        var dst = new Span<float>((void*)dstPtr, need);
+                        if (read > 0)
+                            _nativePlayScratch.AsSpan(0, read).CopyTo(dst);
+                        if (read < need)
+                            dst[read..].Clear();
+                        if (read == 0)
+                            Dispatcher.UIThread.Post(() =>
+                            {
+                                if (ReferenceEquals(_nativePlayOut, nativeOut))
+                                    StopPlayback();
+                            });
+                    });
+
+                lock (_playGate)
+                {
+                    _playReader = reader;
+                    _nativePlayOut = nativeOut;
+                    _playingGenerated = isGenerated;
+                    _playingVoiceRef = !isGenerated;
+                }
+
+                _previewVoiceBtn.Text = isGenerated ? "Preview" : "Stop";
+                _previewVoiceBtn.Icon = isGenerated ? RecordIcons.Play : RecordIcons.Stop;
+                _playBtn.Text = isGenerated ? "Stop" : "Play";
+                _playBtn.Icon = isGenerated ? RecordIcons.Stop : RecordIcons.Play;
+
+                nativeOut.Start();
+                _timer.Start();
+                return;
+            }
 
             int mixRate;
             using (var enumerator = new MMDeviceEnumerator())
@@ -639,20 +683,28 @@ public sealed class TtsPanelControl : Grid, IPanelShortcutHandler
         }
     }
 
-    private void StopPlayback()
+    /// <summary>Stops and disposes the active playback output and wave reader without touching any Avalonia controls (safe from <c>ProcessExit</c>).</summary>
+    private void ReleasePlaybackResources()
     {
         WasapiOut? output;
+        SparkyEdit.PlaybackPipeline.AudioOutput.NativeAudioOutput? nativeOut;
         WaveFileReader? reader;
         lock (_playGate)
         {
             output = _playOut;
+            nativeOut = _nativePlayOut;
             reader = _playReader;
             _playOut = null;
+            _nativePlayOut = null;
             _playReader = null;
             _playingGenerated = false;
             _playingVoiceRef = false;
         }
 
+        if (nativeOut != null)
+        {
+            try { nativeOut.Dispose(); } catch { }
+        }
         if (output != null)
         {
             try { output.Stop(); } catch { }
@@ -662,6 +714,11 @@ public sealed class TtsPanelControl : Grid, IPanelShortcutHandler
         {
             try { reader.Dispose(); } catch { }
         }
+    }
+
+    private void StopPlayback()
+    {
+        ReleasePlaybackResources();
 
         _previewVoiceBtn.Text = "Preview";
         _previewVoiceBtn.Icon = RecordIcons.Play;

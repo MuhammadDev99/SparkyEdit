@@ -51,7 +51,7 @@ public static class AiDownloadCloseDialog
             fillHover: ThemeColors.Primary[9],
             fillPressed: ThemeColors.Primary[7],
             border: Brushes.Transparent,
-            foreground: ThemeColors.Neutral[15],
+            foreground: ThemeColors.OnStrong,
             bold: true);
         minimizeBtn.Click += (_, _) =>
         {

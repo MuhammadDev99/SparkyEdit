@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -14,6 +15,8 @@ public enum ExportCodec
     H265,
     ProRes,
     VP9,
+    ProRes4444,
+    PngSequence,
 }
 
 public enum ExportQuality
@@ -21,6 +24,56 @@ public enum ExportQuality
     High,
     Medium,
     Low,
+
+    /// <summary>The user's own target bitrate (<see cref="ExportSettings.CustomBitrateKbps"/>). Appended last: the numbers are the file format.</summary>
+    Custom,
+}
+
+public enum ExportAudioCodec
+{
+    Default,
+    Aac,
+    Pcm24,
+    Flac,
+    Opus,
+}
+
+public enum ExportColorDepth
+{
+    Bit8,
+    Bit10,
+}
+
+/// <summary>A subtitle file written next to the export from the timeline's text clips (never burned in: the text clips are already drawn into the picture).</summary>
+public enum ExportSubtitles
+{
+    None,
+    Srt,
+    Vtt,
+}
+
+/// <summary>
+/// What the export window remembers between sessions (saved inside <see cref="AppSettings"/>, so never rename a member: the names are the file format).
+/// </summary>
+public sealed record ExportPrefs
+{
+    public ExportCodec Codec { get; init; } = ExportCodec.H264;
+    public ExportQuality Quality { get; init; } = ExportQuality.High;
+    public bool IncludeAudio { get; init; } = true;
+    public bool UseHardware { get; init; } = true;
+    public bool TenBit { get; init; }
+    public int AudioBitrateKbps { get; init; } = 192;
+
+    /// <summary>The target bitrate of the "Custom" quality, in kbps. 0 = not chosen yet.</summary>
+    public int BitrateKbps { get; init; }
+
+    /// <summary>The short side of the picture in pixels (1080 for 1080p). 0 = the project's own size.</summary>
+    public int ShortSide { get; init; }
+
+    public ExportSubtitles Subtitles { get; init; } = ExportSubtitles.None;
+    public bool RevealWhenDone { get; init; }
+    public string VideoFolder { get; init; } = string.Empty;
+    public string AudioFolder { get; init; } = string.Empty;
 }
 
 /// <summary>What to export. The range is [<see cref="StartFrame"/>, <see cref="EndFrame"/>): the end is exclusive, like the timeline's work area (In / Out).</summary>
@@ -33,8 +86,24 @@ public sealed record ExportSettings
     public ExportQuality Quality { get; init; } = ExportQuality.High;
     public bool IncludeAudio { get; init; } = true;
 
-    /// <summary>Encode on the GPU (NVIDIA NVENC) when the codec has a hardware encoder and the GPU / ffmpeg build can do it; otherwise the CPU encoder is used.</summary>
+    /// <summary>Encode on the GPU when the codec has a hardware encoder and the GPU / ffmpeg build can do it; otherwise the CPU encoder is used.</summary>
     public bool UseHardware { get; init; } = true;
+
+    public int? CustomCrf { get; init; }
+    public int? CustomBitrateKbps { get; init; }
+    public ExportAudioCodec AudioCodec { get; init; } = ExportAudioCodec.Default;
+    public int AudioBitrateKbps { get; init; } = 192;
+    public ExportColorDepth ColorDepth { get; init; } = ExportColorDepth.Bit8;
+
+    /// <summary>Scale the picture so its short side has this many pixels (never up-scaled). Null = the project's own size.</summary>
+    public int? OutputShortSide { get; init; }
+
+    /// <summary>A subtitle file written next to the export when the timeline has text clips in the range.</summary>
+    public ExportSubtitles Subtitles { get; init; } = ExportSubtitles.None;
+
+    public bool PreserveAlpha { get; init; } = false;
+    public string? SubtitleBurnInPath { get; init; }
+    public string? SubtitleSidecarPath { get; init; }
 
     public int FrameCount => Math.Max(0, EndFrame - StartFrame);
 }
@@ -64,8 +133,9 @@ internal static class ExportFormats
 {
     public static string Extension(ExportCodec codec) => codec switch
     {
-        ExportCodec.ProRes => ".mov",
+        ExportCodec.ProRes or ExportCodec.ProRes4444 => ".mov",
         ExportCodec.VP9 => ".webm",
+        ExportCodec.PngSequence => ".png",
         _ => ".mp4",
     };
 
@@ -73,108 +143,326 @@ internal static class ExportFormats
     {
         ExportCodec.H264 => "H.264",
         ExportCodec.H265 => "H.265",
-        ExportCodec.ProRes => "ProRes",
+        ExportCodec.ProRes => "ProRes 422 HQ",
         ExportCodec.VP9 => "VP9",
+        ExportCodec.ProRes4444 => "ProRes 4444",
+        ExportCodec.PngSequence => "PNG sequence",
         _ => codec.ToString(),
     };
 
     public static string Describe(ExportCodec codec) => codec switch
     {
         ExportCodec.H264 => "MP4, plays everywhere",
-        ExportCodec.H265 => "MP4, smaller files, needs a newer player",
-        ExportCodec.ProRes => "MOV, huge files, for further editing",
-        ExportCodec.VP9 => "WebM, for the web",
+        ExportCodec.H265 => "MP4, smaller files, 10-bit capable",
+        ExportCodec.ProRes => "MOV, 10-bit 4:2:2 for further editing",
+        ExportCodec.VP9 => "WebM, for the web (alpha supported)",
+        ExportCodec.ProRes4444 => "MOV, 10-bit 4:4:4:4",
+        ExportCodec.PngSequence => "A folder of lossless PNG images, one per frame",
         _ => string.Empty,
     };
 
-    public static bool HasQuality(ExportCodec codec) => codec != ExportCodec.ProRes;
+    public static bool HasQuality(ExportCodec codec) => codec is not (ExportCodec.ProRes or ExportCodec.ProRes4444 or ExportCodec.PngSequence);
 
-    /// <summary>NVENC can encode H.264 and H.265 (an RTX 30 series card has no AV1 encoder). ProRes and VP9 stay on the CPU.</summary>
+    /// <summary>Hardware encoders can accelerate H.264 and H.265 (NVENC, AMF, QSV, VAAPI). ProRes and VP9 stay on the CPU.</summary>
     public static bool HasHardware(ExportCodec codec) => codec is ExportCodec.H264 or ExportCodec.H265;
 
-    public static string HardwareEncoder(ExportCodec codec) => codec == ExportCodec.H265 ? "hevc_nvenc" : "h264_nvenc";
+    public static IReadOnlyList<string> HardwareCandidates(ExportCodec codec, bool isWindows) =>
+        HasHardware(codec) ? HardwareEncoders.Candidates(codec, isWindows, GpuVendors.None) : [];
 
-    private static readonly ConcurrentDictionary<ExportCodec, bool> HardwareWorks = new();
+    /// <summary>The hardware encoder to put in the command line: the proven one, else the first candidate (only used before a probe ran, e.g. by tests).</summary>
+    public static string HardwareEncoder(ExportCodec codec)
+    {
+        if (HardwareEncoders.Proven(codec) is { } proven)
+            return proven.Encoder;
+
+        IReadOnlyList<string> candidates = HardwareCandidates(codec, OperatingSystem.IsWindows());
+        return candidates.Count > 0 ? candidates[0] : string.Empty;
+    }
 
     /// <summary>
-    /// True when this ffmpeg can really open the NVENC encoder of <paramref name="codec"/> on this machine. Listing the encoders is not enough (a build can contain
-    /// h264_nvenc and still fail without an NVIDIA driver), so a 3-frame test clip is encoded. A success is remembered; a failure is tried again next time.
+    /// True when this machine can encode <paramref name="codec"/> on a GPU (NVIDIA NVENC, AMD AMF / VAAPI, Intel Quick Sync / VAAPI). Listing encoders is not
+    /// enough, so each candidate encodes a few real frames with the export's own command line; see <see cref="HardwareEncoders"/>.
     /// </summary>
-    public static async Task<bool> HardwareAvailableAsync(ExportCodec codec, CancellationToken ct)
-    {
-        if (!HasHardware(codec))
-            return false;
-        if (HardwareWorks.TryGetValue(codec, out bool known))
-            return known;
+    public static Task<bool> HardwareAvailableAsync(ExportCodec codec, CancellationToken ct) => HardwareEncoders.ResolveAsync(codec, ct);
 
-        (bool ok, _) = await FfmpegTools.RunQuickAsync(
-            ["-f", "lavfi", "-i", "color=c=black:s=256x256:r=30:d=0.2", "-frames:v", "3", "-c:v", HardwareEncoder(codec), "-pix_fmt", "yuv420p", "-f", "null", "-"],
-            ct, timeoutSec: 20);
-        if (ok)
-            HardwareWorks[codec] = true;
-        return ok;
+    /// <summary>The ffmpeg scale filter: even sides (yuv 4:2:0 needs them), BT.709 like every HD picture, and the short side set to <see cref="ExportSettings.OutputShortSide"/> when that is smaller than the canvas.</summary>
+    internal static string ScaleFilter(ExportSettings s, int width, int height)
+    {
+        bool png = s.Codec == ExportCodec.PngSequence;
+        string tail = png ? ":flags=bicubic" : ":out_color_matrix=bt709:out_range=tv:flags=bicubic";
+        if (s.OutputShortSide is int side && side > 0 && side < Math.Min(width, height))
+            return width >= height ? $"scale=-2:{side}{tail}" : $"scale={side}:-2{tail}";
+        return "scale=trunc(iw/2)*2:trunc(ih/2)*2" + tail;
+    }
+
+    /// <summary>The size of the finished picture for a canvas of <paramref name="width"/> x <paramref name="height"/>, as <see cref="ScaleFilter"/> makes it.</summary>
+    public static (int Width, int Height) OutputSize(ExportSettings s, int width, int height)
+    {
+        if (s.OutputShortSide is int side && side > 0 && side < Math.Min(width, height))
+        {
+            double k = (double)side / Math.Min(width, height);
+            int other = Math.Max(2, (int)Math.Round(Math.Max(width, height) * k / 2) * 2);
+            return width >= height ? (other, side) : (side, other);
+        }
+        return (Math.Max(2, width / 2 * 2), Math.Max(2, height / 2 * 2));
+    }
+
+    /// <summary>The audio codec the file gets when the settings say Default.</summary>
+    public static ExportAudioCodec EffectiveAudio(ExportSettings s) => s.AudioCodec != ExportAudioCodec.Default ? s.AudioCodec : s.Codec switch
+    {
+        ExportCodec.ProRes or ExportCodec.ProRes4444 => ExportAudioCodec.Pcm24,
+        ExportCodec.VP9 => ExportAudioCodec.Opus,
+        _ => ExportAudioCodec.Aac,
+    };
+
+    public static bool HasAudio(ExportCodec codec) => codec != ExportCodec.PngSequence;
+
+    /// <summary>The audio bitrate only matters for the lossy audio codecs (AAC, Opus).</summary>
+    public static bool HasAudioBitrate(ExportCodec codec) => codec is ExportCodec.H264 or ExportCodec.H265 or ExportCodec.VP9;
+
+    /// <summary>10-bit colour: HEVC and VP9 only (H.264 10-bit plays almost nowhere).</summary>
+    public static bool HasTenBit(ExportCodec codec) => codec is ExportCodec.H265 or ExportCodec.VP9;
+
+    /// <summary>A person-readable name for an ffmpeg hardware encoder ("hevc_nvenc" -> "NVIDIA NVENC").</summary>
+    public static string HardwareLabel(string encoder)
+    {
+        if (encoder.EndsWith("_nvenc", StringComparison.Ordinal))
+            return "NVIDIA NVENC";
+        if (encoder.EndsWith("_amf", StringComparison.Ordinal))
+            return "AMD AMF";
+        if (encoder.EndsWith("_qsv", StringComparison.Ordinal))
+            return "Intel Quick Sync";
+        if (encoder.EndsWith("_vaapi", StringComparison.Ordinal))
+            return "VAAPI";
+        return encoder;
+    }
+
+    /// <summary>The hardware encoder already proven to work for <paramref name="codec"/> on this machine, or null (not probed yet, or none works).</summary>
+    public static string? ProvenHardwareEncoder(ExportCodec codec) => HardwareEncoders.Proven(codec)?.Encoder;
+
+    /// <summary>The bits per pixel a quality preset aims for (the codec and quality decide; real footage can be half or double).</summary>
+    public static double BitsPerPixel(ExportCodec codec, ExportQuality quality, bool tenBit)
+    {
+        int level = Math.Min((int)quality, 2);
+        double bpp = codec switch
+        {
+            ExportCodec.ProRes => 3.6,
+            ExportCodec.ProRes4444 => 5.4,
+            ExportCodec.H265 => new[] { 0.075, 0.042, 0.024 }[level],
+            ExportCodec.VP9 => new[] { 0.08, 0.045, 0.026 }[level],
+            _ => new[] { 0.12, 0.07, 0.04 }[level],
+        };
+        return tenBit && HasTenBit(codec) ? bpp * 1.2 : bpp;
+    }
+
+    /// <summary>About how many kbps a quality preset gives for this picture size and frame rate (what the Custom slider shows while a preset is chosen).</summary>
+    public static int PresetBitrateKbps(ExportSettings s, ExportQuality quality, int canvasWidth, int canvasHeight, double fps)
+    {
+        (int w, int h) = OutputSize(s, canvasWidth, canvasHeight);
+        return (int)Math.Round(BitsPerPixel(s.Codec, quality, s.ColorDepth == ExportColorDepth.Bit10) * w * h * fps / 1000.0);
+    }
+
+    /// <summary>
+    /// A rough size of the finished file, for the "about 120 MB" line of the window. Video is worked out from bits per pixel (quality and codec decide the
+    /// figure; real footage can be half or double), audio from its bitrate. A custom target bitrate is exact.
+    /// </summary>
+    public static long EstimateBytes(ExportSettings s, int canvasWidth, int canvasHeight, double fps)
+    {
+        (int w, int h) = OutputSize(s, canvasWidth, canvasHeight);
+        double seconds = s.FrameCount / Math.Max(1.0, fps);
+        double pixelRate = (double)w * h * fps;
+        double videoBytes;
+        if (s.Codec == ExportCodec.PngSequence)
+        {
+            videoBytes = (double)w * h * 1.2 * s.FrameCount;
+        }
+        else if (s.CustomBitrateKbps is > 0)
+        {
+            videoBytes = s.CustomBitrateKbps.Value * 1000.0 / 8 * seconds;
+        }
+        else
+        {
+            double bpp = BitsPerPixel(s.Codec, s.Quality, s.ColorDepth == ExportColorDepth.Bit10);
+            videoBytes = pixelRate * bpp / 8 * seconds;
+        }
+
+        double audioBytes = 0;
+        if (s.IncludeAudio && HasAudio(s.Codec))
+        {
+            audioBytes = EffectiveAudio(s) switch
+            {
+                ExportAudioCodec.Pcm24 => 48000.0 * 2 * 3 * seconds,
+                ExportAudioCodec.Flac => 48000.0 * 2 * 2 * 0.6 * seconds,
+                _ => Math.Clamp(s.AudioBitrateKbps, 64, 512) * 1000.0 / 8 * seconds,
+            };
+        }
+        return (long)(videoBytes + audioBytes);
+    }
+
+    public static string FormatBytes(long bytes)
+    {
+        double b = Math.Max(0, bytes);
+        if (b >= 1024.0 * 1024 * 1024)
+            return (b / (1024.0 * 1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
+        if (b >= 1024.0 * 1024 * 10)
+            return (b / (1024.0 * 1024)).ToString("0", CultureInfo.InvariantCulture) + " MB";
+        if (b >= 1024.0 * 1024)
+            return (b / (1024.0 * 1024)).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
+        return Math.Max(1, (long)(b / 1024)).ToString(CultureInfo.InvariantCulture) + " KB";
     }
 
     /// <summary>The timeline's frame rates are 24 / 30 / 60 nominal, so a plain number is exact for them.</summary>
     public static string FrameRateText(double fps) => fps.ToString("0.###", CultureInfo.InvariantCulture);
 
-    /// <summary>The whole ffmpeg argument list. <paramref name="audioPath"/> null: no audio track.</summary>
-    public static List<string> Arguments(ExportSettings s, int width, int height, double fps, string? audioPath, string outputPath, bool hardware = false)
+    /// <summary>The whole ffmpeg argument list. <paramref name="audioPath"/> null: no audio track. <paramref name="vaapiDevice"/>: the DRM render node a VAAPI encoder uses (Linux).</summary>
+    public static List<string> Arguments(ExportSettings s, int width, int height, double fps, string? audioPath, string outputPath, bool hardware = false, string? hardwareEncoderOverride = null, string? vaapiDevice = null)
     {
-        List<string> a =
-        [
-            "-hide_banner", "-loglevel", "error", "-nostats", "-y",
-            "-f", "rawvideo", "-pixel_format", "bgra", "-video_size", $"{width}x{height}", "-framerate", FrameRateText(fps), "-i", "pipe:0",
-        ];
+        string? hwEnc = hardware && HasHardware(s.Codec) ? (hardwareEncoderOverride ?? HardwareEncoder(s.Codec)) : null;
+        bool isVaapi = hwEnc != null && hwEnc.EndsWith("_vaapi", StringComparison.Ordinal);
+        bool keepAudio = audioPath != null && s.Codec != ExportCodec.PngSequence;
 
-        if (audioPath != null)
-            a.AddRange(["-i", audioPath]);
+        List<string> a = ["-hide_banner", "-loglevel", "error", "-nostats", "-y"];
+        if (isVaapi)
+            a.AddRange(["-vaapi_device", vaapiDevice ?? HardwareEncoders.VaapiDevices().FirstOrDefault() ?? "/dev/dri/renderD128"]);
+
+        a.AddRange(["-f", "rawvideo", "-pixel_format", "bgra", "-video_size", $"{width}x{height}", "-framerate", FrameRateText(fps), "-i", "pipe:0"]);
+
+        if (keepAudio)
+            a.AddRange(["-i", audioPath!]);
 
         a.AddRange(["-map", "0:v:0"]);
-        if (audioPath != null)
+        if (keepAudio)
             a.AddRange(["-map", "1:a:0"]);
 
         // Even sides (yuv 4:2:0 needs them), BT.709 like every HD picture
-        a.AddRange(["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv:flags=bicubic"]);
-        a.AddRange(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]);
-
-        int level = (int)s.Quality; // 0 high, 1 medium, 2 low
-        switch (s.Codec)
+        string vf = ScaleFilter(s, width, height);
+        if (!string.IsNullOrWhiteSpace(s.SubtitleBurnInPath))
         {
-            // NVENC: variable bitrate steered by a constant quality (-cq, like -crf), -b:v 0 so no bitrate cap is applied.
-            // p5 + hq is a good speed / quality balance; the cq numbers are chosen to look like the x264 / x265 crf of the CPU path.
-            case ExportCodec.H264 when hardware:
-                a.AddRange(["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", new[] { "19", "23", "28" }[level], "-b:v", "0", "-spatial-aq", "1", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]);
-                break;
-            case ExportCodec.H265 when hardware:
-                a.AddRange(["-c:v", "hevc_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", new[] { "21", "25", "30" }[level], "-b:v", "0", "-spatial-aq", "1", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-movflags", "+faststart"]);
-                break;
-            case ExportCodec.H264:
-                a.AddRange(["-c:v", "libx264", "-preset", "medium", "-crf", new[] { "16", "21", "26" }[level], "-pix_fmt", "yuv420p", "-movflags", "+faststart"]);
-                break;
-            case ExportCodec.H265:
-                a.AddRange(["-c:v", "libx265", "-preset", "medium", "-crf", new[] { "19", "24", "29" }[level], "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-x265-params", "log-level=error", "-movflags", "+faststart"]);
-                break;
-            case ExportCodec.ProRes:
-                a.AddRange(["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"]);
-                break;
-            case ExportCodec.VP9:
-                a.AddRange(["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", new[] { "24", "31", "38" }[level], "-pix_fmt", "yuv420p", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2"]);
-                break;
+            string escaped = s.SubtitleBurnInPath.Replace("\\", "/").Replace(":", "\\:").Replace("'", "\\'");
+            vf += $",subtitles='{escaped}'";
         }
+        if (isVaapi)
+            vf += ",format=nv12,hwupload";
+        a.AddRange(["-vf", vf]);
+        if (s.Codec != ExportCodec.PngSequence)
+            a.AddRange(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]);
 
-        if (audioPath != null)
+        int level = Math.Min((int)s.Quality, 2); // 0 high, 1 medium, 2 low (Custom uses the target bitrate, the low row is only a fallback)
+        bool tenBit = s.ColorDepth == ExportColorDepth.Bit10;
+        if (hardware && !string.IsNullOrEmpty(hwEnc))
+        {
+            string q = s.CustomCrf?.ToString(CultureInfo.InvariantCulture) ?? (s.Codec == ExportCodec.H265
+                ? new[] { "21", "25", "30" }[level]
+                : new[] { "19", "23", "28" }[level]);
+            string pixFmt = tenBit && s.Codec == ExportCodec.H265 && hwEnc.EndsWith("_nvenc", StringComparison.Ordinal)
+                ? "p010le"
+                : "yuv420p";
+
+            if (hwEnc.EndsWith("_nvenc", StringComparison.Ordinal))
+            {
+                if (s.CustomBitrateKbps is > 0)
+                    a.AddRange(["-c:v", hwEnc, "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-b:v", $"{s.CustomBitrateKbps}k", "-spatial-aq", "1", "-pix_fmt", pixFmt]);
+                else
+                    a.AddRange(["-c:v", hwEnc, "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", q, "-b:v", "0", "-spatial-aq", "1", "-pix_fmt", pixFmt]);
+            }
+            else if (hwEnc.EndsWith("_amf", StringComparison.Ordinal))
+            {
+                if (s.CustomBitrateKbps is > 0)
+                    a.AddRange(["-c:v", hwEnc, "-quality", "quality", "-rc", "vbr_peak", "-b:v", $"{s.CustomBitrateKbps}k", "-maxrate", $"{(long)s.CustomBitrateKbps * 3 / 2}k", "-pix_fmt", "yuv420p"]);
+                else
+                    a.AddRange(["-c:v", hwEnc, "-quality", "quality", "-rc", "cqp", "-qp_i", q, "-qp_p", q, "-pix_fmt", "yuv420p"]);
+            }
+            else if (hwEnc.EndsWith("_qsv", StringComparison.Ordinal))
+            {
+                if (s.CustomBitrateKbps is > 0)
+                    a.AddRange(["-c:v", hwEnc, "-preset", "medium", "-b:v", $"{s.CustomBitrateKbps}k", "-pix_fmt", "nv12"]);
+                else
+                    a.AddRange(["-c:v", hwEnc, "-preset", "medium", "-global_quality", q, "-pix_fmt", "nv12"]);
+            }
+            else if (isVaapi)
+            {
+                if (s.CustomBitrateKbps is > 0)
+                    a.AddRange(["-c:v", hwEnc, "-rc_mode", "VBR", "-b:v", $"{s.CustomBitrateKbps}k"]);
+                else
+                    a.AddRange(["-c:v", hwEnc, "-rc_mode", "CQP", "-qp", q]);
+            }
+
+            if (s.Codec == ExportCodec.H265)
+                a.AddRange(["-tag:v", "hvc1"]);
+            a.AddRange(["-movflags", "+faststart"]);
+        }
+        else
         {
             switch (s.Codec)
             {
+                case ExportCodec.H264:
+                {
+                    string crf = s.CustomCrf?.ToString(CultureInfo.InvariantCulture) ?? new[] { "16", "21", "26" }[level];
+                    a.AddRange(["-c:v", "libx264", "-preset", "medium"]);
+                    if (s.CustomBitrateKbps is > 0)
+                        a.AddRange(["-b:v", $"{s.CustomBitrateKbps}k"]);
+                    else
+                        a.AddRange(["-crf", crf]);
+                    a.AddRange(["-pix_fmt", "yuv420p", "-movflags", "+faststart"]);
+                    break;
+                }
+                case ExportCodec.H265:
+                {
+                    string crf = s.CustomCrf?.ToString(CultureInfo.InvariantCulture) ?? new[] { "19", "24", "29" }[level];
+                    string pixFmt = tenBit ? "yuv420p10le" : "yuv420p";
+                    a.AddRange(["-c:v", "libx265", "-preset", "medium"]);
+                    if (s.CustomBitrateKbps is > 0)
+                        a.AddRange(["-b:v", $"{s.CustomBitrateKbps}k"]);
+                    else
+                        a.AddRange(["-crf", crf]);
+                    a.AddRange(["-pix_fmt", pixFmt, "-tag:v", "hvc1", "-x265-params", "log-level=error", "-movflags", "+faststart"]);
+                    break;
+                }
                 case ExportCodec.ProRes:
-                    a.AddRange(["-c:a", "pcm_s16le"]);
+                    a.AddRange(["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"]);
+                    break;
+                case ExportCodec.ProRes4444:
+                    a.AddRange(["-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuva444p10le"]);
+                    break;
+                case ExportCodec.PngSequence:
+                    a.AddRange(["-c:v", "png", "-pix_fmt", "rgba", "-start_number", "1"]);
                     break;
                 case ExportCodec.VP9:
-                    a.AddRange(["-c:a", "libopus", "-b:a", "160k"]);
+                {
+                    string crf = s.CustomCrf?.ToString(CultureInfo.InvariantCulture) ?? new[] { "24", "31", "38" }[level];
+                    string pixFmt = s.PreserveAlpha ? "yuva420p" : (tenBit ? "yuv420p10le" : "yuv420p");
+                    a.AddRange(["-c:v", "libvpx-vp9", "-b:v", s.CustomBitrateKbps is > 0 ? $"{s.CustomBitrateKbps}k" : "0", "-crf", crf, "-pix_fmt", pixFmt, "-row-mt", "1", "-deadline", "good", "-cpu-used", "2"]);
+                    break;
+                }
+            }
+        }
+
+        if (keepAudio)
+        {
+            ExportAudioCodec effectiveAudio = s.AudioCodec;
+            if (effectiveAudio == ExportAudioCodec.Default)
+            {
+                effectiveAudio = s.Codec switch
+                {
+                    ExportCodec.ProRes or ExportCodec.ProRes4444 => ExportAudioCodec.Pcm24,
+                    ExportCodec.VP9 => ExportAudioCodec.Opus,
+                    _ => ExportAudioCodec.Aac,
+                };
+            }
+
+            switch (effectiveAudio)
+            {
+                case ExportAudioCodec.Pcm24:
+                    a.AddRange(["-c:a", "pcm_s24le"]);
+                    break;
+                case ExportAudioCodec.Flac:
+                    a.AddRange(["-c:a", "flac"]);
+                    break;
+                case ExportAudioCodec.Opus:
+                    a.AddRange(["-c:a", "libopus", "-b:a", $"{Math.Clamp(s.AudioBitrateKbps, 64, 512)}k"]);
                     break;
                 default:
-                    a.AddRange(["-c:a", "aac", "-b:a", "192k"]);
+                    a.AddRange(["-c:a", "aac", "-b:a", $"{Math.Clamp(s.AudioBitrateKbps, 64, 512)}k"]);
                     break;
             }
         }

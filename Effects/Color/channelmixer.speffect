@@ -1,0 +1,17 @@
+{
+  "id": "channelmixer",
+  "name": "Channel Mixer",
+  "description": "Recombine or swap Red, Green, Blue, Alpha, and Luminance channels with per-channel gain.",
+  "category": "Color",
+  "shader": "channelmixer.hlsl",
+  "params": [
+    { "name": "Red Source", "type": "dropdown", "choices": ["Red", "Green", "Blue", "Alpha", "Luminance", "Zero", "One"], "default": 0 },
+    { "name": "Green Source", "type": "dropdown", "choices": ["Red", "Green", "Blue", "Alpha", "Luminance", "Zero", "One"], "default": 2 },
+    { "name": "Blue Source", "type": "dropdown", "choices": ["Red", "Green", "Blue", "Alpha", "Luminance", "Zero", "One"], "default": 1 },
+    { "name": "Alpha Source", "type": "dropdown", "choices": ["Alpha", "Luminance", "Red", "Green", "Blue", "Full On"], "default": 0 },
+    { "name": "Red Gain", "default": 100, "min": -200, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Green Gain", "default": 100, "min": -200, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Blue Gain", "default": 100, "min": -200, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix", "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

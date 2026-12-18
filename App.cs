@@ -11,12 +11,18 @@ public class App : Application
 {
     public override void Initialize()
     {
+        Name = "SparkyEdit";
+
         // Never "follow Windows": the app's own theme setting decides (dark until the settings are loaded, see ThemeService).
         RequestedThemeVariant = ThemeVariant.Dark;
 
         // The SparkyEdit icon on every window (the .exe's own icon is ApplicationIcon in the .csproj); before the first window is created
         AppIcon.ApplyToAllWindows();
+        // The interface scale of the settings, for every window and popup (they are wrapped when their content is set)
+        SparkyEdit.Features.UiScale.Install();
         Styles.Add(new FluentTheme());
+        // Rounded, accent-coloured CheckBox and ComboBox (dropdown) everywhere in the app
+        SparkyEdit.Features.ModernControlStyles.Apply(this);
         // Every button (also the ones in dialogs and the editor) shows the pointing hand, except a disabled one.
         Styles.Add(new Style(x => x.Is<Button>())
         {
@@ -47,6 +53,9 @@ public class App : Application
 
         // Light / dark theme: follows the settings from here on (the saved choice is applied when AppLauncher loads the settings file)
         SparkyEdit.Features.ThemeService.Start();
+
+        // Interface language (English / Arabic): follows the settings from here on (the saved choice is applied when AppLauncher loads the settings file)
+        SparkyEdit.Features.Loc.Start();
 
         // Auto Motion Blur: what was measured of the footage belongs to the project that was open
         SparkyContext.ActiveProjectChanged += SparkyEdit.PlaybackPipeline.SceneComposition.ContentMotionCache.Instance.Clear;

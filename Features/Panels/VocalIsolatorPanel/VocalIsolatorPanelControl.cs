@@ -35,7 +35,7 @@ using TlTimeline = SparkyEdit.TimelinePanel.Core.Timeline;
 using TlTrack = SparkyEdit.TimelinePanel.Core.Track;
 
 /// <summary>
-/// The Vocal Isolator panel (a tab of <c>LeftPanelHost</c>): runs Inworld Voice Isolator on selected
+/// The Vocal Isolator panel (a tab of <c>ToolPanels</c>): runs Inworld Voice Isolator on selected
 /// timeline audio clips (caching vocals &amp; noise WAV stems per project), imports both stems into Assets,
 /// places them onto free tracks, and optionally deletes the split original audio clip(s) in one undo step.
 /// </summary>
@@ -993,11 +993,7 @@ public sealed class VocalIsolatorPanelControl : Grid
                 SourceIn = sourceIn,
                 Speed = orig.Speed,
                 IsReversed = orig.IsReversed,
-                Color = orig.Color,
-                IsEnabled = orig.IsEnabled,
-                IsViewLocked = orig.IsViewLocked,
-                FxEnabled = orig.FxEnabled,
-                Effects = orig.Effects,
+                Look = orig.Look,
                 GroupId = orig.GroupId,
                 LinkId = linkId,
             });
@@ -1012,11 +1008,7 @@ public sealed class VocalIsolatorPanelControl : Grid
                 SourceIn = sourceIn,
                 Speed = orig.Speed,
                 IsReversed = orig.IsReversed,
-                Color = orig.Color,
-                IsEnabled = orig.IsEnabled,
-                IsViewLocked = orig.IsViewLocked,
-                FxEnabled = orig.FxEnabled,
-                Effects = orig.Effects,
+                Look = orig.Look,
                 GroupId = orig.GroupId,
                 LinkId = linkId,
             });

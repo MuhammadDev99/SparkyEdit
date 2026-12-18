@@ -130,6 +130,7 @@ public sealed class TimelineApi
                     LinkId = linkId,
                     Effects = p.Asset is TextAsset styled ? TextStyling.Seed(styled, null)
                         : p.Type == ClipType.Particles && p.Asset is ImageAsset emitter ? ParticleStyling.SeedNew(emitter)
+                        : p.Type == ClipType.Custom && p.Asset is CustomAsset world ? CustomWorldStyling.SeedNew(world)
                         : null,
                 });
             }
@@ -223,25 +224,25 @@ public sealed class TimelineApi
         if (duration <= 0)
             throw new ArgumentOutOfRangeException(nameof(duration), "duration must be greater than 0.");
 
-        return Ui.Run(() =>
+        string path = Ui.Run(() =>
         {
             // the emitter is an image asset whose file is a white carrier picture; each one needs a file of its own because the asset pool does not take a file twice
             var images = AssetCore.Instance.GetProjectItems().Images;
             int n = 1;
-            string path;
             while (true)
             {
                 string fileName = n == 1 ? "Particles.png" : $"Particles {n}.png";
                 string candidate = System.IO.Path.Combine(QuadCarrier.Folder, fileName);
                 if (!images.Any(i => string.Equals(i.SourcePath, candidate, StringComparison.OrdinalIgnoreCase)))
-                {
-                    path = QuadCarrier.Ensure(fileName);
-                    break;
-                }
+                    return QuadCarrier.Ensure(fileName);
                 n++;
             }
+        });
 
-            AssetsResult result = Ui.Await(() => AssetCore.Instance.LoadMediaAsync([path]));
+        AssetsResult result = Ui.Await(() => AssetCore.Instance.LoadMediaAsync([path]));
+
+        return Ui.Run(() =>
+        {
             ImageAsset? asset = result.Images.FirstOrDefault()
                 ?? AssetCore.Instance.GetProjectItems().Images.FirstOrDefault(i => string.Equals(i.SourcePath, path, StringComparison.OrdinalIgnoreCase));
             if (asset == null)

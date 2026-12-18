@@ -5,11 +5,12 @@
 // samples one of those pictures the queue waits for the highest value in use. GPU side wait, the CPU does not block.
 void SRRenderer::WaitProducers()
 {
+#ifdef _WIN32
     if (!D12 || !g_d12.Producer)
         return;
     uint64_t need = 0;
     for (const DrawCmd& d : Draws)
-        need = std::max(std::max(std::max(need, d.Fence), d.AuxFence), d.TmpFence); // Stage 05: the depth / matte decoder pictures too; Stage 08: the pictures of a time window
+        need = std::max(std::max(std::max(need, d.Fence), d.AuxFence), d.TmpFence); // Stage 05: depth/matte; Stage 08: temporal
     if (need == 0)
         return;
 
@@ -17,13 +18,12 @@ void SRRenderer::WaitProducers()
     if (ICommandQueue* cq = Ctx->LockCommandQueue())
         static_cast<ICommandQueueD3D12*>(cq)->GetD3D12CommandQueue()->Wait(g_d12.Producer.Get(), need); // an immediate context's queue is the engine's own ICommandQueueD3D12
     Ctx->UnlockCommandQueue();
+#endif
 }
 
-// D3D12 zero copy, consumer side: the decoder reuses a ring of pictures and must not overwrite one this frame still reads. The textures go back to
-// COMMON (the state a resource must be in when another API takes it over), everything is submitted, and a value is signalled on the shared consumer
-// fence. The host passes that value to the decoder (vd_consumer_submitted).
 void SRRenderer::SignalConsumers()
 {
+#ifdef _WIN32
     if (!D12 || !g_d12.Consumer)
         return;
 
@@ -31,7 +31,7 @@ void SRRenderer::SignalConsumers()
     for (const DrawCmd& d : Draws)
     {
         // Stage 05: the depth / matte pictures of a draw are decoder pictures too: they go back with the colour
-        for (ITexture* cross : {d.Cross, d.AuxCrossDepth, d.AuxCrossMatte, d.PicCross}) // Stage 09: the picture of a picture emitter too
+        for (ITexture* cross : {d.Cross, d.AuxCrossDepth, d.AuxCrossMatte, d.PicCross}) // Stage 09: picture emitter too
         {
             if (!cross)
                 continue;
@@ -64,15 +64,14 @@ void SRRenderer::SignalConsumers()
         static_cast<ICommandQueueD3D12*>(cq)->GetD3D12CommandQueue()->Signal(g_d12.Consumer.Get(), value);
     Ctx->UnlockCommandQueue();
     g_d12.LastSignalled.store(value);
+#endif
 }
 
-// ---------------------------------------------------------------- D3D12 device, still-image textures, fences
+// ---------------------------------------------------------------- D3D12 / Vulkan device, still-image textures, fences
 
-// Creates the process-wide D3D12 device on the adapter with this LUID ((HighPart << 32) | LowPart, VideoDecoder.dll's vd_adapter_luid) and opens
-// the decoder's shared fence (vd_shared_fence_handle). Also creates the shared fence this DLL signals back (SR_ConsumerFenceHandle). Idempotent.
-// Returns 1 on success, 0 on failure (SR_LastError says why): the host then stays on the D3D11 renderer.
 SR_API int SR_InitD3D12(uint64_t adapterLuid, void* decoderFenceHandle)
 {
+#ifdef _WIN32
     g_lastError.clear();
     if (g_d12.Ready)
         return 1;
@@ -167,10 +166,23 @@ SR_API int SR_InitD3D12(uint64_t adapterLuid, void* decoderFenceHandle)
     }
     g_d12.Reset();
     return 0;
+#else
+    (void)adapterLuid;
+    (void)decoderFenceHandle;
+    g_lastError = "SR_InitD3D12 is only supported on Windows";
+    return 0;
+#endif
 }
 
 // NT handle of the shared fence this DLL signals after every frame that read decoder pictures (give it to vd_set_consumer_fence), or null.
-SR_API void* SR_ConsumerFenceHandle() { return g_d12.Ready ? g_d12.ConsumerHandle : nullptr; }
+SR_API void* SR_ConsumerFenceHandle()
+{
+#ifdef _WIN32
+    return g_d12.Ready ? g_d12.ConsumerHandle : nullptr;
+#else
+    return nullptr;
+#endif
+}
 
 // The value signalled on that fence by the last frame that read decoder pictures (0 = none yet). Pass it to vd_consumer_submitted after SR_EndFrame.
 SR_API uint64_t SR_LastConsumerValue() { return g_d12.LastSignalled.load(); }
@@ -179,6 +191,62 @@ SR_API uint64_t SR_LastConsumerValue() { return g_d12.LastSignalled.load(); }
 SR_API SRRenderer* SR_CreateD3D12Shared(void* hwnd, uint32_t width, uint32_t height)
 {
     return CreateImpl(hwnd, width, height, SR_D3D12, nullptr, true);
+}
+
+SR_API int SR_InitVulkan()
+{
+#if VULKAN_SUPPORTED && !defined(_WIN32)
+    g_lastError.clear();
+    if (g_d12.Ready)
+        return 1;
+    try
+    {
+        InstallCrashDiagnostics();
+        IEngineFactoryVk* f = LoadAndGetEngineFactoryVk();
+        if (!f)
+        {
+            if (g_lastError.empty())
+                g_lastError = "Could not load the Vulkan engine";
+            return 0;
+        }
+        f->SetMessageCallback(OnDiligentMessage);
+        EngineVkCreateInfo ci;
+        ci.AdapterId                 = SparkySelectVulkanAdapterId();
+        ci.pDxCompilerPath           = SparkyFindDxCompilerPath();
+        ci.Features.TimestampQueries = DEVICE_FEATURE_STATE_OPTIONAL;
+        ci.Features.RayTracing       = DEVICE_FEATURE_STATE_OPTIONAL;
+        SparkyConfigureAsyncCompile(ci);
+        ci.QueryPoolSizes[QUERY_TYPE_TIMESTAMP] = 4096;
+        f->CreateDeviceAndContextsVk(ci, &g_d12.Device, &g_d12.Ctx);
+        if (!g_d12.Device || !g_d12.Ctx)
+        {
+            if (g_lastError.empty())
+                g_lastError = "Could not create the Vulkan device";
+            g_d12.Reset();
+            return 0;
+        }
+        g_d12.Ready = true;
+        return 1;
+    }
+    catch (const std::exception& e)
+    {
+        g_lastError = e.what();
+    }
+    catch (...)
+    {
+        g_lastError = "Unknown exception while creating the Vulkan device";
+    }
+    g_d12.Reset();
+    return 0;
+#else
+    g_lastError = "Vulkan backend is not compiled in";
+    return 0;
+#endif
+}
+
+SR_API SRRenderer* SR_CreateVulkanShared(void* display, void* windowHandle, uint32_t width, uint32_t height)
+{
+    return CreateImpl(windowHandle, width, height, SR_VULKAN, nullptr, true, display);
 }
 
 // Still image for a D3D12 renderer: BGRA8, `levels` mip levels (pixels[i] / pitches[i] describe level i), copied. Returns an ITexture* the CALLER

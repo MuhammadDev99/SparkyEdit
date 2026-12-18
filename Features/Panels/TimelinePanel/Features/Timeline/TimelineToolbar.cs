@@ -25,18 +25,28 @@ public sealed class TimelineChip : Border
 
     public Func<ContextMenu>? MenuFactory { get; set; }
 
+    /// <summary>Plain toggle button instead of a dropdown (no <see cref="MenuFactory"/>): a click only raises this. Use with <see cref="ShowCaret"/> = false.</summary>
+    public Action? Clicked { get; set; }
+
+    /// <summary>The little ▾ after the icon. Off for a toggle chip.</summary>
+    public bool ShowCaret
+    {
+        get => _caret.IsVisible;
+        set => _caret.IsVisible = value;
+    }
+
     public TimelineChip()
     {
-        Height = 22;
-        MinWidth = 38;
-        CornerRadius = new CornerRadius(4);
+        Height = 28;
+        MinWidth = 32;
+        CornerRadius = new CornerRadius(3);
         BorderThickness = new Thickness(1);
-        Padding = new Thickness(5, 0, 4, 0);
+        Padding = new Thickness(3, 0, 2, 0);
         Cursor = new Cursor(StandardCursorType.Hand);
         VerticalAlignment = VerticalAlignment.Center;
 
-        _icon = new IconView(null, 14) { VerticalAlignment = VerticalAlignment.Center };
-        _caret = new IconView(ToolIcons.Caret, 12) { Margin = new Thickness(2, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        _icon = new IconView(null, 18) { VerticalAlignment = VerticalAlignment.Center };
+        _caret = new IconView(ToolIcons.Caret, 10) { Margin = new Thickness(0, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
 
         var panel = new StackPanel
         {
@@ -60,10 +70,13 @@ public sealed class TimelineChip : Border
 
     private void Restyle()
     {
-        Background = _hovered || _openMenu != null ? ThemeColors.Neutral[5] : ThemeColors.Neutral[4];
-        BorderBrush = _accent ? ThemeColors.Cyan[6] : ThemeColors.Neutral[5];
-        _icon.IconColor = _accent ? ThemeColors.Cyan[9] : ThemeColors.Neutral[11];
-        _caret.IconColor = _accent ? ThemeColors.Cyan[9] : ThemeColors.Neutral[11];
+        // Same surface as the track headers below (Neutral[2]); hover lifts it one step
+        Background = _hovered || _openMenu != null ? ThemeColors.Neutral[1] : ThemeColors.Neutral[2];
+        // Active = only the icon changes colour (Cyan[10] is the readable accent shade in both themes: deep blue on light, pale on dark).
+        // No coloured outline: with snapping, tool and select type lit at once it was loud and hard to read.
+        BorderBrush = ThemeColors.Neutral[4];
+        _icon.IconColor = _accent ? ThemeColors.Cyan[10] : ThemeColors.Neutral[11];
+        _caret.IconColor = _accent ? ThemeColors.Cyan[10] : ThemeColors.Neutral[11];
     }
 
     protected override void OnPointerEntered(PointerEventArgs e)
@@ -87,6 +100,12 @@ public sealed class TimelineChip : Border
             return;
 
         e.Handled = true;
+
+        if (MenuFactory == null)
+        {
+            Clicked?.Invoke();
+            return;
+        }
 
         // Light-dismiss already closed the menu on this very press: that makes the click a "close", not a re-open.
         if (_openMenu != null)
@@ -235,6 +254,17 @@ public static class ToolIcons
 
     private static void Box(DrawingContext g, Pen p, double x, double y, double w, double h) =>
         g.DrawRectangle(null, p, new Rect(x, y, w, h), 2, 2);
+
+    private static readonly Geometry MagnetBody = StreamGeometry.Parse("M 4 3 H 9 V 12 A 3 3 0 0 0 15 12 V 3 H 20 V 12 A 8 8 0 0 1 4 12 Z");
+
+    /// <summary>Snapping: an upright horseshoe magnet (outline body, two pole stripes), same stroke style as the other toolbar icons.</summary>
+    public static void Magnet(DrawingContext g, IBrush c)
+    {
+        var p = P(c);
+        g.DrawGeometry(null, p, MagnetBody);
+        L(g, p, 4, 7.5, 9, 7.5);
+        L(g, p, 15, 7.5, 20, 7.5);
+    }
 
     public static void Caret(DrawingContext g, IBrush c)
     {

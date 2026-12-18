@@ -1,0 +1,13 @@
+{
+  "id": "directionalblur",
+  "name": "Directional Blur",
+  "description": "Clean angled linear motion blur for whip-pans, speed slashes, and title streaks. Spills outside text and PNGs when Repeat Edges is off.",
+  "category": "Blur",
+  "shader": "directionalblur.hlsl",
+  "params": [
+    { "name": "Amount", "default": 4.0, "min": 0, "max": 30, "step": 0.1, "unit": "%", "decimals": 1 },
+    { "name": "Angle", "default": 0, "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Bias", "default": 0, "min": -100, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Repeat Edges", "type": "checkbox", "default": 0 }
+  ]
+}

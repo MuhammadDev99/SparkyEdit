@@ -19,7 +19,7 @@ using System.Threading.Tasks;
 using AssetCore = SparkyEdit.AssetPanel.Core;
 
 /// <summary>
-/// The Record panel (a tab of the top-left cell, see <c>LeftPanelHost</c>): record a microphone and add the take to the project's assets.
+/// The Record panel (a tab of the top-left cell, see <c>ToolPanels</c>): record a microphone and add the take to the project's assets.
 /// Idle -> (optional level test) -> Recording (live waveform + a meter per channel) -> Review (the whole waveform, play it back, pick which channel to keep, name it)
 /// -> Add to assets (or Discard). Every channel is recorded; the choice is made afterwards.
 /// </summary>

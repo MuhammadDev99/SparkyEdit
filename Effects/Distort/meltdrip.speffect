@@ -1,0 +1,15 @@
+{
+  "id": "meltdrip",
+  "name": "Melting Paint Drip",
+  "description": "Surreal melting distortion where columns ooze and drip downward at organic noise-varied speeds with glossy liquid sheen.",
+  "category": "Distort",
+  "shader": "meltdrip.hlsl",
+  "params": [
+    { "name": "Amount",     "default": 55,   "min": 0,   "max": 150,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Drip Scale", "default": 10.0, "min": 2.0, "max": 40.0, "step": 0.5, "decimals": 1 },
+    { "name": "Speed",      "default": 65,   "min": 0,   "max": 250,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Sheen",      "default": 45,   "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Wave",       "default": 30,   "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Mix",        "default": 100,  "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

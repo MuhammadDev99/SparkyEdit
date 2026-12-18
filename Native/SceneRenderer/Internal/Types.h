@@ -85,6 +85,15 @@ struct OverlayQuad
 // Floats one shader effect of the Effects panel can take: four float4 (EffectInput.values .. .values4). Keep in step with ShaderEffectDefinition.MaxFloats (C#).
 constexpr int kFxFloats = 16;
 
+// EXTENDED parameters: an effect that needs more than the 15 parameters of its four float4 (+ the strength) carries floats 16 .. kFxTotalFloats - 1 in a second, STRUCTURED buffer (g_FxPX in
+// Shaders/LayerShaders.h), not in the constant buffer: kMaxFx effects x kFxTotalFloats floats would fill the whole 64 KB of a constant buffer on their own. Floats 0..15 stay exactly where they were
+// (g_FxP), so every effect that fits in 16 floats is untouched. The buffer holds kFxExtVec4 float4 per chained effect SLOT (the effect's position in the pass that draws it).
+// Keep in step with ShaderEffectDefinition.ExtFloats (C#) and with kFxExtVec4 in Shaders/LayerShaders.h (HLSL cannot read this constant: EffectPipeline.cpp checks the two agree).
+constexpr int kFxTotalFloats = 128;
+constexpr int kFxExtFloats   = kFxTotalFloats - kFxFloats; // 112
+constexpr int kFxExtVec4     = kFxExtFloats / 4;           // 28
+static_assert(kFxExtFloats % 4 == 0, "the extended parameters are packed as float4");
+
 // Effects of the Effects panel one layer can carry. Keep in step with ShaderEffectDefinition.MaxChain (C#), and with the g_FxP[kMaxFx * 4] arrays of the cbuffers in Shaders/LayerShaders.h
 // (HLSL cannot read this constant: they are written out, EffectPipeline.cpp checks the two agree).
 constexpr int kMaxFx = 128;
@@ -106,6 +115,20 @@ struct FxMaskData
     int   PointCount;
 };
 
+// What SR_SetLastDrawEffectExtras hands over for one layer: floats kFxFloats .. kFxTotalFloats - 1 of every effect of the chain (index = the effect's place in the CHAIN; the renderer copies them into slot order
+// when it draws a pass). Shared like FxMaskData (the draw queue copies DrawCmd around) and allocated only for a layer whose chain really has an effect with more than kFxFloats floats.
+struct FxExtData
+{
+    float V[kMaxFx][kFxExtFloats];
+};
+
+// What SR_SetLastDrawTransitionExtras hands over for one transition draw: all kFxTotalFloats (128) parameters of a layer (> 4 params) or pair (> 16 params) transition.
+// Null for transitions that fit the base constant-buffer slots (<= 4 layer / <= 16 pair), so nothing extra is stored or uploaded.
+struct TransExtData
+{
+    float V[kFxTotalFloats];
+};
+
 struct Consts
 {
     float Mvp[16];
@@ -122,6 +145,7 @@ struct Consts
 };
 
 constexpr int kMaxLights = 8;
+constexpr int kSunCascadeCount = 3;
 
 struct MeshConsts
 {
@@ -135,6 +159,11 @@ struct MeshConsts
     float Warp[8][4];
     float Flags[4];   // x: 1 = unlit, y: 1 = depth pre pass, z: 1 = the sun's visibility comes from the shadow mask (see g_Flags in the shader)
     float Crop[4];    // the part of the box cut away in 3D: x left, y top, z right, w bottom, as fractions 0..1 of the box's width / height (mesh space, +Y up); 0 = nothing cut (see g_Crop in the shader)
+    float Pbr[4];     // x: 1 = PBR active, y: metallic, z: roughness, w: normalStrength
+    float PbrColor[4];    // rgb: linear base color, w: uvTiling
+    float PbrEmissive[4]; // rgb: linear emissive color * strength, w: aoStrength
+    float PbrMaps[4];     // x: hasAlbedo, y: hasMetallic, z: hasRoughness, w: bitmask (1=normal, 2=ao, 4=emissive, 8=opacity)
+    float PbrExtra[4];    // x: opacity (0..1)
 };
 
 struct LightConsts
@@ -149,6 +178,10 @@ struct LightConsts
     float RtBulbA[4]; // ray traced bulbs: 1 = light 0..3 is traced (g_RtBulbA)
     float RtBulbB[4]; // lights 4..7
     float RtBulbInfo[4]; // x: bulb ball radius as a fraction of the Range, w: strength
+    float SmInfo[4];     // normal sun shadow map: x light index (-1 none), y strength (0..1), z bias scale, w softness (0..1)
+    float SmSplits[4];   // xyz: max distance from eye for cascades 0, 1, 2; w: 1.0f / resolution
+    float SmTexelWorld[4]; // xyz: world-space texel size for cascades 0, 1, 2; w: 0
+    float SmLightVP[kSunCascadeCount][16]; // world -> light clip space (row-major) for cascades 0..2
 };
 
 // The shadow mask compute shaders' constants (MaskConstants in kMaskCommonCS)
@@ -376,8 +409,20 @@ struct DrawCmd
     // Stage 11 (3D scene transitions):
     int   SceneRole         = -1;   // 0 = From, 1 = To: capture flat layer (+ effects) into PairRT[role], do not draw onto canvas
     int   LiveTexRole       = -1;   // model part: 0 = PairRT[0], 1 = PairRT[1], -1 = static BaseTexSrv
+    int   MatteRole         = -1;   // 1 = capture layer into PairRT[1] as a Track Matte (do not draw onto canvas)
+    int   MatteMode         = 0;    // 0 = none, 1 = Alpha, 2 = AlphaInverted, 3 = Luma, 4 = LumaInverted
     float SpecOverride      = -1.f; // >= 0 overrides MeshData::Specular
     float ShininessOverride = -1.f; // >= 0 overrides MeshData::Shininess
+    bool  HasPbr            = false;
+    float PbrBase[3]        = {1.f, 1.f, 1.f};
+    float PbrMetallic       = 0.f;
+    float PbrRoughness      = 0.5f;
+    float PbrNormalStr      = 1.f;
+    float PbrAoStr          = 1.f;
+    float PbrEmissive[3]    = {};
+    float PbrUvTiling       = 1.f;
+    float PbrOpacity        = 1.f;
+    int   PbrTex[7]         = {}; // 1-based handles: albedo, metallic, roughness, normal, ao, emissive, opacity (0 = none)
     bool  IsSceneBegin      = false;
     bool  IsSceneEnd        = false;
     Mat4  SceneCamera;              // viewProj (row-major) active inside the scene block
@@ -423,6 +468,7 @@ struct DrawCmd
     float PairHasFrom = 1.f; // 0 = Head transition (no leaving clip), 1 = there is one
     float PairHasTo = 1.f;   // 0 = Tail transition (no arriving clip)
     float PairParams[16] = {};
+    std::shared_ptr<const TransExtData> TransExt; // SR_SetLastDrawTransitionExtras: null = <= 4 (layer) or <= 16 (pair) params
 
     // Flat layers carrying shader effects (SR_SetLastDrawEffects): FxCount 0 = none. FxIds are the host's effect indices, in chain order.
     int   FxCount = 0;
@@ -431,6 +477,7 @@ struct DrawCmd
     float FxTime = 0.f;
     float FxAspect = 1.f;
     std::shared_ptr<const FxMaskData> FxMasks; // SR_SetLastDrawEffectMasks: null = no effect of the chain has a mask
+    std::shared_ptr<const FxExtData>  FxExt;   // SR_SetLastDrawEffectExtras: null = no effect of the chain has more than kFxFloats floats (the usual case: nothing extra is uploaded, nothing extra is bound)
 };
 
 // Stage 05: what an EFFECT pass tells its shader about the aux pictures (kPSAuxDecl): g_TParams.x = 1 when the depth picture is bound, .y = 1 when the matte is the input picture's alpha, 2 when a matte picture is bound.

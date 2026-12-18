@@ -1,0 +1,15 @@
+{
+  "id": "signalloss",
+  "name": "Broadcast Signal Loss",
+  "description": "Satellite and broadcast TV signal failure with rolling sync tears, static snow bursts, color-bar interference, and vertical roll.",
+  "category": "Stylize",
+  "shader": "signalloss.hlsl",
+  "params": [
+    { "name": "Intensity",   "default": 65,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Tear Amount", "default": 55,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Static Snow", "default": 45,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Color Bars",  "default": 40,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",       "default": 100, "min": 0, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Roll",        "default": 25,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

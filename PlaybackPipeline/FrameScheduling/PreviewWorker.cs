@@ -39,15 +39,17 @@ public sealed class PreviewWorker : IDisposable
     private readonly Thread _thread;
     private readonly VideoSurface _surface;
     private readonly Action<PreviewOutcome> _onShown;
+    private readonly Action? _onStarted;         // worker thread, right before a frame is decoded: the viewer can have the NEXT request ready by the time this frame is done
 
     private PreviewRequest? _pending;
     private int _epoch;                          // bumped by Cancel(): a job that started before it must not draw
     private bool _disposed;
 
-    public PreviewWorker(VideoSurface surface, Action<PreviewOutcome> onShown)
+    public PreviewWorker(VideoSurface surface, Action<PreviewOutcome> onShown, Action? onStarted = null)
     {
         _surface = surface;
         _onShown = onShown;
+        _onStarted = onStarted;
         _thread = new Thread(Run) { IsBackground = true, Name = "SparkyEdit preview decoder" };
         _thread.Start();
     }
@@ -81,20 +83,60 @@ public sealed class PreviewWorker : IDisposable
         }
     }
 
+    // Linux scrub cap: the monitor's refresh rate by default. SPARKYEDIT_SCRUB_MAX_FPS=n sets another cap, "0" / "off" / "none" removes it (the benchmark and
+    // --autotest scrub do that to measure the raw draw rate), "monitor" is the default.
+    private static readonly string? s_scrubCapEnv = OperatingSystem.IsLinux() ? Environment.GetEnvironmentVariable("SPARKYEDIT_SCRUB_MAX_FPS") : null;
+
+    /// <summary>The scrub frame interval in ms, 0 = no cap.</summary>
+    private double ScrubIntervalMs()
+    {
+        if (!OperatingSystem.IsLinux())
+            return 0.0;
+        if (!string.IsNullOrEmpty(s_scrubCapEnv) && !string.Equals(s_scrubCapEnv, "monitor", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(s_scrubCapEnv, "off", StringComparison.OrdinalIgnoreCase) || string.Equals(s_scrubCapEnv, "none", StringComparison.OrdinalIgnoreCase))
+                return 0.0;
+            if (int.TryParse(s_scrubCapEnv, out int fps))
+                return fps > 0 ? 1000.0 / fps : 0.0;
+        }
+        double hz = _surface.RefreshRate;
+        return hz > 1 ? 1000.0 / hz : 0.0;
+    }
+
+    /// <summary>Waits until <paramref name="intervalMs"/> has passed since <paramref name="sinceTicks"/>: sleeps most of it, then yields for the last stretch (Thread.Sleep alone is only ms-exact and would draw a little early).</summary>
+    private static void WaitForInterval(long sinceTicks, double intervalMs)
+    {
+        double remainingMs = intervalMs - Stopwatch.GetElapsedTime(sinceTicks).TotalMilliseconds;
+        if (remainingMs > 2.0)
+            Thread.Sleep((int)(remainingMs - 1.0));
+        while (intervalMs - Stopwatch.GetElapsedTime(sinceTicks).TotalMilliseconds > 0.0)
+            Thread.Yield();
+    }
+
     private void Run()
     {
         List<RenderItem> items = new(8);
         TextRasterizer.AllowStaleOnThisThread = true; // scrubbing / editing: a text look that needs new glyph pictures is built in the background, the frame never waits for it
+        long lastDrawnTicks = 0;
+        long lastStartTicks = 0;   // start of the last drawn frame: the scrub cap counts from here, so the cap is the frame rate (not decode time + interval)
 
         while (true)
         {
+            long devIdle = SparkyEdit.Dev.DevProbe.Begin();
             _signal.WaitOne();
+            SparkyEdit.Dev.DevProbe.End("viewer.scrub-gap.0 slept until a request came (queue was empty)", devIdle); // dev benchmark only
 
             while (true)
             {
                 // The previous frame was presented on the renderer's presenter thread (asyncPresent below). Wait for that Present HERE, before the render lock is asked for: the wait for the
                 // display then happens with the lock free, and the request taken just after is the newest one.
+                long devWait = SparkyEdit.Dev.DevProbe.Begin();
                 _surface.WaitPresentIdle();
+                SparkyEdit.Dev.DevProbe.End("viewer.scrub-gap.1 WaitPresentIdle", devWait); // dev benchmark only
+
+                double minIntervalMs = ScrubIntervalMs();
+                if (minIntervalMs > 0.0 && lastStartTicks != 0)
+                    WaitForInterval(lastStartTicks, minIntervalMs);
 
                 PreviewRequest? request;
                 int epoch;
@@ -118,18 +160,36 @@ public sealed class PreviewWorker : IDisposable
                         if (request.RetryFailed)
                             VideoDecoderService.Instance.ForgetFailures();
 
+                        try
+                        {
+                            _onStarted?.Invoke(); // cheap and non-blocking (the viewer only posts a message): the next picture is planned on the UI thread while this one is decoded
+                        }
+                        catch
+                        {
+                            // the viewer is gone
+                        }
+
                         long start = Stopwatch.GetTimestamp();
+                        if (lastDrawnTicks != 0)
+                            SparkyEdit.Dev.DevProbe.End("viewer.scrub-gap (worker idle between two frames)", lastDrawnTicks); // dev benchmark only
+                        long devProbe = SparkyEdit.Dev.DevProbe.Begin(); // dev benchmark only (a volatile read otherwise): counts the frames the viewer really draws while scrubbing
                         bool drawn = _surface.DecodeAndPresent(request.Scene, request.Sources, items, () => epoch == Volatile.Read(ref _epoch), out DecodeSummary summary, request.Overlay, asyncPresent: true);
                         double showMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 
                         // Not drawn: the surface went away / failed (the viewer asks again when its state changes) or a Cancel came in meanwhile
                         if (drawn)
+                        {
+                            SparkyEdit.Dev.DevProbe.End("viewer.scrub-frame (decode + draw + submit)", devProbe);
+                            lastDrawnTicks = Stopwatch.GetTimestamp();
+                            lastStartTicks = start;
                             outcome = new PreviewOutcome(request.Serial, request.Frame, summary, request.Scene.Layers.Count, showMs, request.Scene.Environment.Sky != null);
+                        }
                     }
                 }
 
                 if (outcome != null)
                 {
+                    long devShown = SparkyEdit.Dev.DevProbe.Begin();
                     try
                     {
                         _onShown(outcome);
@@ -138,6 +198,7 @@ public sealed class PreviewWorker : IDisposable
                     {
                         // the viewer is gone
                     }
+                    SparkyEdit.Dev.DevProbe.End("viewer.scrub-gap.2 onShown callback", devShown);
                 }
             }
         }

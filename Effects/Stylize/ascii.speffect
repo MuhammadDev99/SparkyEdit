@@ -1,0 +1,16 @@
+{
+  "id": "ascii",
+  "name": "ASCII / Matrix",
+  "description": "Live colored ASCII, Matrix digital rain, and monochrome terminal character mosaic renderer.",
+  "category": "Stylize",
+  "shader": "ascii.hlsl",
+  "params": [
+    { "name": "Tint", "type": "color", "default": [0.15, 1.0, 0.35, 1.0] },
+    { "name": "Mode", "type": "dropdown", "choices": ["Color ASCII", "Matrix Rain", "Mono Terminal"], "default": 0 },
+    { "name": "Cell Size", "default": 12, "min": 6, "max": 36, "step": 1, "unit": "px", "decimals": 0 },
+    { "name": "Contrast", "default": 120, "min": 50, "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Rain Speed", "default": 100, "min": 0, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Background", "default": 12, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix", "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

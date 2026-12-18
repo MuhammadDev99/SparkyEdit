@@ -167,7 +167,7 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
     private long _lastTypingTicks;
 
     private static bool IsTextTyping(HistoryEntry e) =>
-        e.Label == "Edit Text" && e.TextEdits.Count > 0 && e.Transitions.Count == 0 && e.Markers.Count == 0 && e.Tracks.Count == 0 && e.SpanEdits.Count == 0 && e.TimelineBefore is null;
+        e.Label == "Edit Text" && e.TextEdits.Count > 0 && e.Transitions.Count == 0 && e.Markers.Count == 0 && e.Tracks.Count == 0 && e.SpanEdits.Count == 0 && e.SharedTransformEdits.Count == 0 && e.TimelineBefore is null;
 
     /// <summary>Folds a text-only keystroke entry into the previous one when it is the same texts and came right after (the first keystroke's entry also holds the copy of a shared text, which stays).</summary>
     private bool TryMergeTextTyping(TimelineStack stack, HistoryEntry entry)
@@ -357,7 +357,8 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
             clip.GroupId,
             clip.Asset,
             clip.Effects,
-            clip.IsViewLocked
+            clip.IsViewLocked,
+            clip.SharedTransform
         );
 
     private static TransitionData ReadTransition(Transition tr) =>
@@ -366,7 +367,7 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
     private static MarkerData ReadMarker(Marker m) => new(m.Start, m.Name, m.Color);
 
     private static TimelineData ReadTimeline(Timeline t) =>
-        new(t.FrameRate, t.Name, t.WorkAreaIn, t.WorkAreaOut);
+        new(t.FrameRate, t.Width, t.Height, t.Name, t.WorkAreaIn, t.WorkAreaOut);
 
     // ------------------------------------------------------------------------------------
     // Phase 1: integrity check (EDIT fields only; selection / playhead / tool never compared)
@@ -402,6 +403,14 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
         {
             var expected = undo ? e.After : e.Before;
             if (global::SparkyEdit.AssetPanel.TextSpans.Key(e.Asset.Spans) != global::SparkyEdit.AssetPanel.TextSpans.Key(expected))
+                return false;
+        }
+
+        // A shared transform whose movement was edited must still hold the parameters the entry expects
+        foreach (SharedTransformChange e in entry.SharedTransformEdits)
+        {
+            ClipEffects? expected = undo ? e.After : e.Before;
+            if (!EqualityComparer<ClipEffects?>.Default.Equals(e.Asset.Effects, expected) || e.Asset.PivotMode != (undo ? e.PivotAfter : e.PivotBefore))
                 return false;
         }
 
@@ -508,6 +517,14 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
             global::SparkyEdit.AssetPanel.Core.Instance.NotifyTextChanged(e.Asset);
         }
 
+        // 0c. Movement of a shared transform (edited in place on the asset)
+        foreach (SharedTransformChange e in entry.SharedTransformEdits)
+        {
+            e.Asset.Effects = undo ? e.Before : e.After;
+            e.Asset.PivotMode = undo ? e.PivotBefore : e.PivotAfter;
+            global::SparkyEdit.AssetPanel.Core.Instance.NotifySharedTransformChanged(e.Asset);
+        }
+
         // 1. Make sure every track we are about to write to exists.
         foreach (var c in entry.Clips)
         {
@@ -567,6 +584,7 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
             clip.Asset = d.Asset;
             clip.Effects = d.Effects;
             clip.IsViewLocked = d.IsViewLocked;
+            clip.SharedTransform = d.SharedTransform;
             // SelectType is deliberately never touched.
 
             clip.Track = track;
@@ -665,6 +683,8 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
         {
             TimelineData d = undo ? entry.TimelineBefore.Value : entry.TimelineAfter.Value;
             timeline.FrameRate = d.FrameRate;
+            timeline.Width = d.Width;
+            timeline.Height = d.Height;
             timeline.Name = d.Name;
             timeline.WorkAreaIn = d.WorkAreaIn;
             timeline.WorkAreaOut = d.WorkAreaOut;

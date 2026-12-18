@@ -1,0 +1,15 @@
+{
+  "id": "aerochrome",
+  "name": "Kodak Aerochrome Infrared",
+  "description": "Emulates classic false-color infrared film: shifts green foliage into rich crimson and magenta, deepens blue skies to dramatic cobalt/black, and protects natural skin tones.",
+  "category": "Color",
+  "shader": "aerochrome.hlsl",
+  "params": [
+    { "name": "Intensity",     "default": 85,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Crimson Shift", "default": 50,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Sky Depth",     "default": 65,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Skin Protect",  "default": 75,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",      "default": 115, "min": 50,  "max": 180, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Warmth",        "default": 15,  "min": -50, "max": 50,  "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

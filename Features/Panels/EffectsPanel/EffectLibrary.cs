@@ -32,8 +32,9 @@ public enum ShaderParamKind
 }
 
 /// <summary>
-/// One parameter of a shader effect. <paramref name="Offset"/> is where its floats start inside the effect's <c>e.values</c> (a float4): a slider is one float, a point two, a colour four.
-/// Every effect has room for <see cref="ShaderEffectDefinition.MaxParamFloats"/> floats in total (the sixteenth carries the master strength).
+/// One parameter of a shader effect. <paramref name="Offset"/> is the FLOAT POSITION where its floats start (0..127): positions 0..15 are <c>e.values</c> .. <c>e.values4</c>, 16..127 the extended floats in <c>g_FxPX</c>
+/// (the shader reads any of them with <c>SparkyParam(e, offset)</c>): a slider is one float, a point two, a colour four.
+/// Every effect has room for <see cref="ShaderEffectDefinition.MaxParamFloats"/> floats in total (position 15 carries the master strength and is never a parameter).
 /// </summary>
 public sealed record ShaderEffectParam(
     string Key,
@@ -64,8 +65,15 @@ public sealed record ShaderEffectParam(
 /// </summary>
 public sealed class ShaderEffectDefinition
 {
-    /// <summary>Room for the parameters of one effect: the shader receives them as four float4 (<c>e.values</c> = floats 0..3, <c>e.values2</c> = 4..7, <c>e.values3</c> = 8..11, <c>e.values4</c> = 12..15). Keep in step with kFxFloats in Native/SceneRenderer/Internal/Types.h.</summary>
+    /// <summary>The floats of one effect that travel in the renderer's constant buffer: the shader receives them as four float4 (<c>e.values</c> = floats 0..3, <c>e.values2</c> = 4..7, <c>e.values3</c> = 8..11, <c>e.values4</c> = 12..15). Keep in step with kFxFloats in Native/SceneRenderer/Internal/Types.h.</summary>
     public const int MaxFloats = 16;
+
+    /// <summary>Floats one effect can take IN TOTAL: floats 0..<see cref="MaxFloats"/>-1 in the constant buffer, the rest (<see cref="ExtFloats"/>, floats 16..127) in the structured buffer <c>g_FxPX</c> that only an effect which needs them uses.
+    /// Keep in step with kFxTotalFloats in Native/SceneRenderer/Internal/Types.h (<c>SR_EffectFloatLimit</c>).</summary>
+    public const int TotalFloats = 128;
+
+    /// <summary>Floats of an effect that live in <c>g_FxPX</c> (positions <see cref="MaxFloats"/> .. <see cref="TotalFloats"/> - 1).</summary>
+    public const int ExtFloats = TotalFloats - MaxFloats;
 
     /// <summary>
     /// The master "Strength" of every effect of the panel (0..100 %, default 100): how much of the effect shows. One keyframe track drives the whole effect, so it can fade in / out without keying every parameter.
@@ -77,8 +85,8 @@ public sealed class ShaderEffectDefinition
     /// <summary>The float (of <see cref="MaxFloats"/>) that carries the strength (0..1) to the shader: values4.w. The effect's own parameters get the floats before it.</summary>
     public const int StrengthSlot = MaxFloats - 1;
 
-    /// <summary>How many floats the parameters of a shader effect can use (the last one is the strength).</summary>
-    public const int MaxParamFloats = MaxFloats - 1;
+    /// <summary>How many floats the parameters of a shader effect can use: <see cref="TotalFloats"/> minus the strength (127).</summary>
+    public const int MaxParamFloats = TotalFloats - 1;
 
     /// <summary>How many picture (shader) effects of the Effects panel one clip can carry (the renderer's constant buffer has room for exactly this many: kMaxFx in Native/SceneRenderer/Internal/Types.h, keep them in step).</summary>
     public const int MaxChain = 128;
@@ -104,6 +112,9 @@ public sealed class ShaderEffectDefinition
     /// </summary>
     public IReadOnlyList<EffectImageSet> ImageSets { get; init; } = [];
 
+    /// <summary>The custom controls the effect declares (<c>"controls"</c> in the .speffect, see <see cref="EffectControl"/>): widgets the Effect Controls draw for values a slider cannot edit, whose data the shader reads through SparkyDataPoint / SparkyCurve.</summary>
+    public IReadOnlyList<EffectControl> Controls { get; init; } = [];
+
     /// <summary>The effect's HLSL exactly as written (without the lines <see cref="Shader"/> gets for its image sets): what a project file stores, so reading it back does not add them twice.</summary>
     public string RawShader { get; init; } = string.Empty;
 
@@ -117,6 +128,37 @@ public sealed class ShaderEffectDefinition
     public bool IsMultiPass => Passes.Count > 0;
 
     public IReadOnlyList<ShaderEffectParam> Params { get; init; } = [];
+
+    private int _valueLength;
+
+    /// <summary>Length of the array <see cref="Pack"/> fills for this effect: <see cref="MaxFloats"/> when every parameter fits the constant buffer (the usual case, nothing extra is sent), <see cref="TotalFloats"/> when a parameter lives in the extended floats.</summary>
+    public int ValueLength
+    {
+        get
+        {
+            int n = _valueLength;
+            if (n == 0)
+            {
+                n = MaxFloats;
+                if (!IsAudio && !IsLogic)
+                {
+                    foreach (ShaderEffectParam p in Params)
+                    {
+                        if (p.Offset + p.Count > MaxFloats)
+                        {
+                            n = TotalFloats;
+                            break;
+                        }
+                    }
+                }
+                _valueLength = n;
+            }
+            return n;
+        }
+    }
+
+    /// <summary>A new, zeroed array for <see cref="Pack"/> (and for a chain entry that hand-writes its floats).</summary>
+    public float[] NewValues() => new float[ValueLength];
 
     /// <summary>
     /// An AUDIO effect (<c>"kind": "audio"</c> in the file): no shader, it runs on audio clips in the mixer (see <c>AudioFxProcessors</c>). The parameters (in the order of the file) are what the processor reads.
@@ -133,6 +175,46 @@ public sealed class ShaderEffectDefinition
     /// built-in cubes / spheres / imported models, has no Strength and no mask, and <see cref="EffectLibrary.ChainOf"/> leaves it out of the renderer's chain.
     /// </summary>
     public bool IsPhysics { get; init; }
+
+    /// <summary>
+    /// The LINK effect (<c>"kind": "link"</c> in the file): it drives ONE parameter of its own clip from another parameter (of this or any clip of the timeline) or from a wobble, live.
+    /// Like Physics it has no shader pass of its own (a pass-through one only so the card and the project copy work like any other), no Strength and no mask, and <see cref="EffectLibrary.ChainOf"/>
+    /// leaves it out of the renderer's chain. <c>LinkResolver.Apply</c> (called from <c>SceneBuilder.Param</c>) replaces the target's value whenever the clip is drawn.
+    /// </summary>
+    public bool IsLink { get; init; }
+
+    /// <summary>
+    /// The SPEED RAMP effect (<c>"kind": "speedramp"</c> in the file): keyframes a clip's playback speed over time in C#, updating <see cref="Clip.Duration"/>
+    /// and mapping video/audio playback non-linearly without a GPU shader pass.
+    /// </summary>
+    public bool IsSpeedRamp { get; init; }
+
+    /// <summary>
+    /// The SMOOTH FRAMES effect (<c>"kind": "smoothframes"</c> in the file): samples AI-interpolated frames generated in the AI Slow-Mo panel
+    /// during video decoding (preview and export) without a GPU shader pass.
+    /// </summary>
+    public bool IsSmoothFrames { get; init; }
+
+    public bool IsPosterizeTime { get; init; }
+
+    /// <summary>
+    /// <c>"singleInstance": true</c> in the .speffect: a clip can carry the effect only once. Without it (the default) the same effect can be added again and again (instances 0, 1, 2 ...), each with its own
+    /// parameters. Set it for an effect whose C# reads just one copy (Speed Ramp, Smooth Frames, Posterize Time, Physics).
+    /// </summary>
+    public bool SingleInstance { get; init; }
+
+    /// <summary>
+    /// The REVERSE PLAYBACK effect (<c>"kind": "reverse"</c> in the file): no shader and no parameters. While it is on a clip (and enabled) the clip plays backwards:
+    /// <c>EffectOperations</c> keeps <see cref="Clip.IsReversed"/> (which video, audio, tracking and export already honour) in step with it. See <c>ReverseEffect</c>.
+    /// </summary>
+    public bool IsReverse { get; init; }
+
+    public bool IsPreset { get; init; }
+
+    public IReadOnlyList<EffectPresetEntry> PresetEntries { get; init; } = [];
+
+    /// <summary>True for an effect that runs in C# and has no pixel shader of its own: Physics, Link, Speed Ramp, Smooth Frames, Posterize Time, and Presets.</summary>
+    public bool IsLogic => IsPhysics || IsLink || IsSpeedRamp || IsSmoothFrames || IsPosterizeTime || IsReverse || IsPreset;
 
     /// <summary>The marker an effect's HLSL carries to say it also works on a built-in 3D object (cube, sphere) or an imported 3D model, see <see cref="WorksOnObjects"/>.</summary>
     public const string ObjectMarker = "sparky:object";
@@ -175,7 +257,7 @@ public sealed class ShaderEffectDefinition
     private bool? _needsDepth, _needsMatte, _needsBackdrop;
 
     /// <summary>True when the effect carries <see cref="DepthMarker"/> (internal effects never do).</summary>
-    public bool NeedsDepth => _needsDepth ??= !IsAudio && !IsPhysics && !IsInternal && Shader.Contains(DepthMarker, StringComparison.Ordinal);
+    public bool NeedsDepth => _needsDepth ??= !IsAudio && !IsLogic && !IsInternal && Shader.Contains(DepthMarker, StringComparison.Ordinal);
 
     /// <summary>True when the effect carries <see cref="TimeMarker"/> (internal effects never do).</summary>
     public bool NeedsTime
@@ -184,7 +266,7 @@ public sealed class ShaderEffectDefinition
         {
             if (_needsTime is { } known)
                 return known;
-            bool has = !IsAudio && !IsPhysics && !IsInternal && Shader.Contains(TimeMarker, StringComparison.Ordinal);
+            bool has = !IsAudio && !IsLogic && !IsInternal && Shader.Contains(TimeMarker, StringComparison.Ordinal);
             if (has)
                 (_timeMin, _timeMax) = ParseTimeWindow(Shader);
             _needsTime = has;
@@ -221,23 +303,23 @@ public sealed class ShaderEffectDefinition
     }
 
     /// <summary>True when the effect carries <see cref="MatteMarker"/>.</summary>
-    public bool NeedsMatte => _needsMatte ??= !IsAudio && !IsPhysics && !IsInternal && Shader.Contains(MatteMarker, StringComparison.Ordinal);
+    public bool NeedsMatte => _needsMatte ??= !IsAudio && !IsLogic && (!IsInternal || DefId == SparkyEdit.RotoPanel.RotoMask.DefId) && Shader.Contains(MatteMarker, StringComparison.Ordinal);
 
     /// <summary>True when the effect carries <see cref="BackdropMarker"/> (it reads what is on the canvas under the layer; only the layer's last pass can). Internal effects never do.</summary>
-    public bool NeedsBackdrop => _needsBackdrop ??= !IsAudio && !IsPhysics && !IsInternal && Shader.Contains(BackdropMarker, StringComparison.Ordinal);
+    public bool NeedsBackdrop => _needsBackdrop ??= !IsAudio && !IsLogic && !IsInternal && Shader.Contains(BackdropMarker, StringComparison.Ordinal);
 
     /// <summary>True when the effect carries <see cref="FrameMarker"/>.</summary>
-    public bool UsesObjectFrame => _usesFrame ??= !IsAudio && !IsPhysics && !IsInternal && Shader.Contains(FrameMarker, StringComparison.Ordinal);
+    public bool UsesObjectFrame => _usesFrame ??= !IsAudio && !IsLogic && !IsInternal && Shader.Contains(FrameMarker, StringComparison.Ordinal);
 
     /// <summary>
     /// True for every picture effect (not audio, not physics, not internal): it can be put on a cube, a sphere or an imported model as well as on a 2D clip. Those are real geometry, not a picture,
     /// so the renderer draws the object alone into a transparent canvas sized target (SR_BeginIsolate) and runs the effect on that: the effect sees the CANVAS as its picture (uv 0..1 = the whole canvas,
     /// transparent where the object is not) and blends the result back over the canvas. Without a usable renderer the object is drawn plain.
     /// </summary>
-    public bool WorksOnObjects => _worksOnObjects ??= !IsAudio && !IsPhysics && !IsInternal; // every picture effect works on 2D clips AND on 3D objects; the sparky:object marker is no longer needed (ObjectMarker is kept so old files still parse)
+    public bool WorksOnObjects => _worksOnObjects ??= !IsAudio && !IsLogic && !IsInternal; // every picture effect works on 2D clips AND on 3D objects; the sparky:object marker is no longer needed (ObjectMarker is kept so old files still parse)
 
     /// <summary>The renderer's index for this shader (>= 1, assigned by the library, only meaningful inside one run).</summary>
-    public int ShaderIndex { get; init; }
+    public int ShaderIndex { get; internal set; }
 
     /// <summary>The .speffect file it was read from (null for one that came from a project file).</summary>
     public string? SourcePath { get; init; }
@@ -254,6 +336,9 @@ public sealed class ShaderEffectDefinition
     private static readonly ClipType[] PhysicsTypes = [ClipType.Video, ClipType.Project, ClipType.Image, ClipType.Sequence, ClipType.Text, ClipType.ThreeD];
     private static readonly ClipType[] ObjectTypes = [.. PictureTypes, ClipType.ThreeD]; // a picture effect that also works on 3D objects (see WorksOnObjects); which 3D clips take it is EffectOperations.CanApply's call
     private static readonly ClipType[] AudioTypes = [ClipType.Audio, ClipType.Adjustment]; // on an adjustment layer an audio effect works on the sound of the lower tracks
+    private static readonly ClipType[] SpeedRampTypes = [ClipType.Video, ClipType.Audio, ClipType.Sequence, ClipType.Project];
+    private static readonly ClipType[] SpeedRampLayerTypes = [.. SpeedRampTypes, ClipType.Adjustment];   // on an adjustment layer Speed Ramp is a non-destructive time warp of the layers below it (see SpeedRamp.TryGetWarp)
+    private static readonly ClipType[] SmoothFramesTypes = [ClipType.Video, ClipType.Sequence, ClipType.Project, ClipType.Adjustment];   // on an adjustment layer they change the time of every layer below it (see ClipResolver.HeldFrame)
 
     /// <summary>False for the renderer's own internal effects (the text paint): they use every float themselves and have no strength.</summary>
     public bool HasStrength { get; init; } = true;
@@ -352,31 +437,40 @@ float4 Effect(EffectInput e)
                 ShaderParamKind.Color => new ParamDef(p.Key, p.Name, ParamKind.Color, def, 0, 1, 0, 1, Step: 0.01, Decimals: 3),
                 ShaderParamKind.Point => new ParamDef(p.Key, p.Name, ParamKind.Vector2, def, -1e6, 1e6, p.Min, p.Max, Step: p.Step > 0 ? p.Step : 0.01, Unit: p.Unit, Decimals: p.Decimals),
                 ShaderParamKind.Number => new ParamDef(p.Key, p.Name, ParamKind.Number, def, -1e6, 1e6, p.Min, p.Max, Step: p.Step > 0 ? p.Step : 0.1, Unit: p.Unit, Decimals: p.Decimals),
-                _ => new ParamDef(p.Key, p.Name, ParamKind.Number, def, p.Min, p.Max, p.Min, p.Max, Step: p.Step > 0 ? p.Step : (p.Max - p.Min) / 200.0, Unit: p.Unit, Decimals: p.Decimals),
+                _ => new ParamDef(p.Key, p.Name, ParamKind.Number, def, p.Min, p.Max, IsSpeedRamp && p.Key == "speed" ? 1 : p.Min, IsSpeedRamp && p.Key == "speed" ? 500 : p.Max, Step: p.Step > 0 ? p.Step : (p.Max - p.Min) / 200.0, Unit: p.Unit, Decimals: p.Decimals),
             };
             if (p.Hidden)
                 param = param with { PanelHidden = true };
             list.Add(param);
         }
 
+        // The custom controls' data: hidden parameters (the widget edits them), not part of the shader's floats (they travel in the layer's pool, see EffectData)
+        if (Controls.Count > 0)
+            list.AddRange(EffectData.BuildParams(Controls));
+
         // The mask: parameters of its own, after the effect's, not part of the shader's floats (they travel in the layer's mask header, see EffectMask)
         if (HasMask)
             list.AddRange(IsInternal ? SparkyEdit.RotoPanel.RotoMask.BuildParams(defId) : EffectMask.BuildParams(defId));
 
-        return new EffectDef(defId, Name, IsAudio ? AudioTypes : IsPhysics ? PhysicsTypes : WorksOnObjects ? ObjectTypes : PictureTypes, list, clip => ClipEffects.HasEffect(clip.Effects, defId)) { Library = this, Description = Description };
+        return new EffectDef(defId, Name, IsAudio ? AudioTypes : IsPhysics ? PhysicsTypes : IsSpeedRamp ? SpeedRampLayerTypes : IsReverse ? SpeedRampTypes : (IsSmoothFrames || IsPosterizeTime) ? SmoothFramesTypes : (WorksOnObjects || IsLink || IsPreset) ? ObjectTypes : PictureTypes, list, clip => ClipEffects.HasEffect(clip.Effects, defId)) { Library = this, Description = Description };
     }
 
     /// <summary>Writes the current value of every parameter into <paramref name="dest"/> (starting at <paramref name="at"/>, four floats): what the shader sees as <c>e.values</c>.</summary>
     public void Pack(Func<string, ParamValue> valueOf, float[] dest, int at)
     {
-        for (int i = 0; i < MaxFloats; i++)
+        int room = Math.Min(dest.Length - at, TotalFloats); // MaxFloats for an effect that has no extended floats (see NewValues)
+        for (int i = 0; i < room; i++)
             dest[at + i] = 0f;
 
         foreach (ShaderEffectParam p in Params)
         {
             ParamValue v = valueOf(p.Key);
-            for (int c = 0; c < p.Count && p.Offset + c < MaxParamFloats; c++)
-                dest[at + p.Offset + c] = (float)v[c];
+            for (int c = 0; c < p.Count; c++)
+            {
+                int position = p.Offset + c;
+                if (position < room && position != StrengthSlot)
+                    dest[at + position] = (float)v[c];
+            }
         }
 
         if (HasStrength && !IsAudio)
@@ -414,6 +508,8 @@ float4 Effect(EffectInput e)
             ["category"] = Category,
             ["params"] = new JArray(Params.Select(ParamToJson)),
         };
+        if (SingleInstance)
+            o["singleInstance"] = true;
         if (IsAudio)
         {
             o["kind"] = "audio";
@@ -423,11 +519,33 @@ float4 Effect(EffectInput e)
         {
             o["kind"] = "physics";
         }
+        else if (IsLink)
+        {
+            o["kind"] = "link";
+        }
+        else if (IsSpeedRamp)
+        {
+            o["kind"] = "speedramp";
+        }
+        else if (IsSmoothFrames)
+        {
+            o["kind"] = "smoothframes";
+        }
+        else if (IsPosterizeTime)
+        {
+            o["kind"] = "posterizetime";
+        }
+        else if (IsReverse)
+        {
+            o["kind"] = "reverse";
+        }
         else
         {
             o["shaderSource"] = RawShader.Length > 0 ? RawShader : Shader;
             if (ImageSets.Count > 0)
                 o["textures"] = EffectImageSets.ToJson(ImageSets);
+            if (Controls.Count > 0)
+                o["controls"] = EffectData.ToJson(Controls);
             if (IsMultiPass)
                 o["passes"] = EffectPasses.ToJson(Passes);
         }
@@ -482,6 +600,9 @@ float4 Effect(EffectInput e)
 /// </summary>
 public static class EffectLibrary
 {
+    /// <summary>How many floats the parameters of an effect WITHOUT a shader (Link, Physics, Speed Ramp, Smooth Frames, Reverse) can use: only a sanity limit, they never reach the renderer.</summary>
+    private const int FloatlessMaxParamFloats = 1024;
+
     private static readonly object Gate = new();
     private static readonly List<ShaderEffectDefinition> Defs = [];
     private static volatile Dictionary<string, ShaderEffectDefinition> _byId = new(StringComparer.Ordinal);
@@ -504,8 +625,11 @@ public static class EffectLibrary
             HasStrength = SparkyEdit.RotoPanel.RotoMask.Definition.HasStrength,
             ShaderIndex = _nextShaderIndex++,
         });
+        UserLuts.EnsureFolder(); // the LUT effect's image set is the user's LUT folder: it has to exist (with its "None" LUT) before that effect is read
         foreach (string folder in Folders())
             LoadFolder(folder);
+        foreach (ShaderEffectDefinition preset in EffectPresetLibrary.LoadAll())
+            Add(preset);
         PaperDebug.LogLibraryResult(FindById(PaperDebug.EffectId), Folders()); // Logger group "PaperDebug"
     }
 
@@ -724,6 +848,19 @@ float4 Effect(EffectInput e)
         _byDefId = byDefId;
     }
 
+    /// <summary>Registers or replaces a user-saved preset and notifies the Effects panel to refresh.</summary>
+    public static void RegisterPreset(ShaderEffectDefinition preset)
+    {
+        lock (Gate)
+        {
+            if (_byId.TryGetValue(preset.Id, out ShaderEffectDefinition? existing))
+                RemoveLocked(existing);
+            preset.ShaderIndex = _nextShaderIndex++;
+            Add(preset);
+        }
+        Changed?.Invoke();
+    }
+
     /// <summary>The effect with this id inside a clip's effects ("fx." + its id), or null when it is not an effect of the panel (or this machine does not have it).</summary>
     public static ShaderEffectDefinition? Find(string defId) => defId != null && _byDefId.TryGetValue(defId, out ShaderEffectDefinition? d) ? d : null;
 
@@ -780,32 +917,44 @@ float4 Effect(EffectInput e)
     /// </summary>
     public static List<EffectDef> AppliedTo(IReadOnlyList<Clip> targets)
     {
-        var found = new Dictionary<string, EffectDef>(StringComparer.Ordinal);
+        // One entry per COPY of an effect (DefId + instance): the same effect added twice gets two sections, the second one named "Name 2"
+        var found = new Dictionary<EffectRef, EffectDef>();
         foreach (Clip clip in targets)
         {
             if (clip.Effects == null)
                 continue;
             foreach (EffectInstance inst in clip.Effects.Items)
             {
-                if (!found.ContainsKey(inst.Ref.DefId) && Find(inst.Ref.DefId) is { } shown && (!shown.IsInternal || shown.DefId == SparkyEdit.RotoPanel.RotoMask.DefId) && DefOf(inst.Ref.DefId) is { } def)
-                    found[inst.Ref.DefId] = def;
+                if (!found.ContainsKey(inst.Ref) && Find(inst.Ref.DefId) is { } shown && (!shown.IsInternal || shown.DefId == SparkyEdit.RotoPanel.RotoMask.DefId) && DefOf(inst.Ref.DefId) is { } def)
+                    found[inst.Ref] = inst.Ref.Instance == 0 ? def : def with { Instance = inst.Ref.Instance, Name = def.Name + " " + (inst.Ref.Instance + 1) };
             }
         }
 
         // The order the clips list them in (= the order they are drawn in): the first clip decides, effects only later clips have follow in the order they are met
         var result = new List<EffectDef>(found.Count);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<EffectRef>();
         foreach (Clip clip in targets)
         {
             if (clip.Effects == null)
                 continue;
             foreach (EffectInstance inst in clip.Effects.Items)
             {
-                if (found.TryGetValue(inst.Ref.DefId, out EffectDef? def) && seen.Add(inst.Ref.DefId))
+                if (found.TryGetValue(inst.Ref, out EffectDef? def) && seen.Add(inst.Ref))
                     result.Add(def);
             }
         }
         return result;
+    }
+
+    /// <summary>The lowest instance number of <paramref name="defId"/> that is not on <paramref name="clip"/> yet (0 when it has none): where a new copy of the effect goes.</summary>
+    public static int NextFreeInstance(Clip clip, string defId)
+    {
+        if (clip.Effects == null)
+            return 0;
+        int id = 0;
+        while (clip.Effects.Has(new EffectRef(defId, id)))
+            id++;
+        return id;
     }
 
     /// <summary>
@@ -821,8 +970,8 @@ float4 Effect(EffectInput e)
         for (int i = 0; i < clip.Effects.Items.Count; i++)
         {
             EffectInstance inst = clip.Effects.Items[i];
-            if (!inst.Enabled || Find(inst.Ref.DefId) is not { IsAudio: false, IsPhysics: false } def)
-                continue; // (an audio effect is not a shader: the mixer runs it; the physics effect moves the clip, see PhysicsOffset)
+            if (!inst.Enabled || Find(inst.Ref.DefId) is not { IsAudio: false, IsLogic: false } def)
+                continue; // (an audio effect is not a shader: the mixer runs it; logic effects run in C#: Physics, Link, SpeedRamp)
             chain ??= new List<(ShaderEffectDefinition, EffectRef)>(ShaderEffectDefinition.MaxChain);
             if (chain.Count < ShaderEffectDefinition.MaxChain)
                 chain.Add((def, inst.Ref));
@@ -997,7 +1146,7 @@ float4 Effect(EffectInput e)
         }
     }
 
-    /// <summary>What the physics effect carries as its "shader": it never runs in a clip's chain, only the card's preview draws it (unchanged picture).</summary>
+    /// <summary>What the physics and link effects carry as their "shader": it never runs in a clip's chain, only the card's preview draws it (unchanged picture).</summary>
     private const string PhysicsPassThrough = "float4 Effect(EffectInput e) { return e.color; }";
 
     private const int MotionBlurPadStart = 7; // = MotionBlurMotion.PadFloat
@@ -1015,16 +1164,21 @@ float4 Effect(EffectInput e)
 
         bool audio = string.Equals((string?)o["kind"], "audio", StringComparison.OrdinalIgnoreCase);
         bool physics = string.Equals((string?)o["kind"], "physics", StringComparison.OrdinalIgnoreCase);
+        bool link = string.Equals((string?)o["kind"], "link", StringComparison.OrdinalIgnoreCase);
+        bool speedRamp = string.Equals((string?)o["kind"], "speedramp", StringComparison.OrdinalIgnoreCase);
+        bool smoothFrames = string.Equals((string?)o["kind"], "smoothframes", StringComparison.OrdinalIgnoreCase);
+        bool posterizeTime = string.Equals((string?)o["kind"], "posterizetime", StringComparison.OrdinalIgnoreCase);
+        bool reverse = string.Equals((string?)o["kind"], "reverse", StringComparison.OrdinalIgnoreCase);
         string audioMode = string.Empty;
         IReadOnlyList<EffectPass> passes = [];
-        string? source = audio ? string.Empty : physics ? PhysicsPassThrough : (string?)o["shaderSource"];
+        string? source = audio ? string.Empty : physics || link || speedRamp || smoothFrames || posterizeTime || reverse ? PhysicsPassThrough : (string?)o["shaderSource"];
         if (audio)
         {
             audioMode = ((string?)o["audioMode"] ?? string.Empty).Trim().ToLowerInvariant();
             if (!SparkyEdit.PlaybackPipeline.AudioOutput.AudioFxModes.IsKnown(audioMode) || audioMode == SparkyEdit.PlaybackPipeline.AudioOutput.AudioFxModes.Volume)
                 throw new InvalidDataException("an audio effect needs an \"audioMode\": " + string.Join(", ", SparkyEdit.PlaybackPipeline.AudioOutput.AudioFxModes.FileModes));
         }
-        else if (!physics)
+        else if (!physics && !link && !speedRamp && !smoothFrames && !reverse)
         {
             if (source == null && (string?)o["shader"] is { Length: > 0 } shaderFile)
             {
@@ -1041,7 +1195,7 @@ float4 Effect(EffectInput e)
         }
 
         // The images the effect asks for (Resources\EffectTextures\<folder>, see EffectImageSets). Their macros are defined in front of the HLSL; the original text is kept for the project file.
-        IReadOnlyList<EffectImageSet> imageSets = audio || physics ? [] : EffectImageSets.Parse(o["textures"], baseFolder ?? (sourcePath != null ? Path.GetDirectoryName(sourcePath) : null));
+        IReadOnlyList<EffectImageSet> imageSets = audio || physics || link || speedRamp || smoothFrames || reverse ? [] : EffectImageSets.Parse(o["textures"], baseFolder ?? (sourcePath != null ? Path.GetDirectoryName(sourcePath) : null));
         string rawSource = source ?? string.Empty;
         if (imageSets.Count > 0 && source != null)
             source = EffectImageSets.Prelude(imageSets) + source;
@@ -1051,6 +1205,7 @@ float4 Effect(EffectInput e)
         var ps = new List<ShaderEffectParam>();
         var keys = new HashSet<string>(StringComparer.Ordinal);
         int offset = 0;
+        bool floatlessKind = link || physics || speedRamp || smoothFrames || reverse;
         bool usesPad = source != null && source.Contains("sparky:pad", StringComparison.Ordinal);
         if (o["params"] is JArray arr)
         {
@@ -1068,10 +1223,17 @@ float4 Effect(EffectInput e)
                 if (usesPad && offset < MotionBlurPadEnd && offset + ParamFloatCount(typeText) > MotionBlurPadStart)
                     offset = MotionBlurPadEnd;
 
+                // Float position 15 carries the master strength: a parameter that would touch it starts in the extended floats (position 16, a float4 boundary) instead
+                if (!floatlessKind && offset <= ShaderEffectDefinition.StrengthSlot && offset + ParamFloatCount(typeText) > ShaderEffectDefinition.StrengthSlot)
+                    offset = ShaderEffectDefinition.MaxFloats;
+
                 ShaderEffectParam p = ParseParam(t, ps.Count, offset, keys);
-                if (offset + p.Count > ShaderEffectDefinition.MaxParamFloats)
+                // Only a picture (shader) effect has to fit the renderer's room for floats (128 per effect: 16 in the constant buffer, the other 112 in the structured buffer g_FxPX, see ShaderEffectDefinition.TotalFloats).
+                // The kinds without a shader (Link, Physics, Speed Ramp, Smooth Frames, Reverse) are never drawn: their parameters are read by name, and the packing above is bounds checked, so they only have a sanity limit.
+                int floatRoom = link || physics || speedRamp || smoothFrames || reverse ? FloatlessMaxParamFloats : ShaderEffectDefinition.TotalFloats;
+                if (offset + p.Count > floatRoom)
                 {
-                    SparkyLogger.Log($"Effect '{id}': the parameter '{p.Name}' does not fit (an effect has room for {ShaderEffectDefinition.MaxParamFloats} floats, the last one is the master strength), left out.", "Effects");
+                    SparkyLogger.Log($"Effect '{id}': the parameter '{p.Name}' does not fit (an effect of this kind has room for {floatRoom} floats), left out.", "Effects");
                     continue;
                 }
                 ps.Add(p);
@@ -1096,11 +1258,18 @@ float4 Effect(EffectInput e)
             Shader = source!,
             RawShader = rawSource,
             ImageSets = imageSets,
+            Controls = audio || physics || link || speedRamp || smoothFrames || reverse ? [] : EffectData.Parse(o["controls"]),
             Passes = passes,
             IsAudio = audio,
             AudioMode = audioMode,
             IsPhysics = physics,
-            HasStrength = !physics && ((bool?)o["strength"] ?? true), // "strength": false = no Strength slider and no mask (the effect is the whole look, e.g. Paper)
+            IsLink = link,
+            IsSpeedRamp = speedRamp,
+            IsSmoothFrames = smoothFrames,
+            IsPosterizeTime = posterizeTime,
+            IsReverse = reverse,
+            SingleInstance = (bool?)o["singleInstance"] ?? false,
+            HasStrength = !physics && !link && !speedRamp && !smoothFrames && !reverse && ((bool?)o["strength"] ?? true), // "strength": false = no Strength slider and no mask (the effect is the whole look, e.g. Paper)
             Params = ps,
             ShaderIndex = index,
             SourcePath = sourcePath,

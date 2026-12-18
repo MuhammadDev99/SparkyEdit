@@ -367,7 +367,8 @@ internal static class DepthRanges
         out int totalFrames,
         out int sourceWidth,
         out int sourceHeight,
-        DepthSourceMeta? cachedMeta = null)
+        DepthSourceMeta? cachedMeta = null,
+        bool preferOriginal = false)
     {
         startFrame = 0;
         endFrame = 0;
@@ -399,8 +400,8 @@ internal static class DepthRanges
         if (timelineFps <= 0.0 || !double.IsFinite(timelineFps))
             timelineFps = 30.0;
 
-        string? decodePath = DecodePathOf(video, out bool videoUsesProxy);
-        VideoMetadata? proxyMeta = videoUsesProxy ? video.VideoProxyMetadata : null;
+        string? decodePath = preferOriginal ? SourcePathOf(video) : DecodePathOf(video, out _);
+        VideoMetadata? proxyMeta = preferOriginal ? null : (video.VideoProxyMetadata is { FilePath: { Length: > 0 } p } && File.Exists(p) ? video.VideoProxyMetadata : null);
         VideoMetadata? origMeta = video.Metadata;
         bool hasProbed = TryGetProbedVideo(decodePath, out ProbedVideoInfo probed);
 

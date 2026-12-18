@@ -1,0 +1,36 @@
+{
+  "id": "technicolor",
+  "name": "3-Strip Technicolor",
+  "description": "Classic 1940s dye-transfer 3-strip Technicolor with lush crimson reds, deep cyan-greens, and velvety blacks.",
+  "category": "Color",
+  "shader": "technicolor.hlsl",
+  "params": [
+    {
+      "name": "Intensity",
+      "default": 85,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Saturation",
+      "default": 135,
+      "min": 50,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 120,
+      "min": 60,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

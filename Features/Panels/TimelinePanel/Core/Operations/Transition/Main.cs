@@ -30,8 +30,8 @@ public partial class TransitionOperations : ITransitionOperations
         if (clip == null)
             return false;
 
-        bool flatType = clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Text or ClipType.Particles or ClipType.Vector or ClipType.Sequence;
-        return flatType && (clip.Type == ClipType.Sequence || !RenderMode.IsThreeD(clip));   // a sequence is always 3D (RenderMode) but still takes picture transitions: they play on the flat clips inside it
+        bool flatType = clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.Vector or ClipType.Sequence;
+        return flatType && !RenderMode.IsThreeD(clip);
     }
 
     /// <summary>
@@ -49,7 +49,7 @@ public partial class TransitionOperations : ITransitionOperations
         for (int i = 0; i < clips.Count; i++)
         {
             Clip clip = clips[i];
-            if (clip.Type == ClipType.Audio || clip.Track is not { IsLocked: false } track || track.Transitions.Count == 0 || clip.Type == ClipType.Sequence || !RenderMode.IsThreeD(clip))
+            if (clip.Type == ClipType.Audio || clip.Track is not { IsLocked: false } track || track.Transitions.Count == 0 || !RenderMode.IsThreeD(clip))
                 continue;
 
             track.Transitions.RemoveAll(t => t.Type == TransitionType.Between && (ReferenceEquals(t.ClipLeft, clip) || ReferenceEquals(t.ClipRight, clip)));
@@ -77,10 +77,10 @@ public partial class TransitionOperations : ITransitionOperations
                     nameof(transition)
                 );
             }
-            if (transition.ClipLeft.Type != transition.ClipRight.Type)
+            if ((transition.ClipLeft.Type == ClipType.Audio) != (transition.ClipRight.Type == ClipType.Audio))
             {
                 throw new ArgumentException(
-                    "Between transitions cannot bridge clips of different types.",
+                    "Between transitions cannot bridge audio and non-audio clips.",
                     nameof(transition)
                 );
             }

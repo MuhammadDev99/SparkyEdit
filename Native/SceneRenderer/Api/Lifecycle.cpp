@@ -1,12 +1,13 @@
 // Api/Lifecycle.cpp: creating, resizing and destroying renderers (SR_Create*, SR_Destroy, SR_Resize, SR_LastError). Split out of the former SceneRenderer.cpp; the code is unchanged.
 #include "Internal/RendererContext.h"
+#include <cstdlib>
 
 // ===================== C API =====================
 
 SR_API const char* SR_LastError() { return g_lastError.c_str(); }
 
-// Shared by SR_Create and SR_CreateShared. hostDevice != null: attach to that ID3D11Device* (D3D11 only) instead of creating one.
-SRRenderer* CreateImpl(void* hwnd, uint32_t width, uint32_t height, int backend, void* hostDevice, bool processD3D12)
+// Shared by SR_Create, SR_CreateShared, SR_CreateD3D12Shared and SR_CreateVulkanShared. hostDevice != null: attach to that ID3D11Device* (D3D11 only) instead of creating one.
+SRRenderer* CreateImpl(void* hwnd, uint32_t width, uint32_t height, int backend, void* hostDevice, bool processD3D12, void* display)
 {
     CtxLock ctxLock; // swap chain, pipelines and the placeholder TLAS all use the shared immediate context
     g_lastError.clear();
@@ -19,17 +20,71 @@ SRRenderer* CreateImpl(void* hwnd, uint32_t width, uint32_t height, int backend,
         sc.Height            = std::max(1u, height);
         sc.ColorBufferFormat = TEX_FORMAT_BGRA8_UNORM; // plain UNORM like the Veldrid swapchain (the default is sRGB, which would brighten the picture)
         sc.DepthBufferFormat = TEX_FORMAT_UNKNOWN;     // no depth: painter's order
-        // Experiment (ScrubTrace: with the Scene Viewer open the camera viewer's Present(0) blocks 4-8 ms on about every second frame, closed it takes < 1 ms): SPARKYEDIT_SWAP_BUFFERS=n
-        // (2..6) makes every swap chain n buffers deep instead of Diligent's default (2), so a Present does not have to wait for the compositor to release a buffer. Unset = unchanged.
-        // Default 4 (was Diligent's 2): with 2 buffers one is on screen and one is queued, so even Present(0, ALLOW_TEARING) has to wait for the compositor to release a buffer
-        // and the viewer cannot draw faster than the monitor refreshes (an RTX 3090 sat at exactly 165 fps on a 165 Hz monitor). With 4 the newest frame replaces a queued one
-        // and Present returns at once. SPARKYEDIT_SWAP_BUFFERS=2 brings the old behaviour back.
+        sc.Usage            |= SWAP_CHAIN_USAGE_COPY_SOURCE;
         if (const Uint32 buffers = GetEnvInt("SPARKYEDIT_SWAP_BUFFERS", 4); buffers >= 2 && buffers <= 6)
             sc.BufferCount = buffers;
-        Win32NativeWindow window{hwnd};
 
-        if (backend == SR_D3D12)
+        if (backend == SR_VULKAN)
         {
+#if VULKAN_SUPPORTED && !defined(_WIN32)
+            if (hostDevice)
+            {
+                g_lastError = "A shared D3D11 device is not supported with Vulkan";
+                return nullptr;
+            }
+            IEngineFactoryVk* f = LoadAndGetEngineFactoryVk();
+            if (!f)
+                return nullptr;
+            f->SetMessageCallback(OnDiligentMessage);
+            if (processD3D12)
+            {
+                if (!g_d12.Ready)
+                {
+                    g_lastError = "SR_InitVulkan has not succeeded";
+                    return nullptr;
+                }
+                r->Device = g_d12.Device;
+                r->Ctx    = g_d12.Ctx;
+                r->Vk     = true;
+            }
+            else
+            {
+                EngineVkCreateInfo ci;
+                ci.AdapterId                 = SparkySelectVulkanAdapterId();
+                ci.pDxCompilerPath           = SparkyFindDxCompilerPath();
+                ci.Features.TimestampQueries = DEVICE_FEATURE_STATE_OPTIONAL;
+                ci.Features.RayTracing       = DEVICE_FEATURE_STATE_OPTIONAL;
+                SparkyConfigureAsyncCompile(ci);
+                ci.QueryPoolSizes[QUERY_TYPE_TIMESTAMP] = 4096;
+                // Zero-copy decoder pictures (Api/DevFrames.cpp): the decoder's CUDA memory is imported through an opaque fd. A missing extension only logs; the host path then stays in use.
+                static const char* const kZeroCopyExt[] = {"VK_KHR_external_memory", "VK_KHR_external_memory_fd"};
+                const char* zc = std::getenv("SPARKYEDIT_ZERO_COPY");
+                if (!(zc && zc[0] == '0'))
+                {
+                    ci.GraphicsAPIVersion     = Version{1, 1}; // external memory is core in 1.1
+                    ci.DeviceExtensionCount   = 2;
+                    ci.ppDeviceExtensionNames = kZeroCopyExt;
+                }
+                f->CreateDeviceAndContextsVk(ci, &r->Device, &r->Ctx);
+                r->Vk = true;
+            }
+            if (r->Device && r->Ctx)
+            {
+                LinuxNativeWindow window;
+                window.WindowId = (Uint32)(uintptr_t)hwnd;
+                window.pDisplay = display;
+                f->CreateSwapChainVk(r->Device, r->Ctx, sc, window, &r->Swap);
+            }
+#else
+            (void)display;
+            g_lastError = "Vulkan backend is not compiled in";
+            return nullptr;
+#endif
+        }
+#ifdef _WIN32
+        else if (backend == SR_D3D12)
+        {
+            Win32NativeWindow window{hwnd};
             if (hostDevice)
             {
                 g_lastError = "A shared device is only supported with the D3D11 backend";
@@ -70,6 +125,7 @@ SRRenderer* CreateImpl(void* hwnd, uint32_t width, uint32_t height, int backend,
         }
         else
         {
+            Win32NativeWindow window{hwnd};
             IEngineFactoryD3D11* f = LoadAndGetEngineFactoryD3D11();
             if (!f)
                 return nullptr;
@@ -111,11 +167,23 @@ SRRenderer* CreateImpl(void* hwnd, uint32_t width, uint32_t height, int backend,
             if (r->Device && r->Ctx)
                 f->CreateSwapChainD3D11(r->Device, r->Ctx, sc, FullScreenModeDesc{}, window, &r->Swap);
         }
+#else
+        else
+        {
+            g_lastError = "Direct3D backends are only supported on Windows";
+            return nullptr;
+        }
+#endif
 
         if (!r->Device || !r->Ctx || !r->Swap)
         {
             if (g_lastError.empty())
                 g_lastError = "Could not create the Diligent device or swap chain";
+            else if (r->Device && r->Ctx && !r->Swap && !g_errorTrail.empty())
+            {
+                // g_lastError is only the generic "Failed to create the swap chain": the cause (no present support on this GPU, surface refused, ...) is earlier in the trail
+                g_lastError += " [Diligent messages:" + g_errorTrail.substr(g_errorTrail.size() > 700 ? g_errorTrail.size() - 700 : 0) + "]";
+            }
             return nullptr;
         }
         if (!r->CreatePipeline())
@@ -156,6 +224,7 @@ SR_API SRRenderer* SR_CreateShared(void* hwnd, uint32_t width, uint32_t height, 
 }
 
 SR_API void SR_ReleaseExternalTextures(SRRenderer* r);
+void SparkyReleaseDevFrames(SRRenderer* r); // Api/DevFrames.cpp
 
 SR_API void SR_Destroy(SRRenderer* r)
 {
@@ -169,7 +238,17 @@ SR_API void SR_Destroy(SRRenderer* r)
         r->Ctx->WaitForIdle();
     }
     SR_ReleaseExternalTextures(r);
+    SparkyReleaseDevFrames(r);
     delete r; // members are released in reverse order: draws, slots, PSO, swap chain, context, device
+}
+
+// The visible part of the swap chain (top-left), 0 x 0 = all of it. Render thread, like every SR_ call. See SRRenderer::OutputSize.
+SR_API void SR_SetOutputSize(SRRenderer* r, uint32_t width, uint32_t height)
+{
+    if (!r)
+        return;
+    r->OutW = width;
+    r->OutH = height;
 }
 
 SR_API void SR_Resize(SRRenderer* r, uint32_t width, uint32_t height)

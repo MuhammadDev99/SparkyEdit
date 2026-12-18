@@ -1,0 +1,12 @@
+{
+  "id": "posterizetime",
+  "name": "Posterize Time",
+  "description": "Locks a video or sequence clip to a lower frame rate (like 12 fps or 8 fps) for Spider-Verse, anime, or stop-motion style edits.",
+  "category": "Time",
+  "kind": "posterizetime",
+  "singleInstance": true,
+  "params": [
+    { "name": "Frame Rate", "key": "fps", "default": 12, "min": 1, "max": 60, "step": 1, "unit": " fps", "decimals": 0 },
+    { "name": "Hold Offset", "key": "phase", "default": 0, "min": 0, "max": 10, "step": 1, "unit": " f", "decimals": 0 }
+  ]
+}

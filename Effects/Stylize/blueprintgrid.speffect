@@ -1,0 +1,46 @@
+{
+  "id": "blueprintgrid",
+  "name": "CAD Technical Blueprint",
+  "description": "Crisp white-on-blue engineering wireframe edge extraction with precision drafting grid.",
+  "category": "Stylize",
+  "shader": "blueprintgrid.hlsl",
+  "params": [
+    {
+      "name": "Paper Color",
+      "type": "color",
+      "default": [
+        0.04,
+        0.18,
+        0.42,
+        1.0
+      ]
+    },
+    {
+      "name": "Line Strength",
+      "default": 95,
+      "min": 10,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Grid",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

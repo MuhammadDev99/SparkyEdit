@@ -1,0 +1,899 @@
+{
+  "format": "sparky",
+  "formatVersion": 12,
+  "writtenBy": "SparkyEdit Batch 6 Showcase Generator",
+  "savedAtUtc": "2026-12-02T18:12:29.0000000Z",
+  "project": {
+    "name": "EffectsShowcaseBatch6",
+    "activeTimelineId": 1
+  },
+  "assets": [
+    {
+      "id": 1,
+      "kind": "Video",
+      "name": "cosmic_stage.mp4",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch6/media/cosmic_stage.mp4",
+        "relativePath": "media/cosmic_stage.mp4",
+        "sizeBytes": 251473
+      },
+      "video": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch6/media/cosmic_stage.mp4",
+        "fileName": "cosmic_stage.mp4",
+        "fileSizeBytes": 251473,
+        "width": 1280,
+        "height": 720,
+        "frameRate": 30,
+        "durationSeconds": 6.0
+      },
+      "inPool": true
+    },
+    {
+      "id": 2,
+      "kind": "Image",
+      "name": "ceramic_art.png",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch6/media/ceramic_art.png",
+        "relativePath": "media/ceramic_art.png",
+        "sizeBytes": 12881
+      },
+      "image": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch6/media/ceramic_art.png",
+        "fileName": "ceramic_art.png",
+        "fileSizeBytes": 12881,
+        "width": 1280,
+        "height": 720
+      },
+      "inPool": true
+    },
+    {
+      "id": 3,
+      "kind": "Text",
+      "name": "01 - Kintsugi Gold Cracks",
+      "inPool": true,
+      "text": {
+        "text": "01 - Kintsugi Gold Cracks",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 4,
+      "kind": "Text",
+      "name": "02 - Cross-Stitch Embroidery",
+      "inPool": true,
+      "text": {
+        "text": "02 - Cross-Stitch Embroidery",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 5,
+      "kind": "Text",
+      "name": "03 - LED Jumbotron Wall",
+      "inPool": true,
+      "text": {
+        "text": "03 - LED Jumbotron Wall",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 6,
+      "kind": "Text",
+      "name": "04 - Topographic Contour Map",
+      "inPool": true,
+      "text": {
+        "text": "04 - Topographic Contour Map",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 7,
+      "kind": "Text",
+      "name": "05 - Aurora Borealis",
+      "inPool": true,
+      "text": {
+        "text": "05 - Aurora Borealis",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 8,
+      "kind": "Text",
+      "name": "06 - Impact Glass Fracture",
+      "inPool": true,
+      "text": {
+        "text": "06 - Impact Glass Fracture",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 9,
+      "kind": "Text",
+      "name": "07 - Cyanotype Blueprint",
+      "inPool": true,
+      "text": {
+        "text": "07 - Cyanotype Blueprint",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 10,
+      "kind": "Text",
+      "name": "08 - Black Hole Lens",
+      "inPool": true,
+      "text": {
+        "text": "08 - Black Hole Lens",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 11,
+      "kind": "Text",
+      "name": "09 - Studded Brick Mosaic",
+      "inPool": true,
+      "text": {
+        "text": "09 - Studded Brick Mosaic",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 12,
+      "kind": "Text",
+      "name": "10 - Melting Paint Drip",
+      "inPool": true,
+      "text": {
+        "text": "10 - Melting Paint Drip",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    }
+  ],
+  "timelines": [
+    {
+      "id": 1,
+      "name": "Batch 6 Effects Showcase",
+      "frameRate": "Fps30",
+      "width": 1280,
+      "height": 720,
+      "sampleRate": 48000,
+      "playheadPosition": 0,
+      "tracks": [
+        {
+          "index": 0,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 1,
+              "type": "Image",
+              "assetId": 2,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.kintsugi",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "crackscale",
+                      "value": [
+                        5.5
+                      ]
+                    },
+                    {
+                      "key": "crackwidth",
+                      "value": [
+                        40
+                      ]
+                    },
+                    {
+                      "key": "glint",
+                      "value": [
+                        95
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 3,
+              "type": "Image",
+              "assetId": 2,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.crossstitch",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "stitchsize",
+                      "value": [
+                        38
+                      ]
+                    },
+                    {
+                      "key": "threadwidth",
+                      "value": [
+                        60
+                      ]
+                    },
+                    {
+                      "key": "sheen",
+                      "value": [
+                        65
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 5,
+              "type": "Video",
+              "assetId": 1,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.ledwall",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "gridsize",
+                      "value": [
+                        56
+                      ]
+                    },
+                    {
+                      "key": "dotsize",
+                      "value": [
+                        75
+                      ]
+                    },
+                    {
+                      "key": "brightness",
+                      "value": [
+                        145
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 7,
+              "type": "Image",
+              "assetId": 2,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.topomap",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "style",
+                      "value": [
+                        1
+                      ]
+                    },
+                    {
+                      "key": "levels",
+                      "value": [
+                        16
+                      ]
+                    },
+                    {
+                      "key": "relief",
+                      "value": [
+                        65
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 9,
+              "type": "Video",
+              "assetId": 1,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.aurora",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "intensity",
+                      "value": [
+                        95
+                      ]
+                    },
+                    {
+                      "key": "speed",
+                      "value": [
+                        75
+                      ]
+                    },
+                    {
+                      "key": "scale",
+                      "value": [
+                        3.5
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 11,
+              "type": "Video",
+              "assetId": 1,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.glasscrack",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "spokes",
+                      "value": [
+                        14
+                      ]
+                    },
+                    {
+                      "key": "rings",
+                      "value": [
+                        6
+                      ]
+                    },
+                    {
+                      "key": "refraction",
+                      "value": [
+                        65
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 13,
+              "type": "Image",
+              "assetId": 2,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.cyanotype",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "intensity",
+                      "value": [
+                        95
+                      ]
+                    },
+                    {
+                      "key": "grid",
+                      "value": [
+                        45
+                      ]
+                    },
+                    {
+                      "key": "brushedge",
+                      "value": [
+                        50
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 15,
+              "type": "Video",
+              "assetId": 1,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.blackhole",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "mass",
+                      "value": [
+                        65
+                      ]
+                    },
+                    {
+                      "key": "horizon",
+                      "value": [
+                        14
+                      ]
+                    },
+                    {
+                      "key": "haloglow",
+                      "value": [
+                        115
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 17,
+              "type": "Image",
+              "assetId": 2,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.brickmosaic",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "brickcount",
+                      "value": [
+                        34
+                      ]
+                    },
+                    {
+                      "key": "studheight",
+                      "value": [
+                        75
+                      ]
+                    },
+                    {
+                      "key": "gloss",
+                      "value": [
+                        85
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 19,
+              "type": "Video",
+              "assetId": 1,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.meltdrip",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "amount",
+                      "value": [
+                        65
+                      ]
+                    },
+                    {
+                      "key": "dripscale",
+                      "value": [
+                        10.0
+                      ]
+                    },
+                    {
+                      "key": "speed",
+                      "value": [
+                        75
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "index": 1,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 2,
+              "type": "Text",
+              "assetId": 3,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 4,
+              "type": "Text",
+              "assetId": 4,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 6,
+              "type": "Text",
+              "assetId": 5,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 8,
+              "type": "Text",
+              "assetId": 6,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 10,
+              "type": "Text",
+              "assetId": 7,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 12,
+              "type": "Text",
+              "assetId": 8,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 14,
+              "type": "Text",
+              "assetId": 9,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 16,
+              "type": "Text",
+              "assetId": 10,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 18,
+              "type": "Text",
+              "assetId": 11,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 20,
+              "type": "Text",
+              "assetId": 12,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "markers": [
+        {
+          "frame": 0,
+          "name": "01 - Kintsugi Gold Cracks",
+          "color": "Cyan"
+        },
+        {
+          "frame": 90,
+          "name": "02 - Cross-Stitch Embroidery",
+          "color": "Cyan"
+        },
+        {
+          "frame": 180,
+          "name": "03 - LED Jumbotron Wall",
+          "color": "Cyan"
+        },
+        {
+          "frame": 270,
+          "name": "04 - Topographic Contour Map",
+          "color": "Cyan"
+        },
+        {
+          "frame": 360,
+          "name": "05 - Aurora Borealis",
+          "color": "Cyan"
+        },
+        {
+          "frame": 450,
+          "name": "06 - Impact Glass Fracture",
+          "color": "Cyan"
+        },
+        {
+          "frame": 540,
+          "name": "07 - Cyanotype Blueprint",
+          "color": "Cyan"
+        },
+        {
+          "frame": 630,
+          "name": "08 - Black Hole Lens",
+          "color": "Cyan"
+        },
+        {
+          "frame": 720,
+          "name": "09 - Studded Brick Mosaic",
+          "color": "Cyan"
+        },
+        {
+          "frame": 810,
+          "name": "10 - Melting Paint Drip",
+          "color": "Cyan"
+        }
+      ]
+    }
+  ]
+}

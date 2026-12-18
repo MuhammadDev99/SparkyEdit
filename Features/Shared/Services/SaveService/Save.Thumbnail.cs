@@ -32,7 +32,7 @@ internal static class ProjectThumbnail
     /// </summary>
     public static async Task<bool> CaptureAsync(string projectPath, bool force = false)
     {
-        if (!OperatingSystem.IsWindows() || Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return false;
 
         try

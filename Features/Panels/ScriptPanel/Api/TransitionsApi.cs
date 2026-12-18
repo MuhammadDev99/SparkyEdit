@@ -77,7 +77,7 @@ public sealed class TransitionsApi
     }
 
     /// <summary>
-    /// Joins two clips with a transition across their cut. The clips must be on the same track, of the same type, and TOUCH (<c>left.End == right.Start</c>).
+    /// Joins two clips with a transition across their cut. The clips must be on the same track, both compatible 2D visual clips (or both audio), and TOUCH (<c>left.End == right.Start</c>).
     /// <paramref name="seconds"/> is the total length (half is taken from the end of the left clip, half from the start of the right one).
     /// </summary>
     public TransitionHandle Between(ClipHandle left, ClipHandle right, string name = "crossdissolve", double seconds = 1.0)
@@ -98,15 +98,15 @@ public sealed class TransitionsApi
             IReadOnlyList<TlTransition> added = TransitionCommands.Instance.ApplyForScript(def, [left.Clip], headOnly: false, Frames(seconds));
             TlTransition? between = added.FirstOrDefault(t => t.Type == TransitionType.Between);
             if (between == null)
-                throw new InvalidOperationException($"No transition could be put between clips #{left.Id} and #{right.Id} (they must be the same kind of 2D clip, or both audio). The '{def.Name}' look may already be there.");
+                throw new InvalidOperationException($"No transition could be put between clips #{left.Id} and #{right.Id} (both must be compatible 2D visual clips, or both audio). The '{def.Name}' look may already be there.");
             return new TransitionHandle(between);
         });
     }
 
-    /// <summary>Fades/animates the START of a clip with a transition. If another clip of the same type touches the start, the transition goes between the two instead.</summary>
+    /// <summary>Fades/animates the START of a clip with a transition. If another compatible clip touches the start, the transition goes between the two instead.</summary>
     public TransitionHandle In(ClipHandle clip, string name = "crossdissolve", double seconds = 1.0) => Edge(clip, name, seconds, true);
 
-    /// <summary>Fades/animates the END of a clip with a transition. If another clip of the same type touches the end, the transition goes between the two instead.</summary>
+    /// <summary>Fades/animates the END of a clip with a transition. If another compatible clip touches the end, the transition goes between the two instead.</summary>
     public TransitionHandle Out(ClipHandle clip, string name = "crossdissolve", double seconds = 1.0) => Edge(clip, name, seconds, false);
 
     /// <summary>A text animation (a transition-type preset of the Text Effects panel such as "Fade In", "Slide Up", "Typewriter") on the START of a Text clip.</summary>

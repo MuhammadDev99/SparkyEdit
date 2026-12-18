@@ -1,0 +1,16 @@
+{
+  "id": "impactflash",
+  "name": "Sapphire Impact Flash",
+  "description": "Rhythmic trailer/AMV impact hit combining radial zoom punch, chromatic burst, rotational kick, and exposure flash.",
+  "category": "Distort",
+  "shader": "impactflash.hlsl",
+  "params": [
+    { "name": "Flash Color", "type": "color", "default": [1.0, 0.92, 0.80, 1.0] },
+    { "name": "Amount",      "default": 75,  "min": 0,   "max": 150, "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Pulse Rate",  "default": 1.5, "min": 0.0, "max": 6.0, "step": 0.1, "unit": "Hz", "decimals": 1 },
+    { "name": "Zoom Punch",  "default": 55,  "min": 0,   "max": 150, "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Flash",       "default": 65,  "min": 0,   "max": 200, "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Chroma",      "default": 65,  "min": 0,   "max": 100, "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Twist",       "default": 12,  "min": -45, "max": 45,  "step": 1,   "unit": "°",  "decimals": 0 }
+  ]
+}

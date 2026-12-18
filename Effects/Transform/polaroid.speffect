@@ -1,0 +1,15 @@
+{
+  "id": "polaroid",
+  "name": "Polaroid Instant Frame",
+  "description": "Wraps the clip in an instant SX-70 Polaroid photo border with thick bottom margin, inner shadow, paper grain, and vintage color.",
+  "category": "Transform",
+  "shader": "polaroid.hlsl",
+  "params": [
+    { "name": "Frame Color",   "type": "color", "default": [0.96, 0.95, 0.92, 1.0] },
+    { "name": "Border Size",   "default": 12, "min": 3,   "max": 30,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Vintage Grade", "default": 55, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Inner Shadow",  "default": 45, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Paper Grain",   "default": 30, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Tilt",          "default": 0,  "min": -15, "max": 15,  "step": 1, "unit": "°", "decimals": 0 }
+  ]
+}

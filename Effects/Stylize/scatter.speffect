@@ -1,0 +1,15 @@
+{
+  "id": "scatter",
+  "name": "Scatter",
+  "description": "Explosive pixel and grain scatter dispersion for disintegration and glitch transitions.",
+  "category": "Stylize",
+  "shader": "scatter.hlsl",
+  "params": [
+    { "name": "Amount", "default": 35, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grain Size", "default": 2, "min": 1, "max": 24, "step": 1, "unit": "px", "decimals": 0 },
+    { "name": "Direction", "type": "dropdown", "choices": ["Omnidirectional", "Horizontal", "Vertical", "Radial Out"], "default": 0 },
+    { "name": "Fade Out", "default": 30, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Animate", "default": 0, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Seed", "default": 1, "min": 1, "max": 100, "step": 1, "decimals": 0 }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "id": "silkglowcc",
+  "name": "Silk Glow CC",
+  "description": "After Effects Quality CC look for Shorts and music edits: edge-preserving skin and surface smoothing, denoised edge crispness, dreamy Pro-Mist/Orton highlight bloom, glossy S-curve contrast, and skin-safe vibrance. Drop on an Adjustment Layer or clip.",
+  "category": "Stylize",
+  "shader": "silkglowcc.hlsl",
+  "passes": [
+    { "name": "smooth_h", "entry": "SmoothH", "scale": 1.0,   "input": "source" },
+    { "name": "smooth_v", "entry": "SmoothV", "scale": 1.0,   "input": "smooth_h" },
+    { "name": "bright",   "entry": "Bright",  "scale": 0.5,   "input": "smooth_v", "format": "r11g11b10f" },
+    { "name": "down1",    "entry": "Down",    "scale": 0.25,  "input": "bright",   "format": "r11g11b10f" },
+    { "name": "down2",    "entry": "Down",    "scale": 0.125, "input": "down1",    "format": "r11g11b10f" },
+    { "name": "up1",      "entry": "Up",      "scale": 0.25,  "input": "down2",    "extra": ["down1"], "format": "r11g11b10f" },
+    { "name": "final",    "entry": "Final",   "scale": 1.0,   "input": "source",   "extra": ["smooth_v", "bright", "up1"] }
+  ],
+  "params": [
+    {
+      "name": "Smooth",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Crispness",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Glow",
+      "default": 45,
+      "min": 0,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Glow Radius",
+      "default": 50,
+      "min": 10,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Vibrance",
+      "default": 25,
+      "min": -50,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

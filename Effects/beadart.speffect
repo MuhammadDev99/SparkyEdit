@@ -1,0 +1,36 @@
+{
+  "id": "beadart",
+  "name": "Bead Mosaic",
+  "description": "Transforms footage into glossy plastic fuse-beads with specular highlights and hollow centers.",
+  "category": "Stylize",
+  "shader": "beadart.hlsl",
+  "params": [
+    {
+      "name": "Bead Size",
+      "default": 14,
+      "min": 6,
+      "max": 40,
+      "step": 1,
+      "unit": "px",
+      "decimals": 0
+    },
+    {
+      "name": "Hole Size",
+      "default": 22,
+      "min": 0,
+      "max": 50,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Gloss Sheen",
+      "default": 50,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

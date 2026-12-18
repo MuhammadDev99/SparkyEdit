@@ -23,7 +23,7 @@ public sealed record ProjectPlan(int AssetId, int Frame, RenderScene Scene, IRea
     /// UI thread. The plan of <paramref name="project"/> at <paramref name="seconds"/> into it (the layer's SourceSeconds), or null when it cannot be drawn: no size, too deep,
     /// or it would play itself. <paramref name="exact"/>: export / capture (Auto Motion Blur waits for its measurement instead of using the last one).
     /// </summary>
-    public static ProjectPlan? Build(ProjectAsset project, double seconds, bool exact, int depth)
+    public static ProjectPlan? Build(SequenceAsset project, double seconds, bool exact, int depth, bool forceSmoothFrames = false)
     {
         Timeline timeline = project.Timeline;
         if (depth >= MaxDepth || timeline.Width <= 0 || timeline.Height <= 0)
@@ -33,6 +33,7 @@ public sealed record ProjectPlan(int AssetId, int Frame, RenderScene Scene, IRea
         double fps = Math.Max(1.0, timeline.FrameRate.ToFps());
         int last = Math.Max(0, project.DurationFrames - 1);
         int frame = Math.Clamp((int)Math.Floor(Math.Max(0.0, seconds) * fps + 1e-6), 0, last);
+        double subFrameSec = forceSmoothFrames ? Math.Clamp(seconds - frame / fps, 0.0, 1.0 / fps) : 0.0;
 
         ResolveResult resolved = ClipResolver.Resolve(timeline, frame);
         RenderScene scene;
@@ -53,18 +54,21 @@ public sealed record ProjectPlan(int AssetId, int Frame, RenderScene Scene, IRea
         hash.Add(timeline.Width);
         hash.Add(timeline.Height);
         hash.Add(SceneSettings.Version);
+        hash.Add(forceSmoothFrames);
         resolved.HashLightsInto(ref hash);
         bool cacheable = true;
 
         foreach (RenderLayer layer in scene.Layers)
         {
-            LayerSource source = LayerSource.From(layer.Source, preferProxy: !exact, depth + 1);
+            LayerSource source = LayerSource.From(layer.Source, preferProxy: !exact, depth + 1, forceSmoothFrames, subFrameSec);
             sources.Add(source);
 
             Clip clip = layer.Source.Clip;
             hash.Add(clip.Id);
             hash.Add(clip.Effects?.ContentHash ?? 0);
-            hash.Add(layer.Source.SourceSeconds);
+            hash.Add(SparkyEdit.PlaybackPipeline.SceneComposition.LinkResolver.SignatureOf(clip)); // a Link follows ANOTHER clip
+            hash.Add(source.OriginalPath, StringComparer.OrdinalIgnoreCase);
+            hash.Add(source.Seconds);
             hash.Add(layer.Opacity);
             hash.Add(layer.Model);
             hash.Add(layer.BlendMode);
@@ -75,6 +79,7 @@ public sealed record ProjectPlan(int AssetId, int Frame, RenderScene Scene, IRea
                 {
                     hash.Add(parent.Clip.Id);
                     hash.Add(parent.Clip.Effects?.ContentHash ?? 0);
+                    hash.Add(SparkyEdit.PlaybackPipeline.SceneComposition.LinkResolver.SignatureOf(parent.Clip));
                 }
             }
 

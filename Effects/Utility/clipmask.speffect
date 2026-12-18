@@ -1,0 +1,8 @@
+{
+  "id": "clipmask",
+  "name": "Mask",
+  "description": "Cuts the clip to a shape: the clip shows inside the mask and is transparent outside it, so the tracks below show through. Pick Rectangle, Ellipse or Custom (turn on Smooth Curve for organic shapes such as an egg) and drag the shape in the viewer. Feather softens the edge, Expansion grows or shrinks it, Invert cuts a hole instead. On a SEQUENCE clip the shape is measured in the sequence's frame, so every layer inside is cut by the same shape wherever it sits. Stack several Masks to intersect shapes, or invert one to subtract it.",
+  "category": "Utility",
+  "shader": "clipmask.hlsl",
+  "params": []
+}

@@ -44,7 +44,8 @@ internal static class McpMotion
                 "times": { "type": "array", "items": { "type": "number" }, "description": "Exact times in seconds instead of start / end / n (at most 16)." },
                 "cell_width": { "type": "integer", "description": "Width of one frame in pixels (default 480). Made smaller if the whole picture would be wider than 2400." },
                 "columns": { "type": "integer", "minimum": 1, "maximum": 8, "description": "Frames per row (default: all in one row up to 4, then 4 per row)." },
-                "use_proxy": { "type": "boolean", "description": "Use the lower resolution proxy media (faster). Default false." }
+                "use_proxy": { "type": "boolean", "description": "Use the lower resolution proxy media (faster). Default false." },
+                "show_beats": { "type": "boolean", "description": "Overlay an audio energy + beat-tick bar at the bottom when timeline has audio (default false)." }
               }
             }
             """,
@@ -118,11 +119,37 @@ internal static class McpMotion
         if (cells.Count == 0)
             return McpResult.Error("No frame could be rendered. " + string.Join(" ", notes));
 
-        byte[] rgb = StripComposer.Compose(cells, columns, out int w, out int h);
+        double first = frames[0] / fps, last = frames[^1] / fps;
+        BeatOverlay? beatOverlay = null;
+        if (Args.Bool(a, "show_beats") == true)
+        {
+            try
+            {
+                double bEnd = Math.Max(last, first + 0.5);
+                MixdownPlan? plan = await McpCreate.OnUiAsync(() => Task.FromResult(AudioHooks.PlanMixdown(first, bEnd)));
+                if (plan != null)
+                {
+                    MixdownResult mix = await Task.Run(() => AudioHooks.RenderMixdown(plan, ct), ct);
+                    if (mix.Mono.Length > 0)
+                    {
+                        BeatResult br = await Task.Run(() => BeatAnalysis.AnalyzeCached(mix.Mono, mix.SampleRate, new BeatOptions(EnergyStep: 0.1), mix.StartSeconds), ct);
+                        double[] energy = br.EnergyDb.Select(db => Math.Clamp((db + 60.0) / 60.0, 0.0, 1.0)).ToArray();
+                        beatOverlay = new BeatOverlay(first, bEnd, br.Beats, energy);
+                        if (br.Bpm is { } bpm)
+                            notes.Add($"Beat overlay: {bpm:0.#} BPM ({br.Beats.Length} beats).");
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                notes.Add("Beat overlay skipped: " + ex.Message);
+            }
+        }
+
+        byte[] rgb = StripComposer.Compose(cells, columns, out int w, out int h, beatOverlay);
         byte[] png = Png.EncodeRgb(rgb, w, h);
 
         var sb = new StringBuilder();
-        double first = frames[0] / fps, last = frames[^1] / fps;
         sb.Append(CultureInfo.InvariantCulture, $"Filmstrip of {cells.Count} frame(s), {Fmt(first)} s to {Fmt(last)} s, {size} each, {columns} per row, read left to right then down. Times are written above each frame: ");
         sb.Append(string.Join(", ", cells.Select(x => x.Label)));
         sb.Append('.');

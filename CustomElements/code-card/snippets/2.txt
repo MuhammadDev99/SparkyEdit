@@ -1,0 +1,13 @@
+@title: copilot-aurora.hlsl
+@badge: ✓  create_effect  →  Effects panel
+float4 Effect(EffectInput e) {
+    float2 p = (e.uv - 0.5) * float2(e.aspect, 1.0);
+    float t = e.time * e.values.y, a = saturate(e.values.x / 100.0);
+    float3 A = float3(0.1, 0.9, 0.6), B = float3(0.7, 0.3, 1.0), glow = 0;
+    for (int i = 0; i < 4; i++) {
+        float f = i, w = sin(p.x * (2.0 + f) + t + f * 1.7) * 0.18;
+        float band = exp(-abs(p.y + 0.15 - f * 0.08 - w) * 18.0);
+        glow += lerp(A, B, f / 3.0 + e.values.z) * band * 0.55;
+    }
+    return float4(e.color.rgb + glow * a, e.color.a);
+}

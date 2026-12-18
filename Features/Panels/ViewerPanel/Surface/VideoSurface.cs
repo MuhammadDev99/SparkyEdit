@@ -1,6 +1,10 @@
 namespace SparkyEdit.ViewerPanel;
 
+using SparkyEdit.Features;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using System.Collections.Generic;
@@ -42,7 +46,6 @@ public enum FrameReadResult
 /// Because it is a real window, Avalonia controls cannot be drawn over it: put text next to it, not on top. On-screen controls are therefore drawn
 /// by the renderer itself (<see cref="SetOverlay"/>) and the mouse is read from the window directly (<see cref="OnPress"/> and friends).
 /// </summary>
-[SupportedOSPlatform("windows")]
 public sealed class VideoSurface : NativeControlHost
 {
     private IntPtr _hwnd = IntPtr.Zero;
@@ -51,6 +54,9 @@ public sealed class VideoSurface : NativeControlHost
     public IntPtr WindowHandle => _hwnd;
     private IPreviewRenderer? _renderer;
     private uint _pixelW, _pixelH;
+    private volatile int _linuxPixelW, _linuxPixelH;
+    private uint _swapW, _swapH; // size the swap chain was last given (render thread). Linux with a LinuxRenderChild: the oversized window, larger than _pixelW/_pixelH
+    private SparkyEdit.Features.LinuxRenderChild? _renderChild; // Linux: the oversized X window the swap chain presents into (see LinuxRenderChild); null = _hwnd itself
 
     public SurfaceState State { get; private set; } = SurfaceState.Pending;
     public string? FailureReason { get; private set; }
@@ -59,7 +65,9 @@ public sealed class VideoSurface : NativeControlHost
     public string BackendName { get; private set; } = string.Empty;
 
     /// <summary>Name of the GPU that decodes (cached when the renderer starts, so the UI thread never has to ask the decoder service); empty until ready.</summary>
-    public string DecoderName { get; private set; } = string.Empty;
+    private string _decoderDevice = string.Empty;
+    /// <summary>The decoder line of the viewer's overlay: the LIVE state of every video being decoded (which ones are on NVDEC direct and which fell back), not a name fixed at start-up.</summary>
+    public string DecoderName => SparkyEdit.PlaybackPipeline.VideoAndImageDecoding.VideoDecoderService.Instance.DecoderStatusText(_decoderDevice);
 
     /// <summary>Raised on the UI thread when <see cref="State"/> changes.</summary>
     public event Action? StateChanged;
@@ -87,8 +95,22 @@ public sealed class VideoSurface : NativeControlHost
         get
         {
             IntPtr hwnd = _hwnd;
-            if (hwnd != IntPtr.Zero && GetClientRect(hwnd, out RECT rect))
+            if (hwnd == IntPtr.Zero)
+                return (0, 0);
+            if (OperatingSystem.IsWindows() && GetClientRect(hwnd, out RECT rect))
                 return (Math.Max(0, rect.right - rect.left), Math.Max(0, rect.bottom - rect.top));
+            if (OperatingSystem.IsLinux())
+            {
+                int cw = _linuxPixelW, ch = _linuxPixelH;
+                if (cw > 0 && ch > 0)
+                    return (cw, ch);
+                if (SparkyEdit.Features.LinuxX11.TryGetWindowSize(hwnd, out int w, out int h))
+                {
+                    _linuxPixelW = w;
+                    _linuxPixelH = h;
+                    return (w, h);
+                }
+            }
             return (0, 0);
         }
     }
@@ -99,7 +121,9 @@ public sealed class VideoSurface : NativeControlHost
         get
         {
             IntPtr hwnd = _hwnd;
-            return hwnd != IntPtr.Zero && GetDpiForWindow(hwnd) is uint dpi and > 0 ? dpi / 96f : 1f;
+            if (OperatingSystem.IsWindows())
+                return (hwnd != IntPtr.Zero && GetDpiForWindow(hwnd) is uint dpi and > 0 ? dpi / 96f : 1f) * (float)UiScale.Of(this); // x the interface scale: the layout size is in unscaled units
+            return (float)((TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0) * UiScale.Of(this));
         }
     }
 
@@ -156,7 +180,11 @@ public sealed class VideoSurface : NativeControlHost
 
             double hz = 0;
             IntPtr hwnd = _hwnd;
-            if (hwnd != IntPtr.Zero)
+            if (OperatingSystem.IsLinux())
+            {
+                SparkyEdit.Features.LinuxX11.TryGetMonitorRefreshRate(hwnd, out hz);
+            }
+            else if (OperatingSystem.IsWindows() && hwnd != IntPtr.Zero)
             {
                 IntPtr dc = GetDC(hwnd);
                 if (dc != IntPtr.Zero)
@@ -188,9 +216,14 @@ public sealed class VideoSurface : NativeControlHost
             Volatile.Write(ref _redrawQueued, 0);
             if (_renderer == null || State != SurfaceState.Ready)
                 return;
-            ApplyWantedOverlay();
-            SyncSizeFromWindow();
-            _renderer.Redraw();
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            using (SparkyEdit.Dev.Perf.PerfRecorder.Span("Viewer.RedrawOverlay"))
+            {
+                ApplyWantedOverlay();
+                SyncSizeFromWindow();
+                _renderer.Redraw();
+            }
+            SparkyEdit.Dev.Perf.PerfRecorder.Frame("Viewer.RedrawOverlay", System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
         });
     }
 
@@ -204,6 +237,9 @@ public sealed class VideoSurface : NativeControlHost
 
     /// <summary>false for a surface that only mirrors (the scene viewer): its frames are not published.</summary>
     public bool PublishesFrames { get; set; } = true;
+
+    /// <summary>Which panel owns keyboard focus when this surface is pressed.</summary>
+    public AppPanel FocusPanel { get; set; } = AppPanel.Viewport;
 
     /// <summary>
     /// PLAYBACK ENGINE (any thread): uploads an imported 3D model to this viewer's renderer as its own small render thread job, ahead of the clip that draws it,
@@ -332,7 +368,13 @@ public sealed class VideoSurface : NativeControlHost
         if (!_captured)
             return;
         _captured = false;
-        ReleaseCapture();
+        if (OperatingSystem.IsWindows())
+            ReleaseCapture();
+        else if (OperatingSystem.IsLinux() && _buttonCapture == 0)
+        {
+            _linuxCapturedPointer?.Capture(null);
+            _linuxCapturedPointer = null;
+        }
     }
 
     /// <summary>
@@ -344,11 +386,19 @@ public sealed class VideoSurface : NativeControlHost
         if (_captured || _hwnd == IntPtr.Zero)
             return;
         _captured = true;
-        SetCapture(_hwnd);
+        if (OperatingSystem.IsWindows())
+            SetCapture(_hwnd);
+        else if (OperatingSystem.IsLinux() && _lastLinuxPointer != null)
+        {
+            _linuxCapturedPointer = _lastLinuxPointer;
+            _lastLinuxPointer.Capture(this);
+        }
     }
 
     private bool _captured;
     private bool _trackingLeave;
+    private IPointer? _linuxCapturedPointer;
+    private IPointer? _lastLinuxPointer;
 
     private static SurfacePointer PointerOf(IntPtr wParam, IntPtr lParam)
     {
@@ -408,11 +458,16 @@ public sealed class VideoSurface : NativeControlHost
         {
             if (State != SurfaceState.Ready || _renderer == null)
                 return;
-            SyncSizeFromWindow();
-            _renderer.Clear();
-            _canvasBlank = true;
-            if (PublishesFrames)
-                FramePresented?.Invoke(null, Array.Empty<RenderItem>());
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            using (SparkyEdit.Dev.Perf.PerfRecorder.Span("Viewer.Clear"))
+            {
+                SyncSizeFromWindow();
+                _renderer.Clear();
+                _canvasBlank = true;
+                if (PublishesFrames)
+                    FramePresented?.Invoke(null, Array.Empty<RenderItem>());
+            }
+            SparkyEdit.Dev.Perf.PerfRecorder.Frame("Viewer.Clear", System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
         });
     }
 
@@ -428,11 +483,14 @@ public sealed class VideoSurface : NativeControlHost
         long probeWaitFrom = LockProbe.On ? Stopwatch.GetTimestamp() : 0;
         DecodeSummary decoded = default;
         long hitchQueued = Stopwatch.GetTimestamp();
+        long devQueued = SparkyEdit.Dev.DevProbe.Begin(); // dev benchmark only: where the time of one scrub frame goes (hop to the render thread / decode / draw + submit)
         double hitchQueueMs = 0, hitchDecodeMs = 0, hitchDrawMs = 0;
         bool result = RenderThread.Invoke(() =>
         {
+            SparkyEdit.Dev.DevProbe.End("viewer.job-hop (worker -> render thread, until it runs)", devQueued);
             hitchQueueMs = HitchLog.Ms(hitchQueued);   // how long this job waited for the render thread (another job was running: Scene Viewer, an upload, a readback...)
             long hitchStart = Stopwatch.GetTimestamp();
+            long devJobStart = SparkyEdit.Dev.DevProbe.Begin();
             long probeInside = LockProbe.On ? Stopwatch.GetTimestamp() : 0;
             decoded = default;
             if (_renderer == null || State != SurfaceState.Ready)
@@ -445,7 +503,9 @@ public sealed class VideoSurface : NativeControlHost
             TextRasterizer.AllowStaleOnThisThread = asyncPresent;
             decoded = LayerDecoder.DecodeScene(scene, sources, items, keepLoadingStills: true, renderer: _renderer); // the viewer: a text being typed keeps its old picture until the new one is loaded
             hitchDecodeMs = HitchLog.Ms(hitchStart);
+            SparkyEdit.Dev.DevProbe.End("viewer.job-decode (DecodeScene)", devJobStart);
             long hitchDrawStart = Stopwatch.GetTimestamp();
+            long devDrawStart = SparkyEdit.Dev.DevProbe.Begin();
             long probeDecoded = LockProbe.On ? Stopwatch.GetTimestamp() : 0;
             if (stillWanted != null && !stillWanted())
                 return false;
@@ -478,6 +538,7 @@ public sealed class VideoSurface : NativeControlHost
                     asyncRenderer!.SetAsyncPresent(false);
             }
             hitchDrawMs = HitchLog.Ms(hitchDrawStart);
+            SparkyEdit.Dev.DevProbe.End("viewer.job-draw (Render + submit)", devDrawStart);
             _canvasBlank = IsBlankScene(scene, items);
             _shownScene = scene;
             _shownSources = [.. sources]; // what the viewer shows now, so a background read (Track) can put it back on the canvas
@@ -508,6 +569,8 @@ public sealed class VideoSurface : NativeControlHost
             HitchLog.Write("Slow frame job", $"total {hitchTotal:F1} ms = waited for the render thread {hitchQueueMs:F1} + decode/prepare {hitchDecodeMs:F1} + draw/present {hitchDrawMs:F1}{present}; "
                 + $"{scene.Layers.Count} layers; async present {asyncPresent}");
         }
+        if (result)
+            SparkyEdit.Dev.Perf.PerfRecorder.Frame("Viewer.DecodeAndPresent", Stopwatch.GetElapsedTime(hitchQueued).TotalMilliseconds);
         return result;
     }
 
@@ -693,6 +756,31 @@ public sealed class VideoSurface : NativeControlHost
         return ok;
     }
 
+    public void SetCaptureBackBuffer(bool enabled)
+    {
+        RenderThread.Invoke(() =>
+        {
+            if (_renderer is DiligentRenderer renderer && State == SurfaceState.Ready)
+                renderer.SetCaptureBackBuffer(enabled);
+        });
+    }
+
+    public bool TryCopyBackBuffer(ref byte[]? bgra, out int width, out int height)
+    {
+        byte[]? buffer = bgra;
+        int w = 0, h = 0;
+        bool ok = RenderThread.Invoke(() =>
+        {
+            if (_renderer is not DiligentRenderer renderer || State != SurfaceState.Ready)
+                return false;
+            return renderer.TryReadBackBuffer(ref buffer, out w, out h);
+        });
+        bgra = buffer;
+        width = w;
+        height = h;
+        return ok;
+    }
+
     private static bool FillBlack(DiligentRenderer renderer, ref byte[]? bgra, RenderScene? scene, out int width, out int height, out string? error)
     {
         error = null;
@@ -723,13 +811,41 @@ public sealed class VideoSurface : NativeControlHost
     private bool SyncSizeFromWindow()
     {
         IntPtr hwnd = _hwnd;
-        if (_renderer == null || hwnd == IntPtr.Zero || !GetClientRect(hwnd, out RECT rect))
+        if (_renderer == null || hwnd == IntPtr.Zero)
             return false;
-        int w = rect.right - rect.left;
-        int h = rect.bottom - rect.top;
-        if (w <= 0 || h <= 0 || ((uint)w == _pixelW && (uint)h == _pixelH))
+        int w = 0, h = 0;
+        if (OperatingSystem.IsWindows())
+        {
+            if (!GetClientRect(hwnd, out RECT rect))
+                return false;
+            w = rect.right - rect.left;
+            h = rect.bottom - rect.top;
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            w = _linuxPixelW;
+            h = _linuxPixelH;
+            if ((w <= 0 || h <= 0) && !SparkyEdit.Features.LinuxX11.TryGetWindowSize(hwnd, out w, out h))
+                return false;
+        }
+        if (w <= 0 || h <= 0)
             return false;
-        _renderer.Resize((uint)w, (uint)h);
+        // With an oversized window (Linux) the swap chain keeps the window's size and only the visible part changes: no swap chain resize while a panel is dragged
+        SparkyEdit.Features.LinuxRenderChild? child = _renderChild;
+        (uint sw, uint sh) = child != null ? child.AllocSize : ((uint)w, (uint)h);
+        bool swapChanged = sw != _swapW || sh != _swapH;
+        if (!swapChanged && (uint)w == _pixelW && (uint)h == _pixelH)
+            return false;
+        if (swapChanged)
+        {
+            long probe = SparkyEdit.Dev.DevProbe.Begin();
+            _renderer.Resize(sw, sh);
+            SparkyEdit.Dev.DevProbe.End("viewer.swapchain-resize (render thread)", probe);
+            _swapW = sw;
+            _swapH = sh;
+        }
+        if (child != null && _renderer is DiligentRenderer output)
+            output.SetOutputSize((uint)w, (uint)h);
         _pixelW = (uint)w;
         _pixelH = (uint)h;
         return true;
@@ -742,11 +858,21 @@ public sealed class VideoSurface : NativeControlHost
         if (_renderer != null)
             return true;
 
+        SyncLinuxNativeBounds();
         (uint w, uint h) = NativeSize();
+        SparkyEdit.Features.LinuxRenderChild? child = _renderChild;
+        (uint sw, uint sh) = child != null ? child.AllocSize : (w, h);
         IPreviewRenderer renderer = CreateRenderer();
         try
         {
-            renderer.Initialize(_hwnd, w, h);
+            if (!OperatingSystem.IsWindows() && renderer is DiligentRenderer dr)
+            {
+                dr.Initialize(SparkyEdit.Features.LinuxX11.Display, child?.Xid ?? _hwnd, sw, sh);
+                if (child != null)
+                    dr.SetOutputSize(w, h);
+            }
+            else
+                renderer.Initialize(_hwnd, w, h);
         }
         catch (Exception ex)
         {
@@ -768,6 +894,8 @@ public sealed class VideoSurface : NativeControlHost
             _rendererOverlay = null;
             _pixelW = w;
             _pixelH = h;
+            _swapW = sw;
+            _swapH = sh;
         });
         lock (s_liveSurfaces)
         {
@@ -775,8 +903,10 @@ public sealed class VideoSurface : NativeControlHost
                 s_liveSurfaces.Add(this);
         }
         BackendName = renderer.Name;
-        DecoderName = SparkyEdit.PlaybackPipeline.VideoAndImageDecoding.VideoDecoderService.Instance.GpuName ?? string.Empty; // already started by the renderer: no wait
+        _decoderDevice = SparkyEdit.PlaybackPipeline.VideoAndImageDecoding.VideoDecoderService.Instance.GpuName ?? string.Empty; // already started by the renderer: no wait
         SetState(SurfaceState.Ready, null);
+        if (OperatingSystem.IsLinux())
+            (_settle ??= new SparkyEdit.Features.SettleRedraw(RedrawSettled)).Kick(); // first frames of a fresh window can be lost
         return true;
     }
 
@@ -792,44 +922,395 @@ public sealed class VideoSurface : NativeControlHost
 
     private (uint Width, uint Height) NativeSize()
     {
-        if (_hwnd != IntPtr.Zero && GetClientRect(_hwnd, out RECT rect))
+        if (_hwnd != IntPtr.Zero)
         {
-            int w = rect.right - rect.left;
-            int h = rect.bottom - rect.top;
-            if (w > 0 && h > 0)
-                return ((uint)w, (uint)h);
+            if (OperatingSystem.IsWindows() && GetClientRect(_hwnd, out RECT rect))
+            {
+                int w = rect.right - rect.left;
+                int h = rect.bottom - rect.top;
+                if (w > 0 && h > 0)
+                    return ((uint)w, (uint)h);
+            }
+            else if (OperatingSystem.IsLinux() && SparkyEdit.Features.LinuxX11.TryGetWindowSize(_hwnd, out int lw, out int lh))
+            {
+                return ((uint)lw, (uint)lh);
+            }
         }
 
-        double scale = _hwnd != IntPtr.Zero && GetDpiForWindow(_hwnd) is uint dpi and > 0 ? dpi / 96.0 : 1.0;
+        double scale = PixelScale;
         return ((uint)Math.Max(1, (int)Math.Round(Bounds.Width * scale)), (uint)Math.Max(1, (int)Math.Round(Bounds.Height * scale)));
     }
 
     #region Native window
+
+    private TopLevel? _linuxTopLevel;
+    private SparkyEdit.Features.SettleRedraw? _settle; // repairs a first frame lost while the X11 window was still settling
+
+    /// <summary>
+    /// A dock operation destroys and re-creates this native window; the first frames can be drawn before the X11 window is mapped,
+    /// moved and sized, and are then lost (black until a scrub). Called a few times right after that: draws the current picture again.
+    /// </summary>
+    private void RedrawSettled()
+    {
+        if (!OperatingSystem.IsLinux() || _hwnd == IntPtr.Zero)
+            return;
+
+        UpdateLinuxCachedSize(authoritative: true); // the settle pass exists to catch a window that is not where we think it is: ask the server
+        RenderThread.Post(() =>
+        {
+            if (_renderer != null && State == SurfaceState.Ready && !_presenterOwns)
+            {
+                SyncSizeFromWindow();
+                _renderer.Redraw();
+            }
+        });
+    }
+
+    /// <param name="authoritative">Ask the X server for the real window size (a synchronous round trip). Layout passes leave it false: they run many times per frame while a panel is
+    /// being dragged, and the size <see cref="SparkyEdit.Features.LinuxX11.SyncControlHost"/> just gave the window is the size it has.</param>
+    private void UpdateLinuxCachedSize(bool authoritative = false)
+    {
+        if (!OperatingSystem.IsLinux() || _hwnd == IntPtr.Zero)
+            return;
+        if (!authoritative && SparkyEdit.Features.LinuxX11.TryGetLastHostSize(_hwnd, out int cw, out int ch))
+        {
+            _linuxPixelW = cw;
+            _linuxPixelH = ch;
+            return;
+        }
+        if (SparkyEdit.Features.LinuxX11.TryGetWindowSize(_hwnd, out int w, out int h))
+        {
+            _linuxPixelW = w;
+            _linuxPixelH = h;
+            return;
+        }
+        double scale = ((_linuxTopLevel ?? TopLevel.GetTopLevel(this))?.RenderScaling ?? 1.0) * UiScale.Of(this);
+        int bw = (int)Math.Round(Bounds.Width * scale);
+        int bh = (int)Math.Round(Bounds.Height * scale);
+        if (bw > 0 && bh > 0)
+        {
+            _linuxPixelW = bw;
+            _linuxPixelH = bh;
+        }
+    }
+
+    private void SyncLinuxNativeBounds()
+    {
+        if (!OperatingSystem.IsLinux() || _hwnd == IntPtr.Zero)
+            return;
+        bool changed = SparkyEdit.Features.LinuxX11.SyncControlHost(this, _hwnd);
+        UpdateLinuxCachedSize();
+        if (_linuxPixelW > 0 && _linuxPixelH > 0)
+        {
+            (int capW, int capH) = SparkyEdit.Features.LinuxRenderChild.TopLevelPixels(this);
+            if (_renderChild == null && _renderer == null && SparkyEdit.Features.LinuxRenderChild.Enabled)
+                _renderChild = SparkyEdit.Features.LinuxRenderChild.Create(_hwnd, _linuxPixelW, _linuxPixelH, capW, capH); // before the renderer: its swap chain belongs to this window
+            else if (_renderChild != null && _renderChild.Update(_linuxPixelW, _linuxPixelH, capW, capH))
+                changed = true; // outgrown (or the top level shrank): the swap chain must follow the new window size
+        }
+        // The cached size can differ from the swapchain even when the host window itself did not move (layout settled after the renderer was created)
+        bool sizeStale = _linuxPixelW > 0 && _linuxPixelH > 0 && ((uint)_linuxPixelW != _pixelW || (uint)_linuxPixelH != _pixelH);
+        if ((changed || sizeStale) && _renderer != null && !_presenterOwns)
+        {
+            // Same as WM_SIZE on Windows: resize the swapchain, then draw the current picture again. Resizing clears / misplaces the back buffer,
+            // so without the redraw the viewer stays stale (wrong size, black) until something else repaints it, e.g. a scrub.
+            (_settle ??= new SparkyEdit.Features.SettleRedraw(RedrawSettled)).Kick(); // and again a few times: the window may still be settling
+
+            // Coalesced, as the WM_SIZE path on Windows is: while a panel is dragged this runs on every layout pass, and each queued job is a swapchain resize (a wait for the
+            // GPU) plus a full frame. Queued one per pass they pile up on the render thread and the viewer falls behind the pointer. Now at most one is waiting, and it reads the
+            // newest size when it runs, so a burst of size changes costs one resize.
+            if (Interlocked.Exchange(ref _linuxResizeQueued, 1) == 0)
+            {
+                RenderThread.Post(() =>
+                {
+                    Volatile.Write(ref _linuxResizeQueued, 0); // before reading the size: a change that lands from here on queues the next job
+                    using (SparkyEdit.Dev.Perf.PerfRecorder.Span("Viewer.NativeResize")) // swapchain resize + redraw: what one step of a panel drag costs the render thread
+                    {
+                        if (_renderer != null && State == SurfaceState.Ready && !_presenterOwns && SyncSizeFromWindow())
+                            _renderer.Redraw();
+                    }
+                });
+            }
+        }
+    }
+
+    private int _linuxResizeQueued;
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (OperatingSystem.IsLinux())
+            SyncLinuxNativeBounds();
+    }
+
+    private void OnLinuxLayoutUpdated(object? sender, EventArgs e) => SyncLinuxNativeBounds();
+    private void OnLinuxScalingChanged(object? sender, EventArgs e) => SyncLinuxNativeBounds();
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        if (OperatingSystem.IsLinux())
+            context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+    }
+
+    private SurfacePointer PointerOfLinux(PointerEventArgs e)
+    {
+        Point pos = e.GetPosition(this);
+        double scale = ((_linuxTopLevel ?? TopLevel.GetTopLevel(this))?.RenderScaling ?? 1.0) * UiScale.Of(this);
+        KeyModifiers mods = e.KeyModifiers;
+        return new SurfacePointer(
+            (float)(pos.X * scale),
+            (float)(pos.Y * scale),
+            (mods & KeyModifiers.Shift) != 0,
+            (mods & KeyModifiers.Control) != 0,
+            (mods & KeyModifiers.Alt) != 0);
+    }
+
+    private void ApplyLinuxCursor()
+    {
+        Cursor = CursorShape switch
+        {
+            ViewerCursor.Arrow => null,
+            ViewerCursor.SizeNwSe => new Cursor(StandardCursorType.TopLeftCorner),
+            ViewerCursor.SizeNeSw => new Cursor(StandardCursorType.TopRightCorner),
+            ViewerCursor.SizeNs => new Cursor(StandardCursorType.SizeNorthSouth),
+            ViewerCursor.SizeWe => new Cursor(StandardCursorType.SizeWestEast),
+            ViewerCursor.Rotate => new Cursor(StandardCursorType.Hand),
+            ViewerCursor.Cross => new Cursor(StandardCursorType.Cross),
+            _ => new Cursor(StandardCursorType.SizeAll),
+        };
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerPressed(e);
+            return;
+        }
+
+        _lastLinuxPointer = e.Pointer;
+        PointerUpdateKind kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (kind == PointerUpdateKind.LeftButtonPressed)
+        {
+            Guard(() => SparkyContext.FocusedPanel = FocusPanel);
+            if (OnPress is { } press)
+            {
+                SurfacePointer pointer = PointerOfLinux(e);
+                bool take = false;
+                Guard(() => take = press(pointer));
+                if (take)
+                {
+                    _captured = true;
+                    _linuxCapturedPointer = e.Pointer;
+                    e.Pointer.Capture(this);
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
+        else if ((kind == PointerUpdateKind.RightButtonPressed || kind == PointerUpdateKind.MiddleButtonPressed) && OnButton is { } buttonDown)
+        {
+            int button = kind == PointerUpdateKind.RightButtonPressed ? 1 : 2;
+            Guard(() => SparkyContext.FocusedPanel = FocusPanel);
+            SurfacePointer pointer = PointerOfLinux(e);
+            _buttonCapture |= 1 << button;
+            _linuxCapturedPointer = e.Pointer;
+            e.Pointer.Capture(this);
+            Guard(() => buttonDown(button, true, pointer));
+            e.Handled = true;
+            return;
+        }
+
+        base.OnPointerPressed(e);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerMoved(e);
+            return;
+        }
+
+        _lastLinuxPointer = e.Pointer;
+        if (OnMove is { } move)
+        {
+            SurfacePointer pointer = PointerOfLinux(e);
+            Guard(() => move(pointer));
+            if (CursorShape != _lastMoveShape)
+            {
+                _lastMoveShape = CursorShape;
+                ApplyLinuxCursor();
+            }
+        }
+        base.OnPointerMoved(e);
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerReleased(e);
+            return;
+        }
+
+        PointerUpdateKind kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (kind == PointerUpdateKind.LeftButtonReleased && _captured)
+        {
+            _captured = false;
+            if (_buttonCapture == 0)
+            {
+                _linuxCapturedPointer?.Capture(null);
+                _linuxCapturedPointer = null;
+            }
+            if (OnRelease is { } release)
+            {
+                SurfacePointer pointer = PointerOfLinux(e);
+                Guard(() => release(pointer));
+            }
+            e.Handled = true;
+            return;
+        }
+        if (kind == PointerUpdateKind.RightButtonReleased || kind == PointerUpdateKind.MiddleButtonReleased)
+        {
+            int button = kind == PointerUpdateKind.RightButtonReleased ? 1 : 2;
+            if ((_buttonCapture & (1 << button)) != 0)
+            {
+                _buttonCapture &= ~(1 << button);
+                if (_buttonCapture == 0 && !_captured)
+                {
+                    _linuxCapturedPointer?.Capture(null);
+                    _linuxCapturedPointer = null;
+                }
+                if (OnButton is { } buttonUp)
+                {
+                    SurfacePointer pointer = PointerOfLinux(e);
+                    Guard(() => buttonUp(button, false, pointer));
+                }
+                e.Handled = true;
+                return;
+            }
+        }
+
+        base.OnPointerReleased(e);
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerWheelChanged(e);
+            return;
+        }
+
+        if (OnWheel is { } wheel)
+        {
+            SurfacePointer pointer = PointerOfLinux(e);
+            Guard(() => wheel((float)e.Delta.Y, pointer));
+            e.Handled = true;
+            return;
+        }
+
+        base.OnPointerWheelChanged(e);
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerExited(e);
+            return;
+        }
+
+        if (!_captured && _buttonCapture == 0 && OnLeave is { } leave)
+            Guard(leave);
+
+        base.OnPointerExited(e);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerCaptureLost(e);
+            return;
+        }
+
+        _linuxCapturedPointer = null;
+        if (_buttonCapture != 0)
+        {
+            int held = _buttonCapture;
+            _buttonCapture = 0;
+            if (OnButton is { } buttonLost)
+            {
+                for (int b = 1; b <= 2; b++)
+                {
+                    if ((held & (1 << b)) != 0)
+                    {
+                        int which = b;
+                        Guard(() => buttonLost(which, false, default));
+                    }
+                }
+            }
+        }
+        if (_captured)
+        {
+            _captured = false;
+            if (OnCaptureLost is { } lost)
+                Guard(lost);
+        }
+
+        base.OnPointerCaptureLost(e);
+    }
 
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
     {
         IPlatformHandle handle = base.CreateNativeControlCore(parent);
         _hwnd = handle.Handle;
 
-        _wndProcDelegate = HookWndProc;
-        _prevWndProc = SetWindowLongPtr(_hwnd, GWLP_WNDPROC, Marshal.GetFunctionPointerForDelegate(_wndProcDelegate));
+        if (OperatingSystem.IsWindows())
+        {
+            _wndProcDelegate = HookWndProc;
+            _prevWndProc = SetWindowLongPtr(_hwnd, GWLP_WNDPROC, Marshal.GetFunctionPointerForDelegate(_wndProcDelegate));
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            LayoutUpdated += OnLinuxLayoutUpdated;
+            _linuxTopLevel = TopLevel.GetTopLevel(this);
+            if (_linuxTopLevel != null)
+                _linuxTopLevel.ScalingChanged += OnLinuxScalingChanged;
+            SyncLinuxNativeBounds();
+        }
 
-        // Start Direct3D as soon as the window exists, so the viewer can switch to the GPU path
+        // Start renderer as soon as the window exists
         Dispatcher.UIThread.Post(() => EnsureRenderer(), DispatcherPriority.Loaded);
         return handle;
     }
 
     protected override void DestroyNativeControlCore(IPlatformHandle control)
     {
-        if (_prevWndProc != IntPtr.Zero)
+        if (OperatingSystem.IsWindows() && _prevWndProc != IntPtr.Zero)
         {
             SetWindowLongPtr(_hwnd, GWLP_WNDPROC, _prevWndProc);
             _prevWndProc = IntPtr.Zero;
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            _settle?.Cancel();
+            LayoutUpdated -= OnLinuxLayoutUpdated;
+            if (_linuxTopLevel != null)
+            {
+                _linuxTopLevel.ScalingChanged -= OnLinuxScalingChanged;
+                _linuxTopLevel = null;
+            }
         }
 
         _presenterOwns = false;
         _captured = false;
         _buttonCapture = 0;
+        _linuxCapturedPointer = null;
+        _lastLinuxPointer = null;
         _wrapX = _wrapY = 0;
         _trackingLeave = false;
         lock (s_liveSurfaces)
@@ -843,7 +1324,11 @@ public sealed class VideoSurface : NativeControlHost
             _rendererOverlay = null;
             _hwnd = IntPtr.Zero;
             _pixelW = _pixelH = 0;
+            _swapW = _swapH = 0;
+            _linuxPixelW = _linuxPixelH = 0;
         });
+        _renderChild?.Destroy(); // after the renderer (and its swap chain) is gone
+        _renderChild = null;
         BackendName = string.Empty;
         if (State == SurfaceState.Ready)
             State = SurfaceState.Pending;
@@ -909,7 +1394,7 @@ public sealed class VideoSurface : NativeControlHost
             case WM_LBUTTONDOWN:
                 // The window is native, so Avalonia never sees this press: tell the app that the viewport owns the keyboard now (the shortcuts of
                 // every other panel go quiet, see SparkyContext.FocusedPanel)
-                Guard(() => SparkyContext.FocusedPanel = AppPanel.Viewport);
+                Guard(() => SparkyContext.FocusedPanel = FocusPanel);
                 if (OnPress is { } press)
                 {
                     SurfacePointer pointer = PointerOf(wParam, lParam);
@@ -965,7 +1450,7 @@ public sealed class VideoSurface : NativeControlHost
                 if (OnButton is { } buttonDown)
                 {
                     int button = msg == WM_RBUTTONDOWN ? 1 : 2;
-                    Guard(() => SparkyContext.FocusedPanel = AppPanel.Viewport);
+                    Guard(() => SparkyContext.FocusedPanel = FocusPanel);
                     SurfacePointer pointer = PointerOf(wParam, lParam);
                     _buttonCapture |= 1 << button;
                     SetCapture(hWnd);

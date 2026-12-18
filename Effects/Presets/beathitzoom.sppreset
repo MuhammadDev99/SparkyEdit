@@ -1,0 +1,40 @@
+{
+  "id": "beathitzoom",
+  "name": "Beat Hit Zoom",
+  "description": "Punchy beat-drop zoom + 16 Hz linear exposure flicker (Whip Zoom + Flicker).",
+  "effects": [
+    {
+      "id": "fx.whipzoom",
+      "params": [
+        {
+          "key": "zoom",
+          "value": 100,
+          "keys": [
+            { "frame": 0, "value": 165, "out": "Smooth" },
+            { "frame": 16, "value": 100, "out": "Linear" }
+          ]
+        },
+        {
+          "key": "rotation",
+          "value": 0,
+          "keys": [
+            { "frame": 0, "value": 8, "out": "Smooth" },
+            { "frame": 16, "value": 0, "out": "Linear" }
+          ]
+        },
+        { "key": "motionblur", "value": 50 },
+        { "key": "chromatic", "value": 35 },
+        { "key": "edgemode", "value": 0 }
+      ]
+    },
+    {
+      "id": "fx.flicker",
+      "params": [
+        { "key": "intensity", "value": 45 },
+        { "key": "speed", "value": 16 },
+        { "key": "sharpness", "value": 55 },
+        { "key": "flashbright", "value": 65 }
+      ]
+    }
+  ]
+}

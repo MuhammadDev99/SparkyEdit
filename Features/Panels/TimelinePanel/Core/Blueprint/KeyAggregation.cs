@@ -1,3 +1,4 @@
+using SparkyEdit.EffectsPanel;
 using System;
 using System.Collections.Generic;
 
@@ -21,7 +22,7 @@ namespace SparkyEdit.TimelinePanel.Core;
 public static class KeyAggregation
 {
     /// <summary>The clip-local time t lies on one of the clip's own frames (the clip is long enough to reach it).</summary>
-    public static bool Covers(Clip clip, int t) => t >= 0 && t < clip.Duration;
+    public static bool Covers(Clip clip, int t) => t >= 0 && t < SpeedRamp.KeyDurationOf(clip);
 
     /// <summary>The clip the playhead is measured against: the first selected clip the playhead is inside, else the first selected clip.</summary>
     public static Clip? Reference(IReadOnlyList<Clip> targets, int playhead)
@@ -43,11 +44,11 @@ public static class KeyAggregation
         Reference(targets, playhead) is { } reference ? reference.Start + t : t;
 
     /// <summary>Length of the longest target: the lanes' time range.</summary>
-    public static int LongestDuration(IReadOnlyList<Clip> targets)
+    public static int LongestDuration(IReadOnlyList<Clip> targets, bool followRampLength = false)
     {
         int longest = 0;
         foreach (Clip clip in targets)
-            longest = Math.Max(longest, clip.Duration);
+            longest = Math.Max(longest, followRampLength ? clip.Duration : SpeedRamp.BaseDurationOf(clip));
         return longest;
     }
 
@@ -57,6 +58,8 @@ public static class KeyAggregation
         var all = new List<Clip>(targets.Count);
         var unlocked = new List<Clip>(targets.Count);
         EffectDef? def = EffectRegistry.Find(fx.DefId);
+        if (def != null && fx.Instance != 0)
+            def = def with { Instance = fx.Instance };
         if (def != null)
         {
             foreach (Clip clip in targets)
@@ -109,7 +112,7 @@ public static class KeyAggregation
                 continue;
             foreach (Keyframe k in ClipEffects.KeysOf(clip.Effects, fx, key))
             {
-                if (k.Frame >= 0 && k.Frame < clip.Duration)
+                if (Covers(clip, k.Frame))
                     frames.Add(k.Frame);
             }
         }
@@ -150,7 +153,7 @@ public static class KeyAggregation
                 continue;
             foreach (Keyframe k in ClipEffects.KeysOf(clip.Effects, fx, key))
             {
-                if (k.Frame >= 0 && k.Frame < clip.Duration)
+                if (Covers(clip, k.Frame))
                     result.Add(k);
             }
             break;
@@ -214,11 +217,21 @@ public static class KeyAggregation
         {
             foreach (Clip clip in Voters(targets, r.Fx, out _))
             {
-                if (KeyAt(clip, r.Fx, r.Key, r.Frame) is { } k)
+                if (KeyAt(clip, r.Fx, r.Key, r.Frame) is not { } k)
+                    continue;
+                if (EffectData.FindCurveControlByAnchor(r.Fx.DefId, r.Key) is { } ctrl)
+                {
+                    foreach (string subKey in EffectData.AllKeys(ctrl))
+                    {
+                        if (KeyAt(clip, r.Fx, subKey, r.Frame) is { } subK)
+                            list.Add(new KeyCopy(r.Fx, subKey, subK));
+                    }
+                }
+                else
                 {
                     list.Add(new KeyCopy(r.Fx, r.Key, k));
-                    break;
                 }
+                break;
             }
         }
         return list;

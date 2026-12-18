@@ -36,6 +36,10 @@ internal static class FfmpegTools
 
         foreach (string name in names)
         {
+            string bundledTools = Path.Combine(AppContext.BaseDirectory, "ffmpeg-tools", name);
+            if (File.Exists(bundledTools))
+                return Found[tool] = bundledTools;
+
             string candidate = Path.Combine(AppContext.BaseDirectory, name);
             if (File.Exists(candidate))
                 return Found[tool] = candidate;
@@ -61,14 +65,54 @@ internal static class FfmpegTools
         return null;
     }
 
+    /// <summary>True when <paramref name="exe"/> is one of the tools that ship with SparkyEdit (they need SparkyEdit's own FFmpeg libraries, a system ffmpeg must not get them).</summary>
+    public static bool IsBundled(string exe)
+    {
+        try
+        {
+            string baseDir = Path.GetFullPath(AppContext.BaseDirectory);
+            return Path.GetFullPath(exe).StartsWith(baseDir, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The first "ffmpeg" / "ffprobe" on PATH that is not the bundled one, or null. A different build can have an encoder the bundled one cannot use (an NVENC API newer than the user's driver, for example).</summary>
+    public static string? FindOnPath(string tool)
+    {
+        string[] names = OperatingSystem.IsWindows() ? new[] { tool + ".exe" } : new[] { tool };
+        string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            foreach (string name in names)
+            {
+                try
+                {
+                    string candidate = Path.Combine(dir.Trim('"'), name);
+                    if (File.Exists(candidate) && !IsBundled(candidate))
+                        return candidate;
+                }
+                catch (ArgumentException)
+                {
+                    // a malformed PATH entry
+                }
+            }
+        }
+        return null;
+    }
+
     /// <summary>The first of ffmpeg / ffprobe that cannot be found, or null when both can.</summary>
     public static string? MissingTool() => Find("ffmpeg") == null ? "ffmpeg" : Find("ffprobe") == null ? "ffprobe" : null;
 
-    public static ProcessStartInfo CreateStartInfo(string tool, IEnumerable<string> args, bool binaryStdout = false)
+    /// <param name="exe">A specific executable to run instead of the one <see cref="Find"/> picks (the encoder the GPU probe proved works).</param>
+    public static ProcessStartInfo CreateStartInfo(string tool, IEnumerable<string> args, bool binaryStdout = false, string? exe = null)
     {
+        string fileName = exe ?? Find(tool) ?? tool;
         var info = new ProcessStartInfo
         {
-            FileName = Find(tool) ?? tool,
+            FileName = fileName,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardInput = false,
@@ -78,6 +122,15 @@ internal static class FfmpegTools
         };
         if (!binaryStdout)
             info.StandardOutputEncoding = Encoding.UTF8;
+        if (!OperatingSystem.IsWindows() && IsBundled(fileName))
+        {
+            // only the bundled tools use SparkyEdit's FFmpeg libraries; a system ffmpeg has its own and would break with ours
+            string baseDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+            string existing = Environment.GetEnvironmentVariable("LD_LIBRARY_PATH") ?? string.Empty;
+            info.Environment["LD_LIBRARY_PATH"] = string.IsNullOrEmpty(existing)
+                ? baseDir
+                : baseDir + Path.PathSeparator + existing;
+        }
         foreach (string a in args)
             info.ArgumentList.Add(a);
         return info;

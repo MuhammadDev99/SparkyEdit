@@ -1,3 +1,4 @@
+using SparkyEdit.EffectsPanel;
 using System;
 using System.Collections.Generic;
 
@@ -27,19 +28,30 @@ public sealed partial class EffectOperations : IEffectOperations
         }
 
         using var _ = ChangeTracker.Track(label: "Set " + param.Label);
+        var rampSpans = SpeedRampTimeline.CaptureSpans(clips);
 
         for (int i = 0; i < clips.Count; i++)
         {
             Clip clip = clips[i];
             if (!CanEdit(clip, def))
                 continue;
-            if (NeedsKeyHere(clip, fx, key, frame))
+            EffectControl? curveCtrl = EffectData.FindCurveControlByAnyKey(fx.DefId, key);
+            string animKey = curveCtrl != null ? EffectData.ControlKey(curveCtrl) : key;
+            if (NeedsKeyHere(clip, fx, animKey, frame))
                 continue; // animated and the playhead is outside this clip: no key can be set here
 
-            ClipEffects? next = ClipEffects.WithValue(clip.Effects, fx, key, value, mask, LocalFrame(clip, frame), Interpolation.Linear);
+            int local = LocalFrame(clip, frame);
+            ClipEffects? next = curveCtrl != null ? EnsureCurveKeyAt(clip.Effects, fx, curveCtrl, local) : clip.Effects;
+            next = ClipEffects.WithValue(next, fx, key, value, mask, local, Interpolation.Linear);
             if (!Equals(next, clip.Effects))
                 clip.Effects = next;
         }
+
+        if (fx.DefId == SpeedRamp.DefId || rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
+
+        if (fx.DefId == ReverseEffect.DefId)
+            ReverseEffect.Sync(clips, fx, mirror: true);
 
         // A clip switched to 3D loses its transitions between two clips (a 3D clip refuses them)
         if (key == SparkyEdit.PlaybackPipeline.SceneComposition.RenderMode.ParamKey)
@@ -50,7 +62,7 @@ public sealed partial class EffectOperations : IEffectOperations
     /// True when a clip can take an effect of the Effects panel: a video, image or text clip (or an adjustment layer: its effects apply to everything under it), flat 2D or switched to 3D (effects are pixel shaders on the layer's picture, which a 3D clip maps onto its quad;
     /// built-in 3D objects and models are meshes: the renderer draws the object alone and runs the effects on that, see IsObject3D).
     /// </summary>
-    public static bool CanApply(Clip clip) => clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Adjustment or ClipType.Audio || IsObject3D(clip);
+    public static bool CanApply(Clip clip) => clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.Adjustment or ClipType.Audio || IsObject3D(clip);
 
     /// <summary>
     /// True when this clip can take THIS effect: an audio effect (equalizer, echo ...) goes on audio clips and on adjustment layers (where it works on the sound of every audio clip on the tracks below,
@@ -58,7 +70,7 @@ public sealed partial class EffectOperations : IEffectOperations
     /// With no effect given: whether the clip can take any effect of the Effects panel.
     /// </summary>
     public static bool CanApply(Clip clip, SparkyEdit.EffectsPanel.ShaderEffectDefinition? effect) =>
-        effect == null ? CanApply(clip) : effect.IsAudio ? clip.Type is ClipType.Audio or ClipType.Adjustment : effect.IsPhysics ? SparkyEdit.PlaybackPipeline.Physics.PhysicsOffset.CanCarry(clip) : (clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Adjustment || (effect.WorksOnObjects && IsObject3D(clip)));
+        effect == null ? CanApply(clip) : effect.IsAudio ? clip.Type is ClipType.Audio or ClipType.Adjustment : effect.IsSpeedRamp ? clip.Type is ClipType.Video or ClipType.Audio or ClipType.Sequence or ClipType.Project or ClipType.Adjustment : effect.IsReverse ? clip.Type is ClipType.Video or ClipType.Audio or ClipType.Sequence or ClipType.Project : (effect.IsSmoothFrames || effect.IsPosterizeTime) ? clip.Type is ClipType.Video or ClipType.Sequence or ClipType.Project or ClipType.Adjustment : effect.IsPreset ? (clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.Adjustment || IsObject3D(clip)) : effect.IsLink ? (clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Adjustment || IsObject3D(clip)) : effect.IsPhysics ? SparkyEdit.PlaybackPipeline.Physics.PhysicsOffset.CanCarry(clip) : (clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.Adjustment || (effect.WorksOnObjects && IsObject3D(clip)));
 
     /// <summary>
     /// True for a built-in cube or sphere and for an imported 3D model: real geometry the renderer draws itself. A picture effect has no picture there, so the renderer draws the object alone
@@ -70,12 +82,16 @@ public sealed partial class EffectOperations : IEffectOperations
 
     public int AddEffect(IReadOnlyList<Clip> clips, EffectRef fx)
     {
+        if (SparkyEdit.EffectsPanel.EffectLibrary.Find(fx.DefId) is { IsPreset: true } preset)
+            return SparkyEdit.EffectsPanel.EffectPresetLibrary.ApplyToClips(clips, preset);
+
         EffectDef def = RequireEffect(fx);
         if (!def.IsApplied)
             throw new ArgumentException($"'{def.Name}' is a built-in effect: it is on every clip already.");
 
         using var _ = ChangeTracker.Track(label: "Add " + def.Name);
         int added = 0;
+        List<(Clip Clip, int SourceSpan)>? addedRamps = fx.DefId == SpeedRamp.DefId ? [] : null;
         for (int i = 0; i < clips.Count; i++)
         {
             Clip clip = clips[i];
@@ -90,6 +106,10 @@ public sealed partial class EffectOperations : IEffectOperations
                     }
                 }
             }
+            else if (SparkyEdit.EffectsPanel.EffectLibrary.Find(fx.DefId) is { SingleInstance: false })
+            {
+                exists = clip.Effects?.Has(fx) == true; // a second copy of the same effect is a new instance number; only the very same instance counts as there already
+            }
             else
             {
                 exists = ClipEffects.HasEffect(clip.Effects, fx.DefId);
@@ -99,9 +119,16 @@ public sealed partial class EffectOperations : IEffectOperations
             if (SparkyEdit.EffectsPanel.EffectLibrary.IsFull(clip, SparkyEdit.EffectsPanel.EffectLibrary.Find(fx.DefId)))
                 continue;
 
+            int initialSpan = addedRamps != null ? Math.Max(1, clip.SourceDuration) : 0;
             clip.Effects = ClipEffects.WithEffect(clip.Effects, fx);
+            if (!SpeedRamp.IsWarpHost(clip))
+                addedRamps?.Add((clip, initialSpan)); // an adjustment layer keeps its length: its Speed Ramp warps the layers below it instead
             added++;
         }
+        if (addedRamps is { Count: > 0 })
+            SpeedRampTimeline.OnAdded(addedRamps, fx);
+        if (fx.DefId == ReverseEffect.DefId)
+            ReverseEffect.Sync(clips, fx, mirror: true);
         return added;
     }
 
@@ -112,13 +139,20 @@ public sealed partial class EffectOperations : IEffectOperations
             throw new ArgumentException($"'{def.Name}' is a built-in effect: it cannot be removed.");
 
         using var _ = ChangeTracker.Track(label: "Remove " + def.Name);
+        var rampSpans = SpeedRampTimeline.Affects(fx) ? SpeedRampTimeline.CaptureSpans(clips) : null;
         for (int i = 0; i < clips.Count; i++)
         {
             Clip clip = clips[i];
-            if (clip.Track == null || clip.Track.IsLocked || !ClipEffects.HasEffect(clip.Effects, fx.DefId))
+            if (clip.Track == null || clip.Track.IsLocked || clip.Effects?.Has(fx) != true)
                 continue;
             clip.Effects = ClipEffects.WithoutEffect(clip.Effects, fx);
         }
+        if (fx.DefId == SpeedRamp.DefId)
+            SpeedRampTimeline.OnRemoved(clips, rampSpans, fx);
+        else if (rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans); // a Link on a ramped clip was removed
+        if (fx.DefId == ReverseEffect.DefId)
+            ReverseEffect.Sync(clips, fx, mirror: true);
     }
 
     public void MoveEffect(IReadOnlyList<Clip> clips, EffectRef fx, int delta)
@@ -131,7 +165,7 @@ public sealed partial class EffectOperations : IEffectOperations
         for (int i = 0; i < clips.Count; i++)
         {
             Clip clip = clips[i];
-            if (clip.Track == null || clip.Track.IsLocked || !ClipEffects.HasEffect(clip.Effects, fx.DefId))
+            if (clip.Track == null || clip.Track.IsLocked || clip.Effects?.Has(fx) != true)
                 continue;
             ClipEffects? next = ClipEffects.WithEffectMoved(clip.Effects, fx, delta);
             if (!ReferenceEquals(next, clip.Effects))
@@ -146,7 +180,12 @@ public sealed partial class EffectOperations : IEffectOperations
 
         EffectDef def = RequireEffect(fx);
         using var _ = ChangeTracker.Track(label: (enabled ? "Enable " : "Disable ") + def.Name);
+        var rampSpans = SpeedRampTimeline.Affects(fx) ? SpeedRampTimeline.CaptureSpans(clips) : null;
         Apply(clips, def, c => ClipEffects.WithEnabled(c.Effects, fx, enabled));
+        if (fx.DefId == SpeedRamp.DefId || rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
+        if (fx.DefId == ReverseEffect.DefId)
+            ReverseEffect.Sync(clips, fx, mirror: true);
     }
 
     public void ResetParam(IReadOnlyList<Clip> clips, EffectRef fx, string key, int frame)
@@ -156,8 +195,29 @@ public sealed partial class EffectOperations : IEffectOperations
 
         EffectDef def = RequireEffect(fx);
         ParamDef param = def.FindParam(key) ?? throw EffectErrors.UnknownParam(fx.DefId, key);
-        using var _ = ChangeTracker.Track(label: "Reset " + param.Label);
+        if (EffectData.FindCurveControlByAnchor(fx.DefId, key) is { } curveCtrl)
+        {
+            using var _ = ChangeTracker.Track(label: "Reset " + curveCtrl.Label);
+            Apply(clips, def, c =>
+            {
+                if (NeedsKeyHere(c, fx, key, frame))
+                    return c.Effects;
+                int local = LocalFrame(c, frame);
+                ClipEffects? next = EnsureCurveKeyAt(c.Effects, fx, curveCtrl, local);
+                foreach (string subKey in EffectData.AllKeys(curveCtrl))
+                    next = ClipEffects.ResetParam(next, fx, subKey, local);
+                return next;
+            });
+            return;
+        }
+
+        using var _2 = ChangeTracker.Track(label: "Reset " + param.Label);
+        var rampSpans = SpeedRampTimeline.Affects(fx) ? SpeedRampTimeline.CaptureSpans(clips) : null;
         Apply(clips, def, c => NeedsKeyHere(c, fx, key, frame) ? c.Effects : ClipEffects.ResetParam(c.Effects, fx, key, LocalFrame(c, frame)));
+        if (fx.DefId == SpeedRamp.DefId || rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
+        if (fx.DefId == ReverseEffect.DefId)
+            ReverseEffect.Sync(clips, fx, mirror: true);
         if (key == SparkyEdit.PlaybackPipeline.SceneComposition.RenderMode.ParamKey)
             TransitionOperations.RemoveBetweenOn3D(clips);
     }
@@ -169,8 +229,36 @@ public sealed partial class EffectOperations : IEffectOperations
 
         EffectDef def = RequireEffect(fx);
         ParamDef param = def.FindParam(key) ?? throw EffectErrors.UnknownParam(fx.DefId, key);
-        using var _ = ChangeTracker.Track(label: (animated ? "Animate " : "Stop animating ") + param.Label);
+        if (EffectData.FindCurveControlByAnchor(fx.DefId, key) is { } curveCtrl)
+        {
+            using var _ = ChangeTracker.Track(label: (animated ? "Animate " : "Stop animating ") + curveCtrl.Label);
+            Apply(clips, def, c =>
+            {
+                int local = LocalFrame(c, frame);
+                ClipEffects? next = c.Effects;
+                if (animated)
+                {
+                    foreach (string subKey in EffectData.AllKeys(curveCtrl))
+                        next = ClipEffects.WithAnimated(next, fx, subKey, true, local);
+                }
+                else
+                {
+                    List<(string Key, ParamValue Value)> vals = EffectData.SnapshotCurve(c.Effects, fx, curveCtrl, local);
+                    foreach (string subKey in EffectData.AllKeys(curveCtrl))
+                        next = ClipEffects.WithAnimated(next, fx, subKey, false, local);
+                    foreach ((string k, ParamValue v) in vals)
+                        next = ClipEffects.WithValue(next, fx, k, v, Components.All, local, Interpolation.Linear);
+                }
+                return next;
+            });
+            return;
+        }
+
+        using var _2 = ChangeTracker.Track(label: (animated ? "Animate " : "Stop animating ") + param.Label);
+        var rampSpans = SpeedRampTimeline.Affects(fx) ? SpeedRampTimeline.CaptureSpans(clips) : null;
         Apply(clips, def, c => ClipEffects.WithAnimated(c.Effects, fx, key, animated, LocalFrame(c, frame)));
+        if (fx.DefId == SpeedRamp.DefId || rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
     }
 
     public void ToggleKeyframe(IReadOnlyList<Clip> clips, EffectRef fx, string key, int frame)
@@ -194,7 +282,22 @@ public sealed partial class EffectOperations : IEffectOperations
         if (covering.Count == 0)
             return;
 
-        using var _ = ChangeTracker.Track(label: "Keyframe " + param.Label);
+        if (EffectData.FindCurveControlByAnchor(fx.DefId, key) is { } curveCtrl)
+        {
+            using var _ = ChangeTracker.Track(label: "Keyframe " + curveCtrl.Label);
+            foreach (Clip clip in covering)
+            {
+                ClipEffects? next = allKeyed
+                    ? RemoveCurveKeyAt(clip.Effects, fx, curveCtrl, frame)
+                    : AddCurveKeyAt(clip.Effects, fx, curveCtrl, frame);
+                if (!Equals(next, clip.Effects))
+                    clip.Effects = next;
+            }
+            return;
+        }
+
+        using var _2 = ChangeTracker.Track(label: "Keyframe " + param.Label);
+        var rampSpans = SpeedRampTimeline.Affects(fx) ? SpeedRampTimeline.CaptureSpans(covering) : null;
         foreach (Clip clip in covering)
         {
             int local = frame;
@@ -204,6 +307,8 @@ public sealed partial class EffectOperations : IEffectOperations
             if (!Equals(next, clip.Effects))
                 clip.Effects = next;
         }
+        if (fx.DefId == SpeedRamp.DefId || rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(covering, rampSpans);
     }
 
     public void AddKeyframe(IReadOnlyList<Clip> clips, EffectRef fx, string key, int frame)
@@ -213,7 +318,23 @@ public sealed partial class EffectOperations : IEffectOperations
 
         EffectDef def = RequireEffect(fx);
         ParamDef param = def.FindParam(key) ?? throw EffectErrors.UnknownParam(fx.DefId, key);
-        using var _ = ChangeTracker.Track(label: "Keyframe " + param.Label);
+        if (EffectData.FindCurveControlByAnchor(fx.DefId, key) is { } curveCtrl)
+        {
+            using var _ = ChangeTracker.Track(label: "Keyframe " + curveCtrl.Label);
+            for (int i = 0; i < clips.Count; i++)
+            {
+                Clip clip = clips[i];
+                if (!CanEdit(clip, def) || !Contains(clip, frame))
+                    continue;
+                ClipEffects? next = AddCurveKeyAt(clip.Effects, fx, curveCtrl, frame);
+                if (!Equals(next, clip.Effects))
+                    clip.Effects = next;
+            }
+            return;
+        }
+
+        using var _2 = ChangeTracker.Track(label: "Keyframe " + param.Label);
+        var rampSpans = SpeedRampTimeline.Affects(fx) ? SpeedRampTimeline.CaptureSpans(clips) : null;
         for (int i = 0; i < clips.Count; i++)
         {
             Clip clip = clips[i];
@@ -224,6 +345,8 @@ public sealed partial class EffectOperations : IEffectOperations
             if (!Equals(next, clip.Effects))
                 clip.Effects = next;
         }
+        if (fx.DefId == SpeedRamp.DefId || rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
     }
 
     public void AddKeyframesToAnimated(IReadOnlyList<Clip> clips, int frame)
@@ -232,16 +355,30 @@ public sealed partial class EffectOperations : IEffectOperations
             return;
 
         using var _ = ChangeTracker.Track(label: "Keyframe all animated");
+        var rampSpans = SpeedRampTimeline.CaptureSpans(clips);
         for (int i = 0; i < clips.Count; i++)
         {
             Clip clip = clips[i];
             if (clip.Track == null || clip.Track.IsLocked || clip.Effects == null || !Contains(clip, frame))
                 continue;
 
-            ClipEffects? next = ClipEffects.WithKeysAddedToAnimated(clip.Effects, clip.Type, frame);
+            ClipEffects? next = clip.Effects;
+            foreach (EffectInstance inst in clip.Effects.Items)
+            {
+                if (EffectLibrary.Find(inst.Ref.DefId) is not { Controls.Count: > 0 } lib)
+                    continue;
+                foreach (EffectControl ctrl in lib.Controls)
+                {
+                    if (ctrl.IsCurve && ClipEffects.IsAnimated(next, inst.Ref, EffectData.ControlKey(ctrl)))
+                        next = EnsureCurveKeyAt(next, inst.Ref, ctrl, frame);
+                }
+            }
+            next = ClipEffects.WithKeysAddedToAnimated(next, clip.Type, frame);
             if (!Equals(next, clip.Effects))
                 clip.Effects = next;
         }
+        if (rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
     }
 
     public void DeleteKeyframesAt(IReadOnlyList<Clip> clips, int frame)
@@ -250,6 +387,7 @@ public sealed partial class EffectOperations : IEffectOperations
             return;
 
         using var _ = ChangeTracker.Track(label: "Delete keyframes at playhead");
+        var rampSpans = SpeedRampTimeline.CaptureSpans(clips);
         for (int i = 0; i < clips.Count; i++)
         {
             Clip clip = clips[i];
@@ -260,6 +398,8 @@ public sealed partial class EffectOperations : IEffectOperations
             if (!Equals(next, clip.Effects))
                 clip.Effects = next;
         }
+        if (rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
     }
 
     /// <summary>The local time lies on one of the clip's own frames (unlike LocalFrame, which clamps).</summary>
@@ -321,6 +461,7 @@ public sealed partial class EffectOperations : IEffectOperations
             return;
 
         using var _ = ChangeTracker.Track(label: label);
+        var rampSpans = SpeedRampTimeline.CaptureSpans(clips);
         foreach (ClipKeys entry in plan)
         {
             ClipEffects? next = entry.Clip.Effects;
@@ -329,12 +470,15 @@ public sealed partial class EffectOperations : IEffectOperations
             if (!Equals(next, entry.Clip.Effects))
                 entry.Clip.Effects = next;
         }
+        if (rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
     }
 
     public void MoveKeys(IReadOnlyList<Clip> clips, IReadOnlyList<KeyRef> keys, int delta)
     {
         if (keys.Count == 0 || delta == 0)
             return;
+        keys = ExpandCurveKeys(keys);
         List<ClipKeys> plan = Resolve(clips, keys);
         if (plan.Count == 0)
             return;
@@ -350,7 +494,7 @@ public sealed partial class EffectOperations : IEffectOperations
                 foreach (int f in frames)
                 {
                     low = Math.Max(low, -f);
-                    high = Math.Min(high, entry.Clip.Duration - 1 - f);
+                    high = Math.Min(high, SpeedRamp.KeyDurationOf(entry.Clip) - 1 - f);
                 }
             }
         }
@@ -359,18 +503,18 @@ public sealed partial class EffectOperations : IEffectOperations
             return;
 
         Edit(clips, keys, "Move keyframes", (clip, e, fx, key, frames) =>
-            ClipEffects.WithKeysMoved(e, fx, key, frames, limited, Math.Max(0, clip.Duration - 1)));
+            ClipEffects.WithKeysMoved(e, fx, key, frames, limited, Math.Max(0, SpeedRamp.KeyDurationOf(clip) - 1)));
     }
 
     public void DeleteKeys(IReadOnlyList<Clip> clips, IReadOnlyList<KeyRef> keys) =>
-        Edit(clips, keys, "Delete keyframes", (_, e, fx, key, frames) => ClipEffects.WithKeysDeleted(e, fx, key, frames));
+        Edit(clips, ExpandCurveKeys(keys), "Delete keyframes", (_, e, fx, key, frames) => ClipEffects.WithKeysDeleted(e, fx, key, frames));
 
     public void SetKeyInterpolation(IReadOnlyList<Clip> clips, IReadOnlyList<KeyRef> keys, Interpolation interpolation) =>
-        Edit(clips, keys, interpolation == Interpolation.Hold ? "Hold keyframes" : "Linear keyframes",
+        Edit(clips, ExpandCurveKeys(keys), interpolation == Interpolation.Hold ? "Hold keyframes" : "Linear keyframes",
             (_, e, fx, key, frames) => ClipEffects.WithKeyInterpolation(e, fx, key, frames, interpolation));
 
     public void SetKeySpeedCurve(IReadOnlyList<Clip> clips, IReadOnlyList<KeyRef> keys, SpeedCurve? curve) =>
-        Edit(clips, keys, curve == null ? "Constant speed" : "Speed curve",
+        Edit(clips, ExpandCurveKeys(keys), curve == null ? "Constant speed" : "Speed curve",
             (_, e, fx, key, frames) => ClipEffects.WithKeySpeedCurve(e, fx, key, frames, curve));
 
     public void SetKeyValue(IReadOnlyList<Clip> clips, KeyRef key, ParamValue value, Components mask)
@@ -416,7 +560,7 @@ public sealed partial class EffectOperations : IEffectOperations
                     continue;
 
                 int local = c.Key.Frame + shift;
-                if (local < 0 || local >= clip.Duration)
+                if (local < 0 || local >= SpeedRamp.KeyDurationOf(clip))
                     continue;
 
                 if (!groups.TryGetValue((c.Fx, c.Param), out List<Keyframe>? list))
@@ -437,6 +581,7 @@ public sealed partial class EffectOperations : IEffectOperations
     {
         if (keys.Count == 0 || delta == 0)
             return;
+        keys = ExpandCurveKeys(keys);
 
         var plan = new List<(Clip Clip, Dictionary<(EffectRef, string), List<Keyframe>> Groups)>();
         foreach (ClipKeys entry in Resolve(clips, keys))
@@ -447,7 +592,7 @@ public sealed partial class EffectOperations : IEffectOperations
                 foreach (Keyframe k in ClipEffects.KeysOf(entry.Clip.Effects, fx, key))
                 {
                     int local = k.Frame + delta;
-                    if (!frames.Contains(k.Frame) || local < 0 || local >= entry.Clip.Duration)
+                    if (!frames.Contains(k.Frame) || local < 0 || local >= SpeedRamp.KeyDurationOf(entry.Clip))
                         continue;
 
                     if (!groups.TryGetValue((fx, key), out List<Keyframe>? list))
@@ -467,6 +612,7 @@ public sealed partial class EffectOperations : IEffectOperations
 
     private static void ApplyInserts(List<(Clip Clip, Dictionary<(EffectRef, string), List<Keyframe>> Groups)> plan)
     {
+        List<Clip>? rampClips = null;
         foreach ((Clip clip, Dictionary<(EffectRef, string), List<Keyframe>> groups) in plan)
         {
             ClipEffects? next = clip.Effects;
@@ -474,10 +620,17 @@ public sealed partial class EffectOperations : IEffectOperations
                 next = ClipEffects.WithKeysInserted(next, fx, param, add);
             if (!Equals(next, clip.Effects))
                 clip.Effects = next;
+            if (SpeedRamp.TryGetInstance(clip.Effects, out _))
+            {
+                rampClips ??= [];
+                rampClips.Add(clip);
+            }
         }
+        if (rampClips != null)
+            SpeedRampTimeline.MirrorAndSync(rampClips);
     }
 
-    private static int LocalFrame(Clip clip, int frame) => Math.Clamp(frame, 0, Math.Max(0, clip.Duration - 1));
+    private static int LocalFrame(Clip clip, int frame) => Math.Clamp(frame, 0, Math.Max(0, SpeedRamp.KeyDurationOf(clip) - 1));
 
     public void ResetEffect(IReadOnlyList<Clip> clips, EffectRef fx, int frame)
     {
@@ -486,6 +639,7 @@ public sealed partial class EffectOperations : IEffectOperations
 
         EffectDef def = RequireEffect(fx);
         using var _ = ChangeTracker.Track(label: "Reset " + def.Name);
+        var rampSpans = SpeedRampTimeline.Affects(fx) ? SpeedRampTimeline.CaptureSpans(clips) : null;
         Apply(clips, def, c =>
         {
             ClipEffects? next = c.Effects;
@@ -496,6 +650,8 @@ public sealed partial class EffectOperations : IEffectOperations
             }
             return next;
         });
+        if (fx.DefId == SpeedRamp.DefId || rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
         TransitionOperations.RemoveBetweenOn3D(clips);
     }
 
@@ -504,11 +660,16 @@ public sealed partial class EffectOperations : IEffectOperations
         if (clips.Count == 0)
             return;
 
+        EffectControl? singleCurve = fx is { } o && key != null ? EffectData.FindCurveControlByAnchor(o.DefId, key) : null;
         string label = "Delete keyframes";
         if (fx is { } one)
         {
             EffectDef def = RequireEffect(one);
-            if (key != null)
+            if (singleCurve != null)
+            {
+                label = "Delete keyframes of " + singleCurve.Label;
+            }
+            else if (key != null)
             {
                 ParamDef param = def.FindParam(key) ?? throw EffectErrors.UnknownParam(one.DefId, key);
                 label = "Delete keyframes of " + param.Label;
@@ -520,6 +681,7 @@ public sealed partial class EffectOperations : IEffectOperations
         }
 
         using var _ = ChangeTracker.Track(label: label);
+        var rampSpans = SpeedRampTimeline.CaptureSpans(clips);
         for (int i = 0; i < clips.Count; i++)
         {
             Clip clip = clips[i];
@@ -532,17 +694,128 @@ public sealed partial class EffectOperations : IEffectOperations
             {
                 if (!EffectRegistry.Find(target.DefId)!.AppliesToClip(clip))
                     continue;
-                next = ClipEffects.ClearKeys(next, target, key, local);
+                if (singleCurve != null)
+                {
+                    next = ClearCurveKeys(next, target, singleCurve, local);
+                }
+                else if (key == null)
+                {
+                    next = ClearEffectCurveKeys(next, target, local);
+                    next = ClipEffects.ClearKeys(next, target, null, local);
+                }
+                else
+                {
+                    next = ClipEffects.ClearKeys(next, target, key, local);
+                }
             }
             else
             {
                 foreach (EffectInstance inst in clip.Effects.Items)
+                {
+                    next = ClearEffectCurveKeys(next, inst.Ref, local);
                     next = ClipEffects.ClearKeys(next, inst.Ref, null, local);
+                }
             }
 
             if (!Equals(next, clip.Effects))
                 clip.Effects = next;
         }
+        if (rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
+    }
+
+    private static IReadOnlyList<KeyRef> ExpandCurveKeys(IReadOnlyList<KeyRef> keys)
+    {
+        List<KeyRef>? expanded = null;
+        for (int i = 0; i < keys.Count; i++)
+        {
+            KeyRef k = keys[i];
+            if (EffectData.FindCurveControlByAnchor(k.Fx.DefId, k.Key) is { } ctrl)
+            {
+                if (expanded == null)
+                {
+                    expanded = new List<KeyRef>(keys.Count + 32);
+                    for (int j = 0; j < i; j++)
+                        expanded.Add(keys[j]);
+                }
+                foreach (string subKey in EffectData.AllKeys(ctrl))
+                    expanded.Add(new KeyRef(k.Fx, subKey, k.Frame));
+            }
+            else if (expanded != null)
+            {
+                expanded.Add(k);
+            }
+        }
+        return expanded ?? keys;
+    }
+
+    private static ClipEffects? EnsureCurveKeyAt(ClipEffects? effects, EffectRef fx, EffectControl control, int local)
+    {
+        string anchor = EffectData.ControlKey(control);
+        if (!ClipEffects.IsAnimated(effects, fx, anchor) || ClipEffects.HasKeyAt(effects, fx, anchor, local))
+            return effects;
+
+        List<(string Key, ParamValue Value)> vals = EffectData.SnapshotCurve(effects, fx, control, local);
+        ClipEffects? next = effects;
+        foreach ((string k, ParamValue v) in vals)
+            next = ClipEffects.WithValue(next, fx, k, v, Components.All, local, Interpolation.Linear);
+        return next;
+    }
+
+    private static ClipEffects? AddCurveKeyAt(ClipEffects? effects, EffectRef fx, EffectControl control, int local)
+    {
+        List<(string Key, ParamValue Value)> vals = EffectData.SnapshotCurve(effects, fx, control, local);
+        ClipEffects? next = effects;
+        foreach (string subKey in EffectData.AllKeys(control))
+            next = ClipEffects.WithAnimated(next, fx, subKey, true, local);
+        if (ClipEffects.HasKeyAt(next, fx, EffectData.ControlKey(control), local))
+            return next;
+
+        foreach ((string k, ParamValue v) in vals)
+            next = ClipEffects.WithKeysInserted(next, fx, k, [new Keyframe(local, v, Interpolation.Linear)]);
+        return next;
+    }
+
+    private static ClipEffects? RemoveCurveKeyAt(ClipEffects? effects, EffectRef fx, EffectControl control, int local)
+    {
+        List<(string Key, ParamValue Value)> vals = EffectData.SnapshotCurve(effects, fx, control, local);
+        ClipEffects? next = effects;
+        foreach (string subKey in EffectData.AllKeys(control))
+            next = ClipEffects.WithKeyToggled(next, fx, subKey, local);
+        if (!ClipEffects.IsAnimated(next, fx, EffectData.ControlKey(control)))
+        {
+            foreach ((string k, ParamValue v) in vals)
+                next = ClipEffects.WithValue(next, fx, k, v, Components.All, local, Interpolation.Linear);
+        }
+        return next;
+    }
+
+    private static ClipEffects? ClearCurveKeys(ClipEffects? effects, EffectRef fx, EffectControl control, int local)
+    {
+        bool wasAnimated = ClipEffects.IsAnimated(effects, fx, EffectData.ControlKey(control));
+        List<(string Key, ParamValue Value)>? vals = wasAnimated ? EffectData.SnapshotCurve(effects, fx, control, local) : null;
+        ClipEffects? next = effects;
+        foreach (string subKey in EffectData.AllKeys(control))
+            next = ClipEffects.ClearKeys(next, fx, subKey, local);
+        if (vals != null)
+        {
+            foreach ((string k, ParamValue v) in vals)
+                next = ClipEffects.WithValue(next, fx, k, v, Components.All, local, Interpolation.Linear);
+        }
+        return next;
+    }
+
+    private static ClipEffects? ClearEffectCurveKeys(ClipEffects? effects, EffectRef fx, int local)
+    {
+        if (EffectLibrary.Find(fx.DefId) is not { Controls.Count: > 0 } lib)
+            return effects;
+        ClipEffects? next = effects;
+        foreach (EffectControl ctrl in lib.Controls)
+        {
+            if (ctrl.IsCurve)
+                next = ClearCurveKeys(next, fx, ctrl, local);
+        }
+        return next;
     }
 
     private static void Apply(IReadOnlyList<Clip> clips, EffectDef def, Func<Clip, ClipEffects?> next)
@@ -562,7 +835,9 @@ public sealed partial class EffectOperations : IEffectOperations
         clip.Track != null && !clip.Track.IsLocked && def.AppliesToClip(clip);
 
     private static EffectDef RequireEffect(EffectRef fx) =>
-        EffectRegistry.Find(fx.DefId) ?? throw EffectErrors.UnknownEffect(fx.DefId);
+        EffectRegistry.Find(fx.DefId) is { } found
+            ? (fx.Instance == 0 ? found : found with { Instance = fx.Instance })
+            : throw EffectErrors.UnknownEffect(fx.DefId);
 }
 
 public static class EffectErrors

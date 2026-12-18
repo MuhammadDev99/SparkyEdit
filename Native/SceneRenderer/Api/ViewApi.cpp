@@ -20,6 +20,15 @@ SR_API void SR_SetOverlay(SRRenderer* r, const float* quads, int count)
     }
 }
 
+SR_API void SR_SetSurroundColor(SRRenderer* r, float rVal, float gVal, float bVal)
+{
+    if (!r)
+        return;
+    r->SurroundColor[0] = rVal;
+    r->SurroundColor[1] = gVal;
+    r->SurroundColor[2] = bVal;
+}
+
 SR_API void SR_SetViewTransform(SRRenderer* r, float zoom, float panX, float panY)
 {
     if (!r)

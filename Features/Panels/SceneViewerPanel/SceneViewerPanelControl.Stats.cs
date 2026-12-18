@@ -97,9 +97,10 @@ public sealed partial class SceneViewerPanelControl
     /// <summary>Rebuilds / places the counters. True when the picture changed (the viewer then draws once more).</summary>
     private bool UpdateStats(int pw, float scale)
     {
-        if (!_statsVisible)
+        if (!_statsVisible || !global::SparkyEdit.Features.SettingsStore.Instance.Current.ShowViewportPerformance)
         {
             bool wasShown = _hud.Stats.Present;
+            _statsBuiltOnce = false;
             _hud.HideStats();
             return wasShown;
         }

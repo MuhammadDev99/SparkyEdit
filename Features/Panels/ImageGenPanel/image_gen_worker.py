@@ -88,7 +88,7 @@ def main() -> None:
             height = int(req.get("height") or 768)
             steps = max(1, min(20, int(req.get("steps") or 4)))
             req_seed = req.get("seed")
-            seed = int(req_seed) if req_seed is not None and int(req_seed) >= 0 else int(torch.seed())
+            seed = int(req_seed) if req_seed is not None and int(req_seed) >= 0 else (int(torch.seed()) & 0x7FFF_FFFF_FFFF_FFFF)
 
             if not prompt:
                 raise ValueError("Prompt is empty.")

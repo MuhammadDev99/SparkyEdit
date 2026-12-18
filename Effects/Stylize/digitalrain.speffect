@@ -1,0 +1,45 @@
+{
+  "id": "digitalrain",
+  "name": "Binary Code Cascade",
+  "description": "Crisp falling 0/1 binary streams modulated by footage brightness.",
+  "category": "Stylize",
+  "shader": "digitalrain.hlsl",
+  "params": [
+    {
+      "name": "Code Color",
+      "type": "color",
+      "default": [
+        0.15,
+        0.95,
+        0.85,
+        1.0
+      ]
+    },
+    {
+      "name": "Columns",
+      "default": 42,
+      "min": 16,
+      "max": 100,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Speed",
+      "default": 90,
+      "min": 0,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

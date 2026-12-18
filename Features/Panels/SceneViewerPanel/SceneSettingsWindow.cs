@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using SparkyEdit.PlaybackPipeline.SceneComposition;
 using System;
+using System.Collections.Generic;
 using System.Runtime.Versioning;
 
 /// <summary>
@@ -70,10 +71,18 @@ public sealed class SceneSettingsWindow : ISingleton<SceneSettingsWindow>
             MinHeight = 300,
             ShowInTaskbar = false,
             Background = Page,
+            RequestedThemeVariant = global::SparkyEdit.Features.ThemeService.CurrentVariant,
         };
         _window = window;
+        void onThemeChanged()
+        {
+            window.Background = Page;
+            Fill(window);
+        }
+        global::SparkyEdit.Themes.ThemeColors.Changed += onThemeChanged;
         window.Closed += (_, _) =>
         {
+            global::SparkyEdit.Themes.ThemeColors.Changed -= onThemeChanged;
             if (ReferenceEquals(_window, window))
                 _window = null;
         };
@@ -108,7 +117,7 @@ public sealed class SceneSettingsWindow : ISingleton<SceneSettingsWindow>
         // ---- Shadows
         StackPanel shadows = Section(page, "Shadows");
         StackPanel shadowBody = new() { Spacing = 14 };
-        AddToggle(shadows, "Cast shadows", "Master switch for shadows. Every light that has Cast Shadows ticked in its own Light effect casts them. The Sun's shadow and the Lights' (bulbs') shadows are ray traced (needs Direct3D 12 and a GPU with ray tracing), with no distance limit. There is no shadow map: without ray tracing nothing casts a shadow.", SceneSettings.Shadows, v =>
+        AddToggle(shadows, "Cast shadows", "Master switch for shadows. Every light that has Cast Shadows ticked in its own Light effect casts them. Supports Raytraced shadows (Direct3D 12 + DXR 1.1) and Normal shadow maps (for GTX 10-series, RX 500-series, and older GPUs).", SceneSettings.Shadows, v =>
         {
             SceneSettings.Shadows = v;
             shadowBody.IsEnabled = v;
@@ -116,6 +125,10 @@ public sealed class SceneSettingsWindow : ISingleton<SceneSettingsWindow>
         });
         shadowBody.IsEnabled = SceneSettings.Shadows;
         shadowBody.Opacity = SceneSettings.Shadows ? 1 : 0.45;
+        AddDropdown(shadowBody, "Sun shadow type",
+            "Raytraced needs Direct3D 12 + DXR 1.1 (RTX / RX 6000+) and falls back to Normal automatically on older GPUs (GTX 10-series, RX 500-series).",
+            [("Raytraced", SceneSettings.ShadowType.RaytracedShadows), ("Normal (Shadow Map)", SceneSettings.ShadowType.NormalShadows)],
+            SceneSettings.SunShadowType, v => SceneSettings.SunShadowType = v);
         StackPanel qualityRow = AddRtQualitySlider(shadowBody);
         qualityRow.IsEnabled = !SceneSettings.TrueRayTracedShadows;
         qualityRow.Opacity = SceneSettings.TrueRayTracedShadows ? 0.45 : 1;
@@ -134,7 +147,7 @@ public sealed class SceneSettingsWindow : ISingleton<SceneSettingsWindow>
         shadowBody.Children.Add(new Border { Height = 1, Background = Divider, Margin = new Thickness(0, 2, 0, 0) });
         shadowBody.Children.Add(new TextBlock { Text = "Light (bulb) shadows", Foreground = Text, FontSize = 13, FontWeight = FontWeight.SemiBold });
         StackPanel bulbBody = new() { Spacing = 14 };
-        AddToggle(shadowBody, "Ray traced bulb shadows", "Lights with Cast Shadows ticked cast ray traced shadows, as sharp as the Sun's, leaves and grass included. The quality slider above sets their sharpness too. Off: Lights cast no shadows.", SceneSettings.BulbShadows, v =>
+        AddToggle(shadowBody, "Bulb shadows", "Lights with Cast Shadows ticked cast shadows. Off: Lights cast no shadows.", SceneSettings.BulbShadows, v =>
         {
             SceneSettings.BulbShadows = v;
             bulbBody.IsEnabled = v;
@@ -142,6 +155,10 @@ public sealed class SceneSettingsWindow : ISingleton<SceneSettingsWindow>
         });
         bulbBody.IsEnabled = SceneSettings.BulbShadows;
         bulbBody.Opacity = SceneSettings.BulbShadows ? 1 : 0.45;
+        AddDropdown(bulbBody, "Light shadow type",
+            "Raytraced uses DXR 1.1. Normal (point-light shadow maps) is used for older GPUs and static lights.",
+            [("Raytraced", SceneSettings.ShadowType.RaytracedShadows), ("Normal (Shadow Map)", SceneSettings.ShadowType.NormalShadows)],
+            SceneSettings.LightShadowType, v => SceneSettings.LightShadowType = v);
         AddIntSlider(bulbBody, "Bulbs traced at once", 1, SceneSettings.MaxBulbShadows, SceneSettings.BulbShadowCount, v => SceneSettings.BulbShadowCount = v,
             "Every traced bulb costs GPU time. Lights beyond this number cast no shadow. Lower it if the picture stutters or the GPU hangs.");
         shadowBody.Children.Add(bulbBody);
@@ -207,6 +224,46 @@ public sealed class SceneSettingsWindow : ISingleton<SceneSettingsWindow>
             Child = outer,
         });
         return body;
+    }
+
+    /// <summary>A label (with an optional hint under it) on the left and a dropdown on the right.</summary>
+    private void AddDropdown<T>(StackPanel parent, string label, string? hint, (string Label, T Value)[] items, T current, Action<T> apply)
+    {
+        ComboBox box = new()
+        {
+            Background = Card,
+            BorderBrush = CardBorder,
+            Foreground = Text,
+            FontSize = 12,
+            MinWidth = 155,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0),
+        };
+        int selected = 0;
+        for (int i = 0; i < items.Length; i++)
+        {
+            box.Items.Add(items[i].Label);
+            if (EqualityComparer<T>.Default.Equals(items[i].Value, current))
+                selected = i;
+        }
+        box.SelectedIndex = selected;
+        box.SelectionChanged += (_, _) =>
+        {
+            if (!_building && box.SelectedIndex >= 0 && box.SelectedIndex < items.Length)
+                apply(items[box.SelectedIndex].Value);
+        };
+
+        StackPanel texts = new() { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        texts.Children.Add(new TextBlock { Text = label, Foreground = Text, FontSize = 13 });
+        if (hint != null)
+            texts.Children.Add(new TextBlock { Text = hint, Foreground = Muted, FontSize = 10.5, TextWrapping = TextWrapping.Wrap });
+
+        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        row.Children.Add(texts);
+        Grid.SetColumn(box, 1);
+        row.Children.Add(box);
+        parent.Children.Add(row);
     }
 
     /// <summary>A label (with an optional hint under it) on the left and a switch on the right.</summary>

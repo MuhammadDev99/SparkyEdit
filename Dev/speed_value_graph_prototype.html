@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SparkyEdit — Interactive Speed &amp; Value Graph Prototype</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #161920;
+    --panel2: #1c2029;
+    --border: #262b36;
+    --text: #e2e8f0;
+    --muted: #8b95a7;
+    --blue: #3b82f6;
+    --blue-soft: rgba(59, 130, 246, 0.16);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.16);
+    --red: #ef4444;
+    --green: #22c55e;
+    --cyan: #38bdf8;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    font-size: 12px; overflow: hidden; user-select: none;
+  }
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* Top toolbar */
+  .topbar {
+    height: 42px; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 14px; gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 13px; }
+  .badge {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 4px; background: var(--blue-soft); color: #93c5fd;
+    border: 1px solid rgba(59,130,246,0.35);
+  }
+  .seg {
+    display: inline-flex; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 2px; gap: 2px;
+  }
+  .seg button {
+    border: none; background: transparent; color: var(--muted); padding: 4px 10px;
+    border-radius: 4px; cursor: pointer; font-size: 11px; font-weight: 600;
+  }
+  .seg button.active { background: var(--blue); color: #fff; }
+  .seg button:hover:not(.active) { color: var(--text); background: rgba(255,255,255,0.04); }
+
+  .controls-group { display: flex; align-items: center; gap: 8px; }
+  .btn {
+    background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+    padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 11px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .btn:hover { border-color: #3a4254; background: #222733; }
+  .btn.active { border-color: var(--amber); color: #fcd34d; background: var(--amber-soft); }
+  .btn.play-btn.playing { border-color: var(--red); color: #fca5a5; background: rgba(239,68,68,0.15); }
+
+  /* Main workspace */
+  .main { flex: 1; display: flex; min-height: 0; }
+
+  /* Left: Effect Controls style graph pane */
+  .graph-pane {
+    flex: 1.75; display: flex; flex-direction: column; min-width: 0;
+    border-right: 1px solid var(--border); background: var(--bg);
+  }
+  .param-header {
+    height: 32px; background: var(--panel2); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 12px;
+  }
+  .param-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+  .readout {
+    display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums; color: var(--muted);
+  }
+  .readout span b { color: var(--text); font-weight: 600; }
+
+  .canvas-wrap { flex: 1; position: relative; min-height: 0; }
+  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+
+  /* Right: Live Viewer Preview */
+  .viewer-pane {
+    flex: 1; min-width: 320px; max-width: 460px; background: var(--panel);
+    display: flex; flex-direction: column;
+  }
+  .viewer-head {
+    height: 32px; background: var(--panel2); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font-weight: 600;
+  }
+  .stage {
+    flex: 1; position: relative; margin: 12px; border-radius: 8px; overflow: hidden;
+    background: radial-gradient(circle at 50% 45%, #1d2432 0%, #0d1016 75%);
+    border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .stage-grid {
+    position: absolute; inset: 0; opacity: 0.22;
+    background-image:
+      linear-gradient(to right, #2e3646 1px, transparent 1px),
+      linear-gradient(to bottom, #2e3646 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+  .preview-card {
+    position: relative; padding: 14px 24px; border-radius: 8px;
+    background: linear-gradient(135deg, rgba(245,158,11,0.18), rgba(59,130,246,0.14));
+    border: 1px solid rgba(251, 191, 36, 0.55);
+    color: #fde68a; font-weight: 800; font-size: 22px; letter-spacing: 0.06em;
+    text-shadow: 0 0 18px rgba(245, 158, 11, 0.75), 0 0 36px rgba(245, 158, 11, 0.35);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    will-change: transform;
+  }
+  .ghost-card {
+    position: absolute; padding: 14px 24px; border-radius: 8px;
+    border: 1px dashed rgba(59, 130, 246, 0.35);
+    color: rgba(147, 197, 253, 0.28); font-weight: 800; font-size: 22px; letter-spacing: 0.06em;
+    pointer-events: none;
+  }
+  .viewer-info {
+    padding: 0 14px 12px; display: flex; flex-direction: column; gap: 8px; color: var(--muted);
+  }
+  .hints {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 10px; line-height: 1.55; font-size: 11px;
+  }
+  .hints b { color: var(--text); }
+
+  /* Bottom Quick-Curve Bar */
+  .bottombar {
+    height: 44px; background: var(--panel); border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 14px; gap: 10px;
+    overflow-x: auto;
+  }
+  .presets { display: flex; align-items: center; gap: 6px; }
+  .presets-label { color: var(--muted); font-weight: 600; margin-right: 4px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand">
+      <span>SparkyEdit</span>
+      <span class="badge">Graph Editor Prototype</span>
+      <div class="seg" id="modeSeg">
+        <button data-mode="value" class="active">Value Graph</button>
+        <button data-mode="speed">Speed Graph</button>
+        <button data-mode="dual">Dual (Value + Speed)</button>
+      </div>
+    </div>
+    <div class="controls-group">
+      <div class="seg" id="propSeg" title="Which property the live viewer animates">
+        <button data-prop="scale" class="active">Scale (%)</button>
+        <button data-prop="posX">Position X (%)</button>
+        <button data-prop="rot">Rotation (°)</button>
+      </div>
+      <button class="btn active" id="linkBtn" title="Toggle linked vs broken Bezier tangent handles (or hold Alt while dragging)">🔗 Tangents: Linked</button>
+      <button class="btn play-btn" id="playBtn">▶ Play (Space)</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="graph-pane">
+      <div class="param-header">
+        <div class="param-title">
+          <span class="dot"></span>
+          <span id="paramLabel">Transform › Scale</span>
+        </div>
+        <div class="readout" id="readout">
+          <span>Frame: <b id="roFrame">0</b></span>
+          <span>Value: <b id="roVal">100.0</b></span>
+          <span>Speed: <b id="roSpeed">0.0</b> u/s</span>
+          <span>Handle: <b id="roHandle">—</b></span>
+        </div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="graphCanvas"></canvas>
+      </div>
+    </div>
+
+    <div class="viewer-pane">
+      <div class="viewer-head">
+        <span>Viewer (60 fps Live Preview)</span>
+        <label style="font-weight:500;color:var(--muted);cursor:pointer;display:flex;align-items:center;gap:5px;">
+          <input type="checkbox" id="ghostToggle" checked /> Ghost Trail
+        </label>
+      </div>
+      <div class="stage">
+        <div class="stage-grid"></div>
+        <div id="ghosts"></div>
+        <div class="preview-card" id="previewCard">BEAST TITAN?</div>
+      </div>
+      <div class="viewer-info">
+        <div class="hints">
+          <b>Drag diamond</b>: move keyframe (Time + Value in Value mode, Time in Speed mode)<br>
+          <b>Drag amber handle</b>: shape Bezier velocity / drag above-below key for <b>Overshoot</b><br>
+          <b>Hold Alt</b>: break tangent symmetry &nbsp;·&nbsp; <b>Hold Shift</b>: snap handle horizontal<br>
+          <b>Double-click</b> curve: add keyframe &nbsp;·&nbsp; <b>Double-click</b> keyframe: delete<br>
+          <b>Drag ruler</b> or press <b>Space</b>: scrub / play 60 fps
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottombar">
+    <div class="presets">
+      <span class="presets-label">Curve Presets:</span>
+      <button class="btn" data-preset="linear">Linear</button>
+      <button class="btn" data-preset="easyease">Easy Ease</button>
+      <button class="btn" data-preset="whipin">Whip In (Snap)</button>
+      <button class="btn" data-preset="whipout">Whip Out</button>
+      <button class="btn" data-preset="beatspike">AE Beat Spike (85%)</button>
+      <button class="btn" data-preset="overshoot">Overshoot Pop</button>
+      <button class="btn" data-preset="anticipation">Anticipation</button>
+    </div>
+    <div style="color:var(--muted);white-space:nowrap;">90 frames (1.5s @ 60fps)</div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const FPS = 60;
+  const TOTAL_FRAMES = 90;
+
+  const propConfigs = {
+    scale: { label: 'Transform › Scale (%)', min: 60, max: 180, unit: '%', defKeys: [
+      { f: 0,  v: 150, inInf: 0.35, inSlope: 0, outInf: 0.72, outSlope: -1.4 },
+      { f: 30, v: 100, inInf: 0.80, inSlope: 0.65, outInf: 0.35, outSlope: 0.12 },
+      { f: 90, v: 112, inInf: 0.40, inSlope: 0, outInf: 0.35, outSlope: 0 }
+    ]},
+    posX: { label: 'Transform › Position X (%)', min: -60, max: 60, unit: '%', defKeys: [
+      { f: 0,  v: -45, inInf: 0.35, inSlope: 0, outInf: 0.75, outSlope: 1.6 },
+      { f: 32, v: 0,   inInf: 0.82, inSlope: -0.45, outInf: 0.35, outSlope: 0 },
+      { f: 90, v: 12,  inInf: 0.40, inSlope: 0, outInf: 0.35, outSlope: 0 }
+    ]},
+    rot: { label: 'Transform › Rotation (°)', min: -45, max: 45, unit: '°', defKeys: [
+      { f: 0,  v: -28, inInf: 0.35, inSlope: 0, outInf: 0.75, outSlope: 1.2 },
+      { f: 28, v: 0,   inInf: 0.80, inSlope: -0.5, outInf: 0.35, outSlope: 0 },
+      { f: 90, v: 6,   inInf: 0.40, inSlope: 0, outInf: 0.35, outSlope: 0 }
+    ]}
+  };
+
+  let mode = 'value'; // 'value' | 'speed' | 'dual'
+  let prop = 'scale';
+  let linked = true;
+  let playing = true;
+  let playFrame = 0;
+  let lastTs = 0;
+  let keys = JSON.parse(JSON.stringify(propConfigs[prop].defKeys));
+  let selectedKey = 0;
+  let drag = null; // { type: 'key'|'out'|'in'|'playhead', idx, startX, startY }
+  let hover = null;
+
+  const canvas = document.getElementById('graphCanvas');
+  const ctx = canvas.getContext('2d');
+  const card = document.getElementById('previewCard');
+  const ghostsEl = document.getElementById('ghosts');
+  const ghostToggle = document.getElementById('ghostToggle');
+
+  // --- Cubic Bezier evaluation for segment [k0, k1] ---
+  function segControlPoints(k0, k1) {
+    const dt = Math.max(1, k1.f - k0.f);
+    const outInf = Math.max(0.02, Math.min(0.98, k0.outInf));
+    const inInf  = Math.max(0.02, Math.min(0.98, k1.inInf));
+    const p0 = { x: k0.f, y: k0.v };
+    const p1 = { x: k0.f + dt * outInf, y: k0.v + k0.outSlope * dt * outInf };
+    const p2 = { x: k1.f - dt * inInf,  y: k1.v - k1.inSlope  * dt * inInf };
+    const p3 = { x: k1.f, y: k1.v };
+    return [p0, p1, p2, p3];
+  }
+
+  function cubic(a, b, c, d, t) {
+    const u = 1 - t;
+    return u*u*u*a + 3*u*u*t*b + 3*u*t*t*c + t*t*t*d;
+  }
+  function cubicDeriv(a, b, c, d, t) {
+    const u = 1 - t;
+    return 3*u*u*(b - a) + 6*u*t*(c - b) + 3*t*t*(d - c);
+  }
+
+  function solveTForFrame(p0x, p1x, p2x, p3x, frame) {
+    let lo = 0, hi = 1, t = (frame - p0x) / Math.max(1e-5, p3x - p0x);
+    for (let i = 0; i < 8; i++) {
+      const x = cubic(p0x, p1x, p2x, p3x, t) - frame;
+      if (Math.abs(x) < 1e-4) return t;
+      const dx = cubicDeriv(p0x, p1x, p2x, p3x, t);
+      if (Math.abs(dx) > 1e-5) {
+        const nt = t - x / dx;
+        if (nt > lo && nt < hi) { t = nt; continue; }
+      }
+      if (x < 0) lo = t; else hi = t;
+      t = 0.5 * (lo + hi);
+    }
+    return t;
+  }
+
+  function evalAt(frame) {
+    if (frame <= keys[0].f) return { v: keys[0].v, speed: 0 };
+    if (frame >= keys[keys.length - 1].f) return { v: keys[keys.length - 1].v, speed: 0 };
+    for (let i = 0; i < keys.length - 1; i++) {
+      const k0 = keys[i], k1 = keys[i + 1];
+      if (frame >= k0.f && frame <= k1.f) {
+        const [p0, p1, p2, p3] = segControlPoints(k0, k1);
+        const t = solveTForFrame(p0.x, p1.x, p2.x, p3.x, frame);
+        const v = cubic(p0.y, p1.y, p2.y, p3.y, t);
+        const dx = cubicDeriv(p0.x, p1.x, p2.x, p3.x, t);
+        const dy = cubicDeriv(p0.y, p1.y, p2.y, p3.y, t);
+        const dvdf = Math.abs(dx) > 1e-5 ? dy / dx : 0;
+        return { v, speed: Math.abs(dvdf) * FPS };
+      }
+    }
+    return { v: keys[0].v, speed: 0 };
+  }
+
+  // --- Coordinate mapping ---
+  function layout() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const padL = 54, padR = 24, padT = 28, padB = 26;
+    const gw = Math.max(100, w - padL - padR);
+    const gh = Math.max(100, h - padT - padB);
+    let valRect, spdRect;
+    if (mode === 'value') {
+      valRect = { x: padL, y: padT, w: gw, h: gh };
+      spdRect = null;
+    } else if (mode === 'speed') {
+      valRect = null;
+      spdRect = { x: padL, y: padT, w: gw, h: gh };
+    } else {
+      const split = Math.floor(gh * 0.56);
+      valRect = { x: padL, y: padT, w: gw, h: split - 10 };
+      spdRect = { x: padL, y: padT + split + 10, w: gw, h: gh - split - 10 };
+    }
+    return { w, h, padL, padR, padT, padB, gw, gh, valRect, spdRect };
+  }
+
+  function frameToX(f, L) { return L.padL + (f / TOTAL_FRAMES) * L.gw; }
+  function xToFrame(x, L) { return Math.max(0, Math.min(TOTAL_FRAMES, ((x - L.padL) / L.gw) * TOTAL_FRAMES)); }
+
+  function valRange() {
+    const cfg = propConfigs[prop];
+    let lo = cfg.min, hi = cfg.max;
+    for (const k of keys) { lo = Math.min(lo, k.v - 15); hi = Math.max(hi, k.v + 15); }
+    return { lo, hi };
+  }
+  function valToY(v, rect) {
+    const { lo, hi } = valRange();
+    return rect.y + rect.h - ((v - lo) / (hi - lo)) * rect.h;
+  }
+  function yToVal(y, rect) {
+    const { lo, hi } = valRange();
+    return lo + ((rect.y + rect.h - y) / rect.h) * (hi - lo);
+  }
+
+  function maxSpeedEstimate() {
+    let m = 60;
+    for (let f = 0; f <= TOTAL_FRAMES; f += 0.5) m = Math.max(m, evalAt(f).speed);
+    return Math.ceil(m / 50) * 50;
+  }
+  function spdToY(s, rect, maxS) {
+    return rect.y + rect.h - Math.min(1.05, s / maxS) * (rect.h - 14);
+  }
+
+  // --- Drawing ---
+  function draw() {
+    const dpr = window.devicePixelRatio || 1;
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+      canvas.width = Math.round(cw * dpr);
+      canvas.height = Math.round(ch * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+
+    const L = layout();
+
+    // Ruler
+    ctx.fillStyle = '#14171d';
+    ctx.fillRect(0, 0, cw, L.padT);
+    ctx.strokeStyle = '#262b36';
+    ctx.beginPath(); ctx.moveTo(0, L.padT); ctx.lineTo(cw, L.padT); ctx.stroke();
+
+    ctx.font = '10px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    for (let f = 0; f <= TOTAL_FRAMES; f += 5) {
+      const x = frameToX(f, L);
+      const major = f % 15 === 0;
+      ctx.strokeStyle = major ? '#2b313e' : '#1b1f28';
+      ctx.beginPath(); ctx.moveTo(x, L.padT); ctx.lineTo(x, L.h - L.padB); ctx.stroke();
+      if (major) {
+        ctx.fillStyle = '#8b95a7';
+        ctx.fillText(f + 'f', x, 17);
+      }
+    }
+
+    // Value Graph
+    if (L.valRect) {
+      const R = L.valRect;
+      const { lo, hi } = valRange();
+      // Shaded overshoot bands outside [minKey, maxKey]
+      const minK = Math.min(...keys.map(k => k.v));
+      const maxK = Math.max(...keys.map(k => k.v));
+      const yMaxK = valToY(maxK, R), yMinK = valToY(minK, R);
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.05)';
+      ctx.fillRect(R.x, R.y, R.w, Math.max(0, yMaxK - R.y));
+      ctx.fillRect(R.x, yMinK, R.w, Math.max(0, R.y + R.h - yMinK));
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.45)';
+      ctx.font = '600 10px Inter, sans-serif';
+      ctx.textAlign = 'left';
+      if (yMaxK - R.y > 16) ctx.fillText('OVERSHOOT ZONE', R.x + 8, R.y + 13);
+
+      // Horizontal grid
+      const step = (hi - lo) > 100 ? 25 : 20;
+      ctx.textAlign = 'right';
+      for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+        const y = valToY(v, R);
+        ctx.strokeStyle = '#1d222c';
+        ctx.beginPath(); ctx.moveTo(R.x, y); ctx.lineTo(R.x + R.w, y); ctx.stroke();
+        ctx.fillStyle = '#6e788a';
+        ctx.fillText(v + propConfigs[prop].unit, R.x - 6, y + 3);
+      }
+
+      // Curve
+      ctx.strokeStyle = '#3b82f6';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      for (let i = 0; i < keys.length - 1; i++) {
+        const [p0, p1, p2, p3] = segControlPoints(keys[i], keys[i + 1]);
+        for (let s = 0; s <= 40; s++) {
+          const t = s / 40;
+          const fx = cubic(p0.x, p1.x, p2.x, p3.x, t);
+          const fy = cubic(p0.y, p1.y, p2.y, p3.y, t);
+          const px = frameToX(fx, L), py = valToY(fy, R);
+          if (i === 0 && s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+      }
+      ctx.stroke();
+      ctx.lineWidth = 1;
+
+      // Handles & Keyframes
+      keys.forEach((k, i) => {
+        const kx = frameToX(k.f, L), ky = valToY(k.v, R);
+        if (i < keys.length - 1) {
+          const [, p1] = segControlPoints(k, keys[i + 1]);
+          const hx = frameToX(p1.x, L), hy = valToY(p1.y, R);
+          drawHandle(kx, ky, hx, hy, hover && hover.type === 'out' && hover.idx === i);
+        }
+        if (i > 0) {
+          const [, , p2] = segControlPoints(keys[i - 1], k);
+          const hx = frameToX(p2.x, L), hy = valToY(p2.y, R);
+          drawHandle(kx, ky, hx, hy, hover && hover.type === 'in' && hover.idx === i);
+        }
+        drawDiamond(kx, ky, i === selectedKey, hover && hover.type === 'key' && hover.idx === i);
+      });
+    }
+
+    // Speed Graph
+    if (L.spdRect) {
+      const R = L.spdRect;
+      const maxS = maxSpeedEstimate();
+      ctx.strokeStyle = '#262b36';
+      ctx.strokeRect(R.x, R.y, R.w, R.h);
+      ctx.fillStyle = '#6e788a';
+      ctx.font = '10px Inter, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(maxS + ' u/s', R.x - 6, R.y + 12);
+      ctx.fillText('0', R.x - 6, R.y + R.h - 2);
+
+      // Filled speed area
+      ctx.beginPath();
+      ctx.moveTo(frameToX(0, L), R.y + R.h);
+      for (let f = 0; f <= TOTAL_FRAMES; f += 0.5) {
+        const s = evalAt(f).speed;
+        ctx.lineTo(frameToX(f, L), spdToY(s, R, maxS));
+      }
+      ctx.lineTo(frameToX(TOTAL_FRAMES, L), R.y + R.h);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, R.y, 0, R.y + R.h);
+      grad.addColorStop(0, 'rgba(56, 189, 248, 0.35)');
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0.03)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Speed stroke
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let f = 0; f <= TOTAL_FRAMES; f += 0.5) {
+        const x = frameToX(f, L), y = spdToY(evalAt(f).speed, R, maxS);
+        if (f === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.lineWidth = 1;
+
+      // Influence handles on baseline
+      const baseY = R.y + R.h - 10;
+      keys.forEach((k, i) => {
+        const kx = frameToX(k.f, L);
+        if (i < keys.length - 1) {
+          const dt = keys[i + 1].f - k.f;
+          const hx = frameToX(k.f + dt * k.outInf, L);
+          drawHandle(kx, baseY, hx, baseY, hover && hover.type === 'out' && hover.idx === i);
+        }
+        if (i > 0) {
+          const dt = k.f - keys[i - 1].f;
+          const hx = frameToX(k.f - dt * k.inInf, L);
+          drawHandle(kx, baseY, hx, baseY, hover && hover.type === 'in' && hover.idx === i);
+        }
+        drawDiamond(kx, baseY, i === selectedKey, hover && hover.type === 'key' && hover.idx === i);
+      });
+    }
+
+    // Playhead
+    const px = frameToX(playFrame, L);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, L.h - L.padB); ctx.stroke();
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath(); ctx.moveTo(px - 6, 0); ctx.lineTo(px + 6, 0); ctx.lineTo(px, 9); ctx.closePath(); ctx.fill();
+    ctx.lineWidth = 1;
+  }
+
+  function drawHandle(kx, ky, hx, hy, isHover) {
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.7)';
+    ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.fillStyle = isHover ? '#fde68a' : '#f59e0b';
+    ctx.beginPath(); ctx.arc(hx, hy, isHover ? 5.5 : 4.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawDiamond(x, y, selected, isHover) {
+    const r = isHover ? 6.5 : 5.5;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = selected ? '#3b82f6' : '#e2e8f0';
+    ctx.strokeStyle = '#0f1115';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.strokeRect(-r, -r, r * 2, r * 2);
+    ctx.restore();
+  }
+
+  // --- Hit Testing ---
+  function hitTest(mx, my) {
+    const L = layout();
+    if (my <= L.padT) return { type: 'playhead' };
+    const rad = 9;
+
+    const checkList = [];
+    if (L.valRect) {
+      const R = L.valRect;
+      keys.forEach((k, i) => {
+        const kx = frameToX(k.f, L), ky = valToY(k.v, R);
+        if (i < keys.length - 1) {
+          const [, p1] = segControlPoints(k, keys[i + 1]);
+          checkList.push({ type: 'out', idx: i, x: frameToX(p1.x, L), y: valToY(p1.y, R) });
+        }
+        if (i > 0) {
+          const [, , p2] = segControlPoints(keys[i - 1], k);
+          checkList.push({ type: 'in', idx: i, x: frameToX(p2.x, L), y: valToY(p2.y, R) });
+        }
+        checkList.push({ type: 'key', idx: i, x: kx, y: ky });
+      });
+    } else if (L.spdRect) {
+      const R = L.spdRect, baseY = R.y + R.h - 10;
+      keys.forEach((k, i) => {
+        const kx = frameToX(k.f, L);
+        if (i < keys.length - 1) {
+          const dt = keys[i + 1].f - k.f;
+          checkList.push({ type: 'out', idx: i, x: frameToX(k.f + dt * k.outInf, L), y: baseY });
+        }
+        if (i > 0) {
+          const dt = k.f - keys[i - 1].f;
+          checkList.push({ type: 'in', idx: i, x: frameToX(k.f - dt * k.inInf, L), y: baseY });
+        }
+        checkList.push({ type: 'key', idx: i, x: kx, y: baseY });
+      });
+    }
+
+    for (const h of checkList) {
+      if (Math.hypot(mx - h.x, my - h.y) <= rad) return h;
+    }
+    return null;
+  }
+
+  // --- Mouse Interaction ---
+  canvas.addEventListener('mousedown', e => {
+    const r = canvas.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const hit = hitTest(mx, my);
+    if (!hit) return;
+    if (hit.idx !== undefined) selectedKey = hit.idx;
+    drag = hit;
+    if (hit.type === 'playhead') {
+      playFrame = xToFrame(mx, layout());
+      playing = false; updatePlayBtn();
+    }
+  });
+
+  window.addEventListener('mousemove', e => {
+    const r = canvas.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const L = layout();
+
+    if (!drag) {
+      hover = hitTest(mx, my);
+      canvas.style.cursor = hover ? 'pointer' : 'crosshair';
+      return;
+    }
+
+    if (drag.type === 'playhead') {
+      playFrame = xToFrame(mx, L);
+      return;
+    }
+
+    const k = keys[drag.idx];
+    if (drag.type === 'key') {
+      const minF = drag.idx === 0 ? 0 : keys[drag.idx - 1].f + 2;
+      const maxF = drag.idx === keys.length - 1 ? TOTAL_FRAMES : keys[drag.idx + 1].f - 2;
+      k.f = Math.round(Math.max(minF, Math.min(maxF, xToFrame(mx, L))));
+      if (L.valRect && my <= L.valRect.y + L.valRect.h + 15) {
+        k.v = Math.round(yToVal(my, L.valRect) * 10) / 10;
+      }
+      return;
+    }
+
+    const isLinked = linked && !e.altKey;
+    if (drag.type === 'out' && drag.idx < keys.length - 1) {
+      const dt = Math.max(1, keys[drag.idx + 1].f - k.f);
+      const nf = xToFrame(mx, L);
+      k.outInf = Math.max(0.05, Math.min(0.95, (nf - k.f) / dt));
+      if (L.valRect && my <= L.valRect.y + L.valRect.h + 15) {
+        const hv = e.shiftKey ? k.v : yToVal(my, L.valRect);
+        k.outSlope = (hv - k.v) / (dt * k.outInf);
+        if (isLinked) k.inSlope = k.outSlope;
+      }
+      document.getElementById('roHandle').textContent = `${Math.round(k.outInf * 100)}%`;
+    } else if (drag.type === 'in' && drag.idx > 0) {
+      const dt = Math.max(1, k.f - keys[drag.idx - 1].f);
+      const nf = xToFrame(mx, L);
+      k.inInf = Math.max(0.05, Math.min(0.95, (k.f - nf) / dt));
+      if (L.valRect && my <= L.valRect.y + L.valRect.h + 15) {
+        const hv = e.shiftKey ? k.v : yToVal(my, L.valRect);
+        k.inSlope = (k.v - hv) / (dt * k.inInf);
+        if (isLinked) k.outSlope = k.inSlope;
+      }
+      document.getElementById('roHandle').textContent = `${Math.round(k.inInf * 100)}%`;
+    }
+  });
+
+  window.addEventListener('mouseup', () => { drag = null; });
+
+  canvas.addEventListener('dblclick', e => {
+    const r = canvas.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const hit = hitTest(mx, my);
+    if (hit && hit.type === 'key' && keys.length > 2) {
+      keys.splice(hit.idx, 1);
+      selectedKey = Math.max(0, Math.min(selectedKey, keys.length - 1));
+      return;
+    }
+    const L = layout();
+    if (my > L.padT) {
+      const f = Math.round(xToFrame(mx, L));
+      if (keys.some(k => Math.abs(k.f - f) < 2)) return;
+      const v = Math.round(evalAt(f).v * 10) / 10;
+      keys.push({ f, v, inInf: 0.38, inSlope: 0, outInf: 0.38, outSlope: 0 });
+      keys.sort((a, b) => a.f - b.f);
+      selectedKey = keys.findIndex(k => k.f === f);
+    }
+  });
+
+  // --- UI Buttons & Presets ---
+  document.getElementById('modeSeg').addEventListener('click', e => {
+    const b = e.target.closest('button[data-mode]');
+    if (!b) return;
+    mode = b.dataset.mode;
+    document.querySelectorAll('#modeSeg button').forEach(x => x.classList.toggle('active', x === b));
+  });
+
+  document.getElementById('propSeg').addEventListener('click', e => {
+    const b = e.target.closest('button[data-prop]');
+    if (!b) return;
+    prop = b.dataset.prop;
+    keys = JSON.parse(JSON.stringify(propConfigs[prop].defKeys));
+    selectedKey = 0;
+    document.getElementById('paramLabel').textContent = propConfigs[prop].label;
+    document.querySelectorAll('#propSeg button').forEach(x => x.classList.toggle('active', x === b));
+  });
+
+  const linkBtn = document.getElementById('linkBtn');
+  linkBtn.addEventListener('click', () => {
+    linked = !linked;
+    linkBtn.classList.toggle('active', linked);
+    linkBtn.textContent = linked ? '🔗 Tangents: Linked' : '⛓️‍💥 Tangents: Broken';
+  });
+
+  function updatePlayBtn() {
+    const pb = document.getElementById('playBtn');
+    pb.classList.toggle('playing', playing);
+    pb.textContent = playing ? '⏸ Pause (Space)' : '▶ Play (Space)';
+  }
+  document.getElementById('playBtn').addEventListener('click', () => { playing = !playing; updatePlayBtn(); });
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); playing = !playing; updatePlayBtn(); }
+  });
+
+  document.querySelectorAll('[data-preset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const p = btn.dataset.preset;
+      const k0 = keys[0], k1 = keys[1] || keys[keys.length - 1];
+      const dt = Math.max(1, k1.f - k0.f);
+      const slopeLin = (k1.v - k0.v) / dt;
+      if (p === 'linear') {
+        k0.outInf = 0.33; k0.outSlope = slopeLin;
+        k1.inInf  = 0.33; k1.inSlope  = slopeLin;
+      } else if (p === 'easyease') {
+        k0.outInf = 0.42; k0.outSlope = 0;
+        k1.inInf  = 0.42; k1.inSlope  = 0;
+      } else if (p === 'whipin') {
+        k0.outInf = 0.15; k0.outSlope = slopeLin * 2.2;
+        k1.inInf  = 0.85; k1.inSlope  = 0;
+      } else if (p === 'whipout') {
+        k0.outInf = 0.85; k0.outSlope = 0;
+        k1.inInf  = 0.15; k1.inSlope  = slopeLin * 2.2;
+      } else if (p === 'beatspike') {
+        k0.outInf = 0.85; k0.outSlope = 0;
+        k1.inInf  = 0.85; k1.inSlope  = 0;
+      } else if (p === 'overshoot') {
+        k0.outInf = 0.55; k0.outSlope = slopeLin * 1.4;
+        k1.inInf  = 0.65; k1.inSlope  = -slopeLin * 0.9;
+      } else if (p === 'anticipation') {
+        k0.outInf = 0.55; k0.outSlope = -slopeLin * 0.85;
+        k1.inInf  = 0.65; k1.inSlope  = 0;
+      }
+    });
+  });
+
+  // --- Preview & Loop ---
+  function applyCardTransform(el, val) {
+    if (prop === 'scale') el.style.transform = `scale(${val / 100})`;
+    else if (prop === 'posX') el.style.transform = `translateX(${val * 2.2}px)`;
+    else el.style.transform = `rotate(${val}deg)`;
+  }
+
+  function renderPreview() {
+    const res = evalAt(playFrame);
+    applyCardTransform(card, res.v);
+
+    document.getElementById('roFrame').textContent = Math.round(playFrame);
+    document.getElementById('roVal').textContent = res.v.toFixed(1) + propConfigs[prop].unit;
+    document.getElementById('roSpeed').textContent = res.speed.toFixed(1);
+
+    ghostsEl.innerHTML = '';
+    if (ghostToggle.checked) {
+      for (let g = 1; g <= 3; g++) {
+        const gf = Math.max(0, playFrame - g * 2.5);
+        const gv = evalAt(gf).v;
+        const div = document.createElement('div');
+        div.className = 'ghost-card';
+        div.textContent = 'BEAST TITAN?';
+        div.style.opacity = (0.35 - g * 0.09).toFixed(2);
+        applyCardTransform(div, gv);
+        ghostsEl.appendChild(div);
+      }
+    }
+  }
+
+  function tick(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+    if (playing && !drag) {
+      playFrame = (playFrame + dt * FPS) % TOTAL_FRAMES;
+    }
+    draw();
+    renderPreview();
+    requestAnimationFrame(tick);
+  }
+
+  updatePlayBtn();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

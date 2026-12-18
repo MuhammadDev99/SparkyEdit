@@ -2,11 +2,13 @@
 	<PropertyGroup>
 		<OutputType>Exe</OutputType>
 		<OutputType Condition="'$(SparkyWinExe)' == 'true'">WinExe</OutputType>
-		<TargetFramework>net10.0-windows</TargetFramework>
+		<TargetFramework Condition="$([MSBuild]::IsOSPlatform('Windows'))">net10.0-windows</TargetFramework>
+		<TargetFramework Condition="!$([MSBuild]::IsOSPlatform('Windows'))">net10.0</TargetFramework>
+		<DefineConstants Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(DefineConstants);SPARKY_WINDOWS</DefineConstants>
 		<Nullable>enable</Nullable>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-		<ApplicationManifest>app.manifest</ApplicationManifest>
-		<ApplicationIcon>Assets\SparkyEdit.ico</ApplicationIcon>
+		<ApplicationManifest Condition="$([MSBuild]::IsOSPlatform('Windows'))">app.manifest</ApplicationManifest>
+		<ApplicationIcon Condition="$([MSBuild]::IsOSPlatform('Windows'))">Assets\SparkyEdit.ico</ApplicationIcon>
 		<Version Condition="'$(Version)' == ''">1.0.0</Version>
 		<Product>SparkyEdit</Product>
 		<Company>SparkyEdit</Company>
@@ -17,9 +19,13 @@
 	<ItemGroup>
 		<Compile Remove="Native\**" />
 		<Compile Remove="Transitions\**" />
+		<Compile Remove="dist\**" />
 		<AvaloniaXaml Remove="Native\**" />
+		<AvaloniaXaml Remove="dist\**" />
 		<EmbeddedResource Remove="Native\**" />
+		<EmbeddedResource Remove="dist\**" />
 		<None Remove="Native\**" />
+		<None Remove="dist\**" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -36,7 +42,6 @@
 		<PackageReference Include="HotAvalonia" Version="3.1.5" Condition="'$(Configuration)' == 'Debug'" />
 		<PackageReference Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.750501" />
 		<PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.0" />
-		<PackageReference Include="System.Drawing.Common" Version="10.0.12" />
 		<PackageReference Include="Veldrid" Version="4.9.0" />
 		<PackageReference Include="Veldrid.SPIRV" Version="1.0.15" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
@@ -47,7 +52,7 @@
 	</ItemGroup>
 
 	<!-- VideoDecoder.dll (lib) and the FFmpeg DLLs it links against (lib\ffmpeg): copied next to the exe on build. The app itself no longer loads FFmpeg: all decoding goes through VideoDecoder.dll -->
-	<ItemGroup>
+	<ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
 		<None Include="lib\*.dll">
 			<Link>%(Filename)%(Extension)</Link>
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -70,6 +75,29 @@
 		</None>
 	</ItemGroup>
 
+	<ItemGroup Condition="!$([MSBuild]::IsOSPlatform('Windows'))">
+		<None Include="lib\*.so*">
+			<Link>%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Include="lib\ffmpeg\*.so*">
+			<Link>%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Include="lib\ffmpeg-tools-linux\ffmpeg;lib\ffmpeg-tools-linux\ffprobe" Condition="Exists('lib\ffmpeg-tools-linux\ffmpeg')">
+			<Link>ffmpeg-tools\%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Include="lib\diligent\*.so*">
+			<Link>%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Include="lib\diligent\VkLayer_Sparky_device_select.json">
+			<Link>%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+	</ItemGroup>
+
 	<!-- EVERY transition is one file: Transitions\<category>\name.sptrans (+ its .hlsl), any depth, is copied next to the exe and found by TransitionLibrary. Add a file, get a transition: no code to touch. -->
 	<ItemGroup>
 		<None Include="Transitions\**\*.sptrans;Transitions\**\*.hlsl;Transitions\**\*.cs">
@@ -80,7 +108,7 @@
 
 	<!-- EVERY effect of the Effects panel is one file: Effects\<category>\name.speffect (+ its .hlsl), any depth, is copied next to the exe and found by EffectLibrary. Add a file, get an effect: no code to touch. -->
 	<ItemGroup>
-		<None Include="Effects\**\*.speffect;Effects\**\*.hlsl">
+		<None Include="Effects\**\*.speffect;Effects\**\*.hlsl;Effects\**\*.sppreset">
 			<Link>Effects\%(RecursiveDir)%(Filename)%(Extension)</Link>
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
@@ -163,6 +191,9 @@
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
 		<None Update="Features\Panels\DepthPanel\depth_worker.py">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Update="Features\Panels\SlowMoPanel\rife_worker.py">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
 		<None Update="Features\Panels\VocalIsolatorPanel\vocal_isolator_worker.py">

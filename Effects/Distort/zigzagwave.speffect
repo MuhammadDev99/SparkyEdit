@@ -1,0 +1,35 @@
+{
+  "id": "zigzagwave",
+  "name": "Triangular Zig-Zag Warp",
+  "description": "Sharp geometric sawtooth/zig-zag wave distortion for kinetic edits.",
+  "category": "Distort",
+  "shader": "zigzagwave.hlsl",
+  "params": [
+    {
+      "name": "Amplitude",
+      "default": 35,
+      "min": 0,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Frequency",
+      "default": 14,
+      "min": 2,
+      "max": 50,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Speed",
+      "default": 75,
+      "min": 0,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

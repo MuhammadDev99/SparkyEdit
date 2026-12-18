@@ -11,11 +11,15 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
+internal enum McpMode { Simple, Full }
+
 /// <summary>What the command line / environment asked for. The server and input tools are ON by default unless disabled.</summary>
-internal sealed record McpOptions(bool Enabled, int Port, bool AllowInput, string? Token)
+internal sealed record McpOptions(bool Enabled, int Port, bool AllowInput, string? Token, McpMode Mode = McpMode.Simple, bool AllowCode = false)
 {
     /// <summary>
     /// Enabled by default (--no-mcp or SPARKY_MCP=0 turns the server off); --mcp-port=N (or SPARKY_MCP_PORT) changes the port;
+    /// --mcp-mode=simple|full (or SPARKY_MCP_MODE; default simple = 10 generic tools, full = all 54 tools);
+    /// --mcp-allow-code (or SPARKY_MCP_ALLOW_CODE=1) enables opt-in python/node clip scripts;
     /// mouse / keyboard tools are enabled by default (--no-mcp-input or SPARKY_MCP_INPUT=0 turns them off); SPARKY_MCP_TOKEN makes a bearer token mandatory.
     /// </summary>
     public static McpOptions Parse(string[]? args)
@@ -29,6 +33,11 @@ internal sealed record McpOptions(bool Enabled, int Port, bool AllowInput, strin
             string? v = Environment.GetEnvironmentVariable(name);
             return v == "0" || string.Equals(v, "false", StringComparison.OrdinalIgnoreCase);
         }
+        static bool EnvOn(string name)
+        {
+            string? v = Environment.GetEnvironmentVariable(name);
+            return v == "1" || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase);
+        }
 
         bool enabled = !Flag("--no-mcp") && !EnvOff("SPARKY_MCP");
         int port = McpServer.DefaultPort;
@@ -41,7 +50,11 @@ internal sealed record McpOptions(bool Enabled, int Port, bool AllowInput, strin
         if (string.IsNullOrWhiteSpace(token))
             token = null;
 
-        return new McpOptions(enabled, port, input, token);
+        string? modeText = Value("--mcp-mode") ?? Environment.GetEnvironmentVariable("SPARKY_MCP_MODE");
+        McpMode mode = string.Equals(modeText, "full", StringComparison.OrdinalIgnoreCase) ? McpMode.Full : McpMode.Simple;
+        bool allowCode = Flag("--mcp-allow-code") || EnvOn("SPARKY_MCP_ALLOW_CODE");
+
+        return new McpOptions(enabled, port, input, token, mode, allowCode);
     }
 }
 
@@ -62,6 +75,15 @@ public sealed class McpServer
     private const int MaxBodyBytes = 8 * 1024 * 1024;
     private static readonly string[] SupportedProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
+    private const string SimpleInstructions =
+        "You are directing SparkyEdit, a real-time GPU video studio. You have 11 generic tools.\n" +
+        "THE PROJECT FOLDER IS YOUR UNRESTRICTED WORKSHOP: call `state` to get `projectDir`. " +
+        "Write real code in ANY language (C++, CUDA, Python, Rust, C#, Node, HLSL, GLSL, FFmpeg, Blender) inside `<projectDir>/gen/`, " +
+        "output media (.mp4 with `-g 15` for fast seeking, .wav, .png, .glb) or shaders (.hlsl/.speffect) into `<projectDir>/media/` or `<projectDir>/fx/`, " +
+        "and call `import` to load or hot-reload them in-place on the timeline.\n" +
+        "STAGE & INSPECT: use `place` (declarative JSON in pixels, timeline seconds, CSS easings) to arrange/animate clips, " +
+        "`preview` (contact strip with `show_beats: true`, or 1:1 `crop`) and `listen` to check your work, `roto` for native AI rotoscoping (SAM-MT), `undo` to experiment fearlessly, and `export` to render.";
+
     private const string Instructions =
         "SparkyEdit is a video editor. You can plan, build, check and export finished animated videos with these tools. " +
         "FIRST: get_state -> describe_project -> get_catalog (every valid effect / parameter / transition / text preset / font name) -> get_script_guide (the API AND the production playbook: read all of it before starting a video). " +
@@ -70,7 +92,7 @@ public sealed class McpServer
         "hear = listen (the mix, a range or single clips), analyze_audio (tempo, beats, loudness); " +
         "make pictures = create_image / preview_image (JSON shapes), create_html_image / preview_html (HTML + CSS), generate_ai_image; " +
         "make 3D = create_model / preview_model, build_scene, scene_report, get_skeleton, preview_pose, check_z_fighting; make looks = preview_effect / create_effect, preview_transition / create_transition, create_particle (read get_creator_guide first; preview several directions before creating); " +
-        "make sound = generate_speech, design_voice, list_tts_voices, transcribe_audio (captions); fonts = search_fonts, install_font (needs an editor restart before text can use it), remove_font, list_text_fonts, show_fonts_panel; " +
+        "make sound = generate_speech, design_voice, list_tts_voices, transcribe_audio (captions); roto = roto (native SAM-MT rotoscoping on Video/Image clips); fonts = search_fonts, install_font (needs an editor restart before text can use it), remove_font, list_text_fonts, show_fonts_panel; " +
         "project = new_project, open_project, save_project, export_video; hands (only if enabled) = mouse_click, mouse_drag, mouse_scroll, key_press, type_text. " +
         "WORK LIKE THIS: plan the shots with times -> make sound first (narration sets the timing) -> make pictures -> assemble in one script -> animate in a second script (every move eased) -> polish in a third -> " +
         "after EVERY edit check with describe_project, screenshot_strip, motion_report and listen, fix, and only then save_project and export_video. Never guess a name or claim a result you have not looked at. " +
@@ -171,7 +193,7 @@ public sealed class McpServer
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Stop();
         _ = Task.Run(AcceptLoopAsync);
 
-        string extras = (_options.AllowInput ? ", mouse/keyboard tools ON" : string.Empty) + (_options.Token != null ? ", token required" : string.Empty);
+        string extras = $" [{_options.Mode.ToString().ToLowerInvariant()}]" + (_options.AllowInput ? ", mouse/keyboard tools ON" : string.Empty) + (_options.Token != null ? ", token required" : string.Empty);
         Log($"MCP server listening on http://127.0.0.1:{_options.Port}/mcp{extras}");
     }
 
@@ -421,7 +443,7 @@ public sealed class McpServer
         }
     }
 
-    private static JObject Initialize(JObject? parameters)
+    private JObject Initialize(JObject? parameters)
     {
         string requested = parameters?["protocolVersion"]?.Type == JTokenType.String ? (string)parameters["protocolVersion"]! : string.Empty;
         string version = SupportedProtocolVersions.Contains(requested) ? requested : SupportedProtocolVersions[0];
@@ -430,7 +452,7 @@ public sealed class McpServer
             ["protocolVersion"] = version,
             ["capabilities"] = new JObject { ["tools"] = new JObject { ["listChanged"] = false } },
             ["serverInfo"] = new JObject { ["name"] = ServerName, ["version"] = ServerVersion },
-            ["instructions"] = Instructions,
+            ["instructions"] = _options.Mode == McpMode.Simple ? SimpleInstructions : Instructions,
         };
     }
 

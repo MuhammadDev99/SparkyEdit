@@ -1,0 +1,15 @@
+{
+  "id": "bleachbypass",
+  "name": "Cinema Bleach Bypass",
+  "description": "Hollywood silver-retention lab process: high-contrast monochrome silver luminance overlaid onto desaturated color with deep crushed blacks.",
+  "category": "Color",
+  "shader": "bleachbypass.hlsl",
+  "params": [
+    { "name": "Intensity",       "default": 85,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",        "default": 135, "min": 50,  "max": 220, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Desaturate",      "default": 65,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Shadow Crush",    "default": 35,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Highlight Metal", "default": 45,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Cool Cast",       "default": 25,  "min": -50, "max": 50,  "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

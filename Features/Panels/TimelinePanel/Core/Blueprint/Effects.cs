@@ -114,7 +114,8 @@ public sealed record ParamDef(
     IReadOnlyList<ClipType>? AppliesTo = null, // null = every clip type the effect applies to; otherwise only these (the corner pin: 4 points flat, 8 with depth)
     Func<Clip, bool>? ClipFilter = null, // null = every clip of those types; otherwise only the clips that pass (the Light's Range: a Light, not a Sun)
     bool PanelHidden = false, // true = the Effect Controls never list the row at all (no row view, no lane, no model row): for parameters that are data, not controls (the 128 points of a roto outline). Scripts, presets and the renderer still use it
-    Func<Clip, bool>? ShownWhen = null // null = always shown; otherwise the Effect Controls only SHOW the row for the clips that pass (the cone's top width: a Cone emitter). Display only: the parameter still exists, scripts and presets can set it, its values are kept
+    Func<Clip, bool>? ShownWhen = null, // null = always shown; otherwise the Effect Controls only SHOW the row for the clips that pass (the cone's top width: a Cone emitter). Display only: the parameter still exists, scripts and presets can set it, its values are kept
+    Func<Clip, int, bool>? ShownWhenAt = null // frame-aware version of ShownWhen (e.g. mask rows that depend on an animated mask.mode or mask.count)
 )
 {
     /// <summary>True when this very clip has the parameter: its type (see <see cref="AppliesToType"/>) and the optional clip filter.</summary>
@@ -122,6 +123,9 @@ public sealed record ParamDef(
 
     /// <summary>True when the Effect Controls show this row for this clip (see <see cref="ShownWhen"/>). Unlike <see cref="AppliesToClip"/> this never decides whether the clip HAS the parameter.</summary>
     public bool IsShownFor(Clip clip) => ShownWhen == null || ShownWhen(clip);
+
+    /// <summary>Frame-aware version of <see cref="IsShownFor(Clip)"/>.</summary>
+    public bool IsShownFor(Clip clip, int localFrame) => ShownWhenAt != null ? ShownWhenAt(clip, localFrame) : IsShownFor(clip);
 
     /// <summary>True when a clip of this type has this parameter (the effect itself must apply to the type as well).</summary>
     public bool AppliesToType(ClipType type)
@@ -190,7 +194,7 @@ public sealed record EffectDef(string Id, string Name, IReadOnlyList<ClipType> A
     public bool IsApplied => Library != null || IsTrackLink;
 
     /// <summary>True when this very clip has the effect: its type is one of <see cref="AppliesTo"/> and it passes the optional <see cref="ClipFilter"/> (the Light effect: only Sun / Light clips, not every 3D clip).</summary>
-    public bool AppliesToClip(Clip clip) => AppliesToType(clip.Type) && (ClipFilter == null || ClipFilter(clip));
+    public bool AppliesToClip(Clip clip) => AppliesToType(clip.Type) && (ClipFilter == null || ClipFilter(clip)) && (Instance == 0 || Library == null || clip.Effects?.Has(Ref) == true);
 
     public bool AppliesToType(ClipType type)
     {
@@ -212,7 +216,16 @@ public sealed record EffectDef(string Id, string Name, IReadOnlyList<ClipType> A
         return null;
     }
 
-    public EffectRef Ref => new(Id);
+    /// <summary>
+    /// Which copy of the effect this definition stands for. 0 for the registry's own definition; an effect of the Effects panel can sit on a clip several times (instances 0, 1, 2 ...,
+    /// unless its file says <c>"singleInstance": true</c>), and the panel / operations work on a copy made with <c>def with { Instance = n }</c>. For instance > 0 a clip only counts when it carries that very instance.
+    /// </summary>
+    public int Instance { get; init; }
+
+    public EffectRef Ref => new(Id, Instance);
+
+    /// <summary>The key a collapsed section is remembered by: the id, plus the instance for the second copy and later.</summary>
+    public string SectionKey => Instance == 0 ? Id : Id + "#" + Instance;
 }
 
 /// <summary>
@@ -224,17 +237,17 @@ public static class EffectRegistry
 {
     private static readonly ClipType[] Visual =
     [
-        ClipType.Video, ClipType.Image, ClipType.Sequence, ClipType.Project, ClipType.Text, ClipType.ThreeD, ClipType.Vector, ClipType.Particles,
+        ClipType.Video, ClipType.Image, ClipType.Sequence, ClipType.Project, ClipType.Text, ClipType.ThreeD, ClipType.Vector, ClipType.Particles, ClipType.Custom,
     ];
 
     /// <summary>
     /// Clip types that have the Transform "3D" switch (2D layer over the scene, or part of the 3D scene). Must stay above <see cref="Transform"/> (static init order).
     /// An AUDIO clip has it too: off = plain 2D sound, on = the clip is a speaker standing in the 3D room (see <c>RenderMode.IsThreeDSound</c>).
     /// </summary>
-    public static readonly ClipType[] SwitchableTo3D = [ClipType.Video, ClipType.Project, ClipType.Image, ClipType.Text, ClipType.Particles, ClipType.Audio];
+    public static readonly ClipType[] SwitchableTo3D = [ClipType.Video, ClipType.Project, ClipType.Image, ClipType.Sequence, ClipType.Text, ClipType.Particles, ClipType.Custom, ClipType.Audio];
 
     /// <summary>Clip types that have the Transform "Track Order" switch (see <c>RenderMode.IsTrackOrdered</c>). Must stay above <see cref="Transform"/> (static init order).</summary>
-    public static readonly ClipType[] TrackOrderable = [ClipType.Video, ClipType.Project, ClipType.Image, ClipType.Text, ClipType.Particles, ClipType.ThreeD];
+    public static readonly ClipType[] TrackOrderable = [ClipType.Video, ClipType.Project, ClipType.Image, ClipType.Text, ClipType.Particles, ClipType.Custom, ClipType.ThreeD];
 
     /// <summary>Clip types that have the Transform "Depth Mesh" group (Stage 10): footage whose depth can be generated in the Depth panel. Must stay above <see cref="Transform"/> (static init order).</summary>
     public static readonly ClipType[] DepthMeshable = [ClipType.Video, ClipType.Image];
@@ -263,7 +276,7 @@ public static class EffectRegistry
             new ParamDef("depthStrength", "Depth Strength", ParamKind.Number, new ParamValue(30), 0, 200, 0, 100, Step: 1, Unit: "%", Decimals: 0, EnabledWhen: DepthMeshOn, AppliesTo: DepthMeshable),
             new ParamDef("depthFocus", "Depth Focus", ParamKind.Number, new ParamValue(50), 0, 100, 0, 100, Step: 1, Unit: "%", Decimals: 0, EnabledWhen: DepthMeshOn, AppliesTo: DepthMeshable),
             new ParamDef("meshResolution", "Mesh Resolution", ParamKind.Number, new ParamValue(256), 64, 512, 64, 512, Step: 16, Decimals: 0, EnabledWhen: DepthMeshOn, AppliesTo: DepthMeshable),
-            new ParamDef("edgeFill", "Edge Fill", ParamKind.Choice, new ParamValue(0), 0, 1, Choices: ["Cut", "Stretch"], Animatable: false, EnabledWhen: DepthMeshOn, AppliesTo: DepthMeshable),
+            new ParamDef("edgeFill", "Edge Fill", ParamKind.Choice, new ParamValue(0), 0, 1, Choices: ["Cut", "Stretch"], EnabledWhen: DepthMeshOn, AppliesTo: DepthMeshable),
             new ParamDef("edgeCut", "Edge Cut", ParamKind.Number, new ParamValue(8), 0.5, 100, 0.5, 30, Step: 0.5, Unit: "%", Decimals: 1, EnabledWhen: DepthMeshOn, AppliesTo: DepthMeshable),
             new ParamDef("depthSmoothing", "Depth Smoothing", ParamKind.Number, new ParamValue(0), 0, 5, 0, 5, Step: 1, Unit: " fr", Decimals: 0, EnabledWhen: DepthMeshOn, AppliesTo: DepthMeshable),
             new ParamDef("position", "Position", ParamKind.Vector3, new ParamValue(0, 0, 0), -1e6, 1e6, -100, 100, Step: 0.1, Decimals: 2),
@@ -299,6 +312,8 @@ public static class EffectRegistry
             // How the clip's picture is mixed with what is under it (2D layers, and 3D objects / models / pictures / particles). Index = BlendModes.Names order; saved in project files: only ever add at the END.
             // An adjustment layer has none (it mixes its effects in by opacity). Not animatable as a curve: a mode jumps (a Hold key switches it mid clip).
             new ParamDef("blendMode", "Blend Mode", ParamKind.Choice, new ParamValue(0), 0, SparkyEdit.PlaybackPipeline.SceneComposition.BlendModes.Names.Count - 1, Choices: SparkyEdit.PlaybackPipeline.SceneComposition.BlendModes.Names, ClipFilter: static clip => clip.Type != ClipType.Adjustment),
+            new ParamDef("trackMatte", "Track Matte", ParamKind.Choice, new ParamValue(0), 0, 4, Choices: ["None", "Alpha Matte", "Alpha Inverted", "Luma Matte", "Luma Inverted"], ClipFilter: static clip => clip.Type != ClipType.Adjustment),
+            new ParamDef("matteClip", "Matte Source", ParamKind.Number, new ParamValue(0), 0, int.MaxValue, Step: 1, Decimals: 0, PanelHidden: true, ClipFilter: static clip => clip.Type != ClipType.Adjustment),
         ],
         IsNotCamera
     )
@@ -347,14 +362,15 @@ public static class EffectRegistry
     public static readonly EffectDef Material = new(
         "material",
         "Material",
-        [ClipType.ThreeD],
+        [ClipType.ThreeD, ClipType.Text],
         [
+            new ParamDef("materialAsset", "PBR Material", ParamKind.Number, new ParamValue(0), 0, int.MaxValue, Step: 1, Decimals: 0, Animatable: false, PanelHidden: true),
             new ParamDef("unlit", "Unlit (No Light Interaction)", ParamKind.Bool, ParamValue.Of(false)),
         ],
-        static clip => clip.Asset is not PrimitiveAsset { Shape: PrimitiveShape.Sun or PrimitiveShape.Light or PrimitiveShape.Camera or PrimitiveShape.Sky }
+        static clip => clip.Type == ClipType.Text || clip.Asset is not PrimitiveAsset { Shape: PrimitiveShape.Sun or PrimitiveShape.Light or PrimitiveShape.Camera or PrimitiveShape.Sky }
     )
     {
-        Description = "Material of a built-in 3D object or imported model (not a Sun or Light). Unlit draws the colour or texture exactly as it is, with no lighting and no shadow: use it for a skybox or any backdrop that must not be shaded.",
+        Description = "Material of a built-in 3D object, imported model, or 3D text: assign a PBR Material from Assets (metallic, roughness, normal/AO/emissive maps) or toggle Unlit so the colour/texture is drawn without lighting or shadows.",
     };
 
     /// <summary>The skeleton of an imported rigged model clip (null for every other clip, or while the model is not parsed yet: it is parsed when it is imported and on its first draw).</summary>
@@ -709,12 +725,12 @@ public static class EffectRegistry
             // Never shown. Missing / off = a clip tracked before this existed: its Position keys were written from the track and stay as they are.
             new ParamDef("additive", "Additive", ParamKind.Bool, ParamValue.Of(false), Animatable: false, ShownWhen: static _ => false),
             new ParamDef("strength", "Strength", ParamKind.Number, new ParamValue(100), 0, 1000, 0, 200, Step: 1, Unit: "%", Decimals: 0, ShownWhen: IsAdditiveTrack),
-            new ParamDef("smooth", "Smoothing", ParamKind.Number, new ParamValue(0), 0, 120, 0, 30, Step: 1, Unit: " frames", Decimals: 0, Animatable: false, ShownWhen: IsAdditiveTrack),
+            new ParamDef("smooth", "Smoothing", ParamKind.Number, new ParamValue(0), 0, 120, 0, 30, Step: 1, Unit: " frames", Decimals: 0, ShownWhen: IsAdditiveTrack),
             new ParamDef("offset", "Offset", ParamKind.Vector2, new ParamValue(0, 0), -1e6, 1e6, -50, 50, Step: 0.1, Decimals: 2, ShownWhen: IsAdditiveTrack),
-            new ParamDef("delay", "Time Offset", ParamKind.Number, new ParamValue(0), -3000, 3000, -30, 30, Step: 1, Unit: " frames", Decimals: 0, Animatable: false, ShownWhen: IsAdditiveTrack),
+            new ParamDef("delay", "Time Offset", ParamKind.Number, new ParamValue(0), -3000, 3000, -30, 30, Step: 1, Unit: " frames", Decimals: 0, ShownWhen: IsAdditiveTrack),
             // Two point tracks only (shown only for them): also turn / scale the clip with the line between the two points. Part of the file format: never rename, only add.
-            new ParamDef(SparkyEdit.Tracking.TrackLinks.RotateKey, "Follow Rotation", ParamKind.Bool, ParamValue.Of(true), Animatable: false, ShownWhen: IsPairTrack),
-            new ParamDef(SparkyEdit.Tracking.TrackLinks.ScaleKey, "Follow Scale", ParamKind.Bool, ParamValue.Of(true), Animatable: false, ShownWhen: IsPairTrack),
+            new ParamDef(SparkyEdit.Tracking.TrackLinks.RotateKey, "Follow Rotation", ParamKind.Bool, ParamValue.Of(true), ShownWhen: IsPairTrack),
+            new ParamDef(SparkyEdit.Tracking.TrackLinks.ScaleKey, "Follow Scale", ParamKind.Bool, ParamValue.Of(true), ShownWhen: IsPairTrack),
             // which track (TrackAsset.Id); never shown
             new ParamDef("track", "Track", ParamKind.Number, new ParamValue(0), 0, int.MaxValue, 0, 0, Step: 1, Decimals: 0, Animatable: false, ShownWhen: static _ => false),
         ],
@@ -750,8 +766,17 @@ public static class EffectRegistry
 
     public static readonly IReadOnlyList<EffectDef> TemplateSections = BuildTemplateSections();
 
+    public static readonly EffectDef Custom = new(
+        "custom",
+        "Custom",
+        [ClipType.Custom],
+        [])
+    {
+        Description = "Custom parameters declared by a .spcustom clip manifest (sliders, colors, checkboxes, dropdowns).",
+    };
+
     // The template sections come right after Opacity, in the order of ParticleTemplateSections.All
-    public static readonly IReadOnlyList<EffectDef> All = [Text, Text3D, Particles, Transform, Opacity, .. TemplateSections, Volume, Light, Material, Pose, Camera, Sky, TrackLink];
+    public static readonly IReadOnlyList<EffectDef> All = [Text, Text3D, Particles, Custom, Transform, Opacity, .. TemplateSections, Volume, Light, Material, Pose, Camera, Sky, TrackLink];
 
     private static readonly Dictionary<string, EffectDef> ById = BuildIndex();
 
@@ -770,10 +795,52 @@ public static class EffectRegistry
     {
         if (id == null)
             return null;
+        if (string.Equals(id, "custom", StringComparison.Ordinal))
+            return MergedCustom();
         return ById.TryGetValue(id, out EffectDef? def) ? def : SparkyEdit.EffectsPanel.EffectLibrary.DefOf(id); // the effects of the Effects panel are not in All: they are applied to clips one by one
     }
 
-    public static ParamDef? FindParam(string effectId, string key) => Find(effectId)?.FindParam(key);
+    // All .spcustom clips share the effect id "custom"; the parameters of each loaded manifest are registered here so that
+    // editing a value (WithValue) and reading its default (Get) can find the ParamDef. Without this every edit was dropped.
+    private static readonly Dictionary<string, ParamDef> CustomParams = new(StringComparer.Ordinal);
+    private static readonly object CustomParamsGate = new();
+
+    public static void RegisterCustomParams(IEnumerable<ParamDef> defs)
+    {
+        lock (CustomParamsGate)
+        {
+            foreach (ParamDef d in defs)
+                CustomParams[d.Key] = d;
+            _mergedCustom = null;
+        }
+    }
+
+    private static EffectDef? _mergedCustom;
+
+    /// <summary>The shared "custom" effect with the parameters of every loaded .spcustom manifest, so edit operations (SetValue, keyframes, reset) can find them.</summary>
+    private static EffectDef MergedCustom()
+    {
+        lock (CustomParamsGate)
+        {
+            return _mergedCustom ??= new EffectDef("custom", Custom.Name, [ClipType.Custom], new List<ParamDef>(CustomParams.Values))
+            {
+                Description = Custom.Description,
+            };
+        }
+    }
+
+    public static ParamDef? FindParam(string effectId, string key)
+    {
+        if (string.Equals(effectId, "custom", StringComparison.Ordinal))
+        {
+            lock (CustomParamsGate)
+            {
+                if (CustomParams.TryGetValue(key, out ParamDef? custom))
+                    return custom;
+            }
+        }
+        return Find(effectId)?.FindParam(key);
+    }
 
     public static int OrderOf(string id)
     {
@@ -1399,13 +1466,71 @@ public sealed class ClipEffects : IEquatable<ClipEffects>
     public bool IsDefault => Items.Count == 0;
     public bool HasKeyframes { get; }
 
+    /// <summary>The id of the Link effect inside a clip's effects (the .speffect "link" of the Utility folder). Part of the file format: never rename.</summary>
+    public const string LinkDefId = SparkyEdit.EffectsPanel.ShaderEffectDefinition.IdPrefix + "link";
+
+    /// <summary>The id of the Speed Ramp effect inside a clip's effects (the .speffect "speedramp" of the Utility folder). Part of the file format: never rename.</summary>
+    public const string SpeedRampDefId = SparkyEdit.EffectsPanel.ShaderEffectDefinition.IdPrefix + "speedramp";
+
+    /// <summary>The id of the Smooth Frames effect inside a clip's effects (the .speffect "smoothframes" of the Utility folder). Part of the file format: never rename.</summary>
+    public const string SmoothFramesDefId = SparkyEdit.EffectsPanel.ShaderEffectDefinition.IdPrefix + "smoothframes";
+    public const string SmoothFramesUseInterpKey = "useinterp";
+
+    /// <summary>The id of the Reverse Playback effect inside a clip's effects (the .speffect "reverseplayback" of the Time folder). Part of the file format: never rename.</summary>
+    public const string ReverseDefId = SparkyEdit.EffectsPanel.ShaderEffectDefinition.IdPrefix + "reverseplayback";
+
+    /// <summary>The id of the Posterize Time effect inside a clip's effects (the .speffect "posterizetime" of the Time folder). Part of the file format: never rename.</summary>
+    public const string PosterizeTimeDefId = SparkyEdit.EffectsPanel.ShaderEffectDefinition.IdPrefix + "posterizetime";
+
+    /// <summary>Reads an active Posterize Time effect's target frame rate and hold offset at <paramref name="localFrame"/>.</summary>
+    public static bool TryGetPosterizeTime(Clip clip, int localFrame, out double fps, out int phase)
+    {
+        fps = 0.0;
+        phase = 0;
+        if (!clip.FxEnabled || clip.Effects == null)
+            return false;
+        foreach (EffectInstance item in clip.Effects.Items)
+        {
+            if (!item.Enabled || !string.Equals(item.Ref.DefId, PosterizeTimeDefId, StringComparison.Ordinal))
+                continue;
+            fps = Get(clip.Effects, item.Ref, "fps", localFrame).X;
+            phase = (int)Math.Round(Get(clip.Effects, item.Ref, "phase", localFrame).X);
+            return fps > 0.0;
+        }
+        return false;
+    }
+
+    /// <summary>True when <paramref name="clip"/> has an enabled Smooth Frames effect with <see cref="SmoothFramesUseInterpKey"/> on (default true).</summary>
+    public static bool HasActiveSmoothFrames(Clip clip)
+    {
+        if (!clip.FxEnabled || clip.Effects == null)
+            return false;
+        foreach (EffectInstance item in clip.Effects.Items)
+        {
+            if (!item.Enabled || !string.Equals(item.Ref.DefId, SmoothFramesDefId, StringComparison.Ordinal))
+                continue;
+            foreach (ParamEntry entry in item.Entries)
+            {
+                if (string.Equals(entry.Key, SmoothFramesUseInterpKey, StringComparison.Ordinal))
+                    return entry.Static.X >= 0.5;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>True when the clip carries a Link effect that is switched on: <c>SceneBuilder.Param</c> only asks the link resolver then, so every other clip pays one boolean test.</summary>
+    public bool HasLinks { get; }
+
     public ClipEffects(IReadOnlyList<EffectInstance> items)
     {
         Items = Normalize(items);
         var hash = new HashCode();
         bool anyKeys = false;
+        bool anyLink = false;
         foreach (EffectInstance inst in Items)
         {
+            anyLink |= inst.Enabled && string.Equals(inst.Ref.DefId, LinkDefId, StringComparison.Ordinal);
             hash.Add(inst.Ref.DefId, StringComparer.Ordinal);
             hash.Add(inst.Ref.Instance);
             hash.Add(inst.Enabled);
@@ -1432,6 +1557,7 @@ public sealed class ClipEffects : IEquatable<ClipEffects>
         }
         ContentHash = hash.ToHashCode();
         HasKeyframes = anyKeys;
+        HasLinks = anyLink;
     }
 
     /// <summary>The ClipEffects for these instances, or null when everything is default.</summary>
@@ -1483,6 +1609,9 @@ public sealed class ClipEffects : IEquatable<ClipEffects>
         return builtIn;
     }
 
+    /// <summary>True when this very copy (id AND instance number) of an effect is on the clip's list.</summary>
+    public bool Has(EffectRef fx) => Find(fx) != null;
+
     private EffectInstance? Find(EffectRef fx)
     {
         for (int i = 0; i < Items.Count; i++)
@@ -1506,9 +1635,11 @@ public sealed class ClipEffects : IEquatable<ClipEffects>
 
     // ---- reads: the ONE read path ----
 
-    public static ParamValue Get(ClipEffects? effects, EffectRef fx, string key, int localFrame)
+    public static ParamValue Get(ClipEffects? effects, EffectRef fx, string key, int localFrame) =>
+        Get(effects, fx, key, localFrame, EffectRegistry.FindParam(fx.DefId, key)?.Default ?? default);
+
+    public static ParamValue Get(ClipEffects? effects, EffectRef fx, string key, int localFrame, ParamValue fallback)
     {
-        ParamValue fallback = EffectRegistry.FindParam(fx.DefId, key)?.Default ?? default;
         EffectInstance? inst = effects?.Find(fx);
         if (inst == null)
             return fallback;

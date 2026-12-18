@@ -20,15 +20,47 @@ After the build it prints the time of SparkyEdit.dll and whether it contains the
 import argparse
 import datetime
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
 
+IS_WIN = sys.platform == "win32"
 ROOT = os.path.dirname(os.path.abspath(__file__))
+_REDIRECTED_FROM = None
+
+
+def _resolve_drive_root(root):
+    """Redirect a Windows drive root (e.g. Z:\\) to C:\\SparkyEdit if it is a symlink to the same directory."""
+    global _REDIRECTED_FROM
+    if not IS_WIN or os.path.splitdrive(root)[1] not in ("\\", "/"):
+        return root
+    alt = r"C:\SparkyEdit"
+    if not os.path.isfile(os.path.join(alt, "SparkyEdit.csproj")):
+        return root
+    same = False
+    try:
+        same = os.path.samefile(root, alt)
+    except OSError:
+        if os.path.islink(alt):
+            try:
+                target = os.readlink(alt)
+                if target.startswith("\\\\?\\"):
+                    target = target[4:]
+                same = os.path.normcase(os.path.abspath(target)) == os.path.normcase(os.path.abspath(root))
+            except OSError:
+                same = False
+    if same:
+        _REDIRECTED_FROM = root
+        return alt
+    return root
+
+
+ROOT = _resolve_drive_root(ROOT)
 PROJECT = os.path.join(ROOT, "SparkyEdit.csproj")
-FRAMEWORK = "net10.0-windows"
-EXE_NAME = "SparkyEdit.exe"
+FRAMEWORK = "net10.0-windows" if IS_WIN else "net10.0"
+EXE_NAME = "SparkyEdit.exe" if IS_WIN else "SparkyEdit"
 DLL_NAME = "SparkyEdit.dll"
 MARKER = "clear-matte v6"  # written to the SparkyLogger by RotoPanelControl at startup
 
@@ -94,11 +126,15 @@ def stale_native_targets():
         sys.path.remove(ROOT)
     manifest = bd.load_manifest()
     stale = {}
-    for key, dll in (("renderer", "SceneRenderer.dll"), ("decoder", "VideoDecoder.dll")):
+    pairs = [("renderer", "SceneRenderer.dll"), ("decoder", "VideoDecoder.dll")] if IS_WIN else [
+        ("renderer", "libSceneRenderer.so"), ("decoder", "libVideoDecoder.so"), ("audioio", "libAudioIO.so")
+    ]
+    lib_ext = ".dll" if IS_WIN else ".so"
+    for key, dll in pairs:
         target = bd.TARGETS[key]
         if not os.path.isdir(os.path.join(str(bd.NATIVE), target)):
             continue
-        installed = [p for p in bd.LIB.rglob("*.dll") if p.name.lower() == dll.lower()]
+        installed = [p for p in bd.LIB.rglob(f"*{lib_ext}") if p.name.lower() == dll.lower()]
         changed = [k for k, h in ((bd.key_of(p), bd.file_hash(p)) for p in bd.target_sources(target)) if manifest.get(k) != h]
         if not installed:
             say(f"native {target}: {dll} is missing from lib")
@@ -149,7 +185,10 @@ def sync_output_dlls(out_dir):
     for root, dirs, files in os.walk(lib):
         dirs[:] = [d for d in dirs if d not in skip]
         for name in files:
-            if not name.lower().endswith(".dll"):
+            low = name.lower()
+            if IS_WIN and not low.endswith(".dll"):
+                continue
+            if not IS_WIN and ".so" not in low:
                 continue
             src, dst = os.path.join(root, name), os.path.join(out_dir, name)
             if not os.path.isfile(dst):
@@ -175,12 +214,44 @@ HOTFIX_MARKER = b"the device was created without async shader compilation"
 def check_native_fresh(out_dir):
     if os.environ.get("SPARKYEDIT_FX_ASYNC_DEVICE", "0") not in ("", "0"):
         say("WARNING: the environment variable SPARKYEDIT_FX_ASYNC_DEVICE is set to " + os.environ["SPARKYEDIT_FX_ASYNC_DEVICE"] + ": it switches async shader compilation ON, which is known to crash at startup. Remove it (PowerShell: Remove-Item Env:SPARKYEDIT_FX_ASYNC_DEVICE).")
-    for path in (os.path.join(out_dir, "SceneRenderer.dll"), os.path.join(ROOT, "lib", "diligent", "SceneRenderer.dll")):
+    renderer_name = "SceneRenderer.dll" if IS_WIN else "libSceneRenderer.so"
+    for path in (os.path.join(out_dir, renderer_name), os.path.join(ROOT, "lib", "diligent", renderer_name)):
         if not os.path.isfile(path):
             continue
         with open(path, "rb") as f:
             fresh = HOTFIX_MARKER in f.read()
         say(f"{os.path.relpath(path, ROOT)}: {'has' if fresh else 'is MISSING'} the async-device hotfix" + ("" if fresh else "  <- STALE native DLL. Run:  python BuildDlls.py --only renderer --force   then  python run.py --force-build"))
+
+
+_TRANSIENT_IO_RE = re.compile(r"error CS1504: Source file '([^']+)' could not be opened -- Error performing inpage operation", re.IGNORECASE)
+MAX_IO_RETRIES = 3
+
+
+def _run_dotnet_build(cmd):
+    """Run the build, echo its output live, and return (exit code, whole output)."""
+    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    lines = []
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        lines.append(line)
+    proc.wait()
+    return proc.returncode, "".join(lines)
+
+
+def _recover_from_io_error(files):
+    """csc memory-maps its sources. Over a VirtIO-FS share (Z:\\) that sometimes fails with STATUS_IN_PAGE_ERROR ("Error performing inpage operation")
+    although the file is fine. Stop the long-lived compiler servers (they can keep a broken mapping) and read the files once with normal I/O to warm the share."""
+    subprocess.run(["dotnet", "build-server", "shutdown"], cwd=ROOT, capture_output=True, text=True)
+    for path in files:
+        try:
+            with open(path, "rb") as f:
+                size = len(f.read())
+            say(f"re-read {os.path.relpath(path, ROOT)} normally ({size} bytes): readable")
+        except OSError as ex:
+            say(f"ERROR: {path} cannot be read even with normal I/O ({ex}). This is not transient: check the file and the share on the host.")
+            sys.exit(1)
+    time.sleep(1.0)
 
 
 def build(config, force):
@@ -189,14 +260,24 @@ def build(config, force):
         cmd.append("--no-incremental")
     say("running: " + " ".join(cmd))
     started = time.time()
-    try:
-        result = subprocess.run(cmd, cwd=ROOT)
-    except FileNotFoundError:
-        say("'dotnet' was not found. Install the .NET SDK (10) or open a terminal where 'dotnet' works.")
-        sys.exit(1)
-    if result.returncode != 0:
+    for attempt in range(MAX_IO_RETRIES + 1):
+        try:
+            code, output = _run_dotnet_build(cmd)
+        except FileNotFoundError:
+            say("'dotnet' was not found. Install the .NET SDK (10) or open a terminal where 'dotnet' works.")
+            sys.exit(1)
+        if code == 0:
+            break
+        files = sorted({m.group(1) for m in _TRANSIENT_IO_RE.finditer(output)})
+        only_io_errors = bool(files) and not re.search(r"error (?!CS1504)\w+:", output)
+        if only_io_errors and attempt < MAX_IO_RETRIES:
+            say(f"the only error is a transient I/O failure reading {len(files)} source file(s) over the shared drive: retrying ({attempt + 1}/{MAX_IO_RETRIES})")
+            _recover_from_io_error(files)
+            continue
         say("BUILD FAILED (see the errors above). Nothing was started.")
-        sys.exit(result.returncode)
+        if files:
+            say("The failure is an I/O error on the shared drive, not a code error. If it keeps happening, build from a local copy of the project (as BuildDlls.py does for Native\\).")
+        sys.exit(code)
     say(f"build finished in {time.time() - started:.1f} s")
 
 
@@ -228,6 +309,98 @@ def check_output(config, build_started):
     return exe
 
 
+def _guess_gui_env(env):
+    """Started from a shell without a desktop session (an AI agent, ssh): point at the running Linux desktop so the window opens there."""
+    if IS_WIN or env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"):
+        return env
+    env = dict(env)
+    uid = os.getuid()
+    env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{uid}")
+    env["DISPLAY"] = ":0"
+    try:
+        ps = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout
+        for line in ps.splitlines():
+            if "Xwayland" in line and "-auth" in line:
+                parts = line.split()
+                env["XAUTHORITY"] = parts[parts.index("-auth") + 1]
+                break
+    except (OSError, ValueError, IndexError):
+        pass
+    if os.path.exists(f"/run/user/{uid}/wayland-0"):
+        env["WAYLAND_DISPLAY"] = "wayland-0"
+    return env
+
+
+def gpu_shim_env(env):
+    """Linux: libnvcuvid (driver 570+) fails EVERY NVDEC call with CUDA_ERROR_NO_DEVICE when another NVIDIA card is attached that this user cannot open (e.g. a second GPU
+    reserved for VFIO / AI work with /dev/nvidiaN restricted to a group): the editor then silently decodes on the CPU. tools/only_gpu/only_gpu.c is an LD_PRELOAD shim that hides
+    such cards from the NVIDIA user-space stack. It is only applied when a card like that exists, so other machines are untouched."""
+    if IS_WIN or not sys.platform.startswith("linux"):
+        return env
+    import glob
+    nodes = [n for n in glob.glob("/dev/nvidia[0-9]*")]
+    if all(os.access(n, os.R_OK | os.W_OK) for n in nodes):
+        return env
+    src = os.path.join(ROOT, "tools", "only_gpu", "only_gpu.c")
+    out = os.path.join(ROOT, "lib", "only_gpu.so")
+    if not os.path.isfile(src):
+        return env
+    if not os.path.isfile(out) or os.path.getmtime(out) < os.path.getmtime(src):
+        gcc = shutil.which("gcc") or shutil.which("cc")
+        if not gcc:
+            say("an NVIDIA card this user cannot open is attached and no C compiler was found to build tools/only_gpu: NVDEC will probably fail")
+            return env
+        r = subprocess.run([gcc, "-O2", "-shared", "-fPIC", src, "-o", out, "-ldl"], capture_output=True, text=True)
+        if r.returncode != 0:
+            say("building tools/only_gpu failed: " + r.stderr.strip())
+            return env
+    env = dict(env)
+    env["LD_PRELOAD"] = out + (":" + env["LD_PRELOAD"] if env.get("LD_PRELOAD") else "")
+    say("an NVIDIA card this user cannot open is attached: preloading lib/only_gpu.so so NVDEC works")
+    return env
+
+
+def run_autotest(exe, args):
+    """Start the editor on a project with the dev harness switched on and wait for it to write its report and exit."""
+    if args.project is None:
+        # The default is a project made just for this test, so every run measures the same thing:
+        #   resize: one still picture, nothing playing (tools/make_resize_project.py)
+        #   scrub:  one synthetic 1080p60 H.264 video, made with ffmpeg (tools/make_scrub_project.py)
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        if args.autotest == "scrub":
+            import make_scrub_project
+            args.project = make_scrub_project.make_project(os.path.join(ROOT, "devout", "_scrub_project"))
+        else:
+            import make_resize_project
+            args.project = make_resize_project.make_project(os.path.join(ROOT, "devout", "_project"))
+    if not os.path.isfile(args.project):
+        say(f"project not found: {args.project} (use --project)")
+        return 1
+    key = args.autotest
+    env = gpu_shim_env(_guess_gui_env({**os.environ, "SPARKYEDIT_DEV": "1", "SPARKYEDIT_DEV_AUTORUN": key, "SPARKYEDIT_DEV_AUTORUN_DELAY": str(args.autotest_delay)}))
+    if not env.get("DOTNET_ROOT"):
+        dotnet = shutil.which("dotnet")
+        if dotnet:
+            env["DOTNET_ROOT"] = os.path.dirname(os.path.realpath(dotnet))
+    out = os.path.join(ROOT, "devout", key)
+    say(f"autotest '{key}' on {args.project} (DISPLAY={env.get('DISPLAY')}) ...")
+    started = time.time()
+    try:
+        result = subprocess.run([exe, args.project], cwd=os.path.dirname(exe), env=env, timeout=240)
+    except subprocess.TimeoutExpired:
+        say("the autotest did not finish within 240 s")
+        return 1
+    report = os.path.join(out, "report.txt")
+    # The editor ends itself right after writing the report (the exit code means nothing), so a report newer than the start is the success signal
+    if not os.path.isfile(report) or os.path.getmtime(report) < started:
+        say(f"autotest FAILED (exit code {result.returncode}); no fresh report in {out}")
+        return 1
+    say(f"autotest done, files in {out}")
+    with open(report, encoding="utf-8") as f:
+        print(f.read())
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build and start SparkyEdit.")
     parser.add_argument("--force-build", action="store_true",
@@ -237,7 +410,15 @@ def main():
     parser.add_argument("--skip-native", action="store_true", help="do not check / rebuild the native DLLs (SceneRenderer.dll, VideoDecoder.dll) first")
     parser.add_argument("--keep-running", action="store_true",
                         help="do not close a running SparkyEdit first (the build then usually fails on a locked exe)")
+    parser.add_argument("--autotest", metavar="KEY", default=None,
+                        help="dev harness: start on a project, run the dev benchmark KEY (e.g. resize) by itself, write devout/KEY/ (report.txt, chart.png, recording_N.jpg), exit")
+    parser.add_argument("--project", default=None,
+                        help="project the --autotest run opens (default: devout/_project/resize-test.sparky made by tools/make_resize_project.py, or for --autotest scrub devout/_scrub_project/scrub-test.sparky made by tools/make_scrub_project.py)")
+    parser.add_argument("--autotest-delay", default="8", help="seconds the --autotest run waits for the project and the viewer before it starts (default 8)")
     args = parser.parse_args()
+
+    if _REDIRECTED_FROM:
+        say(f"using {ROOT} instead of drive root {_REDIRECTED_FROM} (MSBuild globbing fails at a VirtIO-FS drive root)")
 
     if not os.path.isfile(PROJECT):
         say(f"{PROJECT} not found. Put run.py in the folder of SparkyEdit.csproj.")
@@ -262,8 +443,11 @@ def main():
 
     if args.no_run:
         return
+    if args.autotest:
+        sys.exit(run_autotest(exe, args))
     say(f"starting {exe}")
-    subprocess.Popen([exe], cwd=os.path.dirname(exe))
+    # SPARKYEDIT_DEV=1 shows the dev panel (Dev/DevPanel) in the top bar. The shipped binary is started without it.
+    subprocess.Popen([exe], cwd=os.path.dirname(exe), env=gpu_shim_env({**os.environ, "SPARKYEDIT_DEV": "1"}))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,16 @@
+{
+  "id": "chromemorph",
+  "name": "Liquid Chrome Morph",
+  "description": "Bubbling molten liquid-metal metaball blobs warping and reflecting the footage with glossy chrome highlights.",
+  "category": "Stylize",
+  "shader": "chromemorph.hlsl",
+  "params": [
+    { "name": "Metal Tint", "type": "color", "default": [0.88, 0.94, 1.0, 1.0] },
+    { "name": "Blob Scale", "default": 5.0, "min": 1.5, "max": 16.0, "step": 0.5, "decimals": 1 },
+    { "name": "Warp",       "default": 55,  "min": 0,   "max": 150,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Chrome Mix", "default": 65,  "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Speed",      "default": 65,  "min": 0,   "max": 250,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Shine",      "default": 110, "min": 0,   "max": 250,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Mix",        "default": 100, "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

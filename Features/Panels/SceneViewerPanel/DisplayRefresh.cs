@@ -8,7 +8,6 @@ using System.Runtime.Versioning;
 /// The refresh rate of the monitor a window is on (Hz). The Scene Viewer's "Cap frame rate" setting uses it to never draw faster than the monitor can show,
 /// even when the display pacing (vsync / the desktop compositor) does not hold the loop back by itself.
 /// </summary>
-[SupportedOSPlatform("windows")]
 internal static class DisplayRefresh
 {
     private const int EnumCurrentSettings = -1;
@@ -68,6 +67,10 @@ internal static class DisplayRefresh
 
     private static double Query(IntPtr hwnd)
     {
+        if (OperatingSystem.IsLinux())
+            return SparkyEdit.Features.LinuxX11.TryGetMonitorRefreshRate(hwnd, out double linuxHz) && linuxHz > 1 ? linuxHz : 60.0;
+        if (!OperatingSystem.IsWindows())
+            return 60.0;
         try
         {
             string? device = null;

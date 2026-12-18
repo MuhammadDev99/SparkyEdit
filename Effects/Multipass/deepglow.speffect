@@ -1,0 +1,23 @@
+{
+  "id": "deepglow",
+  "name": "Deep Exponential Glow",
+  "description": "Physically-inspired inverse-square multi-octave HDR glow with smooth exponential falloff, chromatic fringe, and zero banding.",
+  "category": "Light",
+  "shader": "deepglow.hlsl",
+  "passes": [
+    { "name": "bright", "entry": "Bright", "scale": 0.5,    "input": "source", "format": "r11g11b10f" },
+    { "name": "d1",     "entry": "Down",   "scale": 0.25,   "input": "bright", "format": "r11g11b10f" },
+    { "name": "d2",     "entry": "Down",   "scale": 0.125,  "input": "d1",     "format": "r11g11b10f" },
+    { "name": "d3",     "entry": "Down",   "scale": 0.0625, "input": "d2",     "format": "r11g11b10f" },
+    { "name": "u1",     "entry": "Up",     "scale": 0.25,   "input": "d3",     "extra": ["d2", "d1"], "format": "r11g11b10f" },
+    { "name": "final",  "entry": "Final",  "scale": 1.0,    "input": "source", "extra": ["u1", "bright"] }
+  ],
+  "params": [
+    { "name": "Tint",        "type": "color", "default": [1.0, 0.94, 0.88, 1.0] },
+    { "name": "Threshold",   "default": 55,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Exposure",    "default": 125, "min": 0,  "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Radius",      "default": 130, "min": 25, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Chromatic",   "default": 35,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Core Weight", "default": 50,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

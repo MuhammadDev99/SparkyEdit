@@ -24,7 +24,7 @@ using System.Globalization;
 using System.Linq;
 
 /// <summary>
-/// The Rotoscoping panel (a tab of <see cref="LeftPanelHost"/>): creates, edits, and keyframes
+/// The Rotoscoping panel (a tab of <see cref="ToolPanels"/>): creates, edits, and keyframes
 /// vector/spline alpha cutout masks on the selected visual clip, synchronized with the viewer overlay.
 /// </summary>
 public sealed class RotoPanelControl : Grid

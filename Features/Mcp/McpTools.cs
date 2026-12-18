@@ -114,21 +114,36 @@ internal sealed class McpTools
     private readonly SemaphoreSlim _editGate = new(1, 1);
     private readonly Dictionary<string, McpTool> _tools = new(StringComparer.Ordinal);
     private readonly List<string> _order = [];
+    private readonly Dictionary<string, McpTool> _publicTools = new(StringComparer.Ordinal);
+    private readonly List<string> _publicOrder = [];
 
     public McpTools(McpOptions options)
     {
         _options = options;
         RegisterAll();
+        if (_options.Mode == McpMode.Simple)
+            SparkyEdit.Mcp.Simple.SimpleMcpTools.Register(this, AddPublic);
     }
 
-    public bool Has(string name) => _tools.ContainsKey(name);
+    private Dictionary<string, McpTool> ActiveTools => _options.Mode == McpMode.Simple ? _publicTools : _tools;
+    private List<string> ActiveOrder => _options.Mode == McpMode.Simple ? _publicOrder : _order;
+
+    internal McpOptions Options => _options;
+
+    public bool Has(string name) => ActiveTools.ContainsKey(name);
+
+    internal bool HasInternal(string name) => _tools.ContainsKey(name);
+
+    internal Task<McpResult> CallInternalAsync(string name, JObject args, CancellationToken ct) =>
+        _tools.TryGetValue(name, out McpTool? tool) ? RunToolAsync(tool, args, ct) : Task.FromResult(McpResult.Error("Unknown internal tool: " + name));
 
     public JArray ListJson()
     {
         var list = new JArray();
-        foreach (string name in _order)
+        Dictionary<string, McpTool> tools = ActiveTools;
+        foreach (string name in ActiveOrder)
         {
-            McpTool t = _tools[name];
+            McpTool t = tools[name];
             list.Add(new JObject
             {
                 ["name"] = t.Name,
@@ -145,9 +160,11 @@ internal sealed class McpTools
         return list;
     }
 
-    public async Task<McpResult> CallAsync(string name, JObject args, CancellationToken ct)
+    public Task<McpResult> CallAsync(string name, JObject args, CancellationToken ct) =>
+        RunToolAsync(ActiveTools[name], args, ct);
+
+    private static async Task<McpResult> RunToolAsync(McpTool tool, JObject args, CancellationToken ct)
     {
-        McpTool tool = _tools[name];
         try
         {
             return await tool.Handler(args, ct);
@@ -158,8 +175,8 @@ internal sealed class McpTools
         }
         catch (Exception ex)
         {
-            McpServer.Log($"{name} failed: {ex}");
-            return McpResult.Error($"{name} failed: {ex.Message}");
+            McpServer.Log($"{tool.Name} failed: {ex}");
+            return McpResult.Error($"{tool.Name} failed: {ex.Message}");
         }
     }
 
@@ -167,6 +184,12 @@ internal sealed class McpTools
     {
         _tools[name] = new McpTool(name, description, JObject.Parse(schemaJson), handler, readOnly, destructive);
         _order.Add(name);
+    }
+
+    private void AddPublic(string name, string description, string schemaJson, Func<JObject, CancellationToken, Task<McpResult>> handler, bool readOnly = false, bool destructive = false)
+    {
+        _publicTools[name] = new McpTool(name, description, JObject.Parse(schemaJson), handler, readOnly, destructive);
+        _publicOrder.Add(name);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -341,6 +364,7 @@ internal sealed class McpTools
             (a, _) => ExportAsync(a));
 
         McpCreate.Register(this);
+        McpRoto.Register(this);
 
         if (_options.AllowInput && OperatingSystem.IsWindows())
             McpInput.Register(this);

@@ -14,6 +14,13 @@ using System.Threading;
 /// </summary>
 internal static class AudioMixdown
 {
+    public enum WavFormat
+    {
+        Pcm16,
+        Pcm24,
+        Float32,
+    }
+
     private const int Block = 4800;     // 100 ms
 
     public const int SampleRate = AudioEngine.SampleRate;
@@ -52,17 +59,23 @@ internal static class AudioMixdown
     }
 
     /// <summary>Writes the samples [n0, n1) of the plan to <paramref name="path"/>. <paramref name="progress"/> gets 0..1.</summary>
-    public static void WriteWav(AudioPlan plan, long n0, long n1, string path, Action<double>? progress, CancellationToken ct)
+    public static void WriteWav(AudioPlan plan, long n0, long n1, string path, Action<double>? progress, CancellationToken ct, WavFormat format = WavFormat.Pcm16)
     {
         // 3D speakers: the export waits for the GPU render, so the file never has a missing speaker in it
         SpatialAudioService.RenderBlocking(plan, ct);
 
         long total = Math.Max(0, n1 - n0);
         using FileStream file = new(path, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 16);
-        WriteHeader(file, total);
+        WriteHeader(file, total, format);
 
+        int bytesPerSample = format switch
+        {
+            WavFormat.Pcm24 => 3,
+            WavFormat.Float32 => 4,
+            _ => 2,
+        };
         float[] mix = new float[Block * 2];
-        byte[] pcm = new byte[Block * 4];
+        byte[] pcm = new byte[Block * 2 * bytesPerSample];
 
         for (long pos = n0; pos < n1; pos += Block)
         {
@@ -71,13 +84,32 @@ internal static class AudioMixdown
             Array.Clear(mix, 0, count * 2);
             Mix(plan, mix, pos, count);
 
-            for (int i = 0; i < count * 2; i++)
+            int sampleCount = count * 2;
+            switch (format)
             {
-                short v = (short)Math.Round(Math.Clamp(mix[i], -1f, 1f) * 32767f);
-                pcm[i * 2] = (byte)(v & 0xFF);
-                pcm[i * 2 + 1] = (byte)((v >> 8) & 0xFF);
+                case WavFormat.Pcm24:
+                    for (int i = 0; i < sampleCount; i++)
+                    {
+                        int v = (int)Math.Round(Math.Clamp(mix[i], -1f, 1f) * 8388607f);
+                        int o = i * 3;
+                        pcm[o] = (byte)(v & 0xFF);
+                        pcm[o + 1] = (byte)((v >> 8) & 0xFF);
+                        pcm[o + 2] = (byte)((v >> 16) & 0xFF);
+                    }
+                    break;
+                case WavFormat.Float32:
+                    Buffer.BlockCopy(mix, 0, pcm, 0, sampleCount * 4);
+                    break;
+                default:
+                    for (int i = 0; i < sampleCount; i++)
+                    {
+                        short v = (short)Math.Round(Math.Clamp(mix[i], -1f, 1f) * 32767f);
+                        pcm[i * 2] = (byte)(v & 0xFF);
+                        pcm[i * 2 + 1] = (byte)((v >> 8) & 0xFF);
+                    }
+                    break;
             }
-            file.Write(pcm, 0, count * 4);
+            file.Write(pcm, 0, sampleCount * bytesPerSample);
             progress?.Invoke(total == 0 ? 1 : (double)(pos - n0 + count) / total);
         }
     }
@@ -119,21 +151,29 @@ internal static class AudioMixdown
     /// <summary>The same mixing as the live engine (<see cref="AudioMixer"/>): clip effects, cut fades, transitions.</summary>
     private static void Mix(AudioPlan plan, Span<float> dst, long n0, int frames) => AudioMixer.Mix(plan, dst, n0, frames);
 
-    private static void WriteHeader(Stream s, long frames)
+    private static void WriteHeader(Stream s, long frames, WavFormat format)
     {
-        long dataBytes = frames * 4;
+        ushort bits = format switch
+        {
+            WavFormat.Pcm24 => 24,
+            WavFormat.Float32 => 32,
+            _ => 16,
+        };
+        ushort blockAlign = (ushort)(2 * (bits / 8));
+        ushort formatTag = format == WavFormat.Float32 ? (ushort)3 : (ushort)1;
+        long dataBytes = frames * blockAlign;
         using BinaryWriter w = new(s, System.Text.Encoding.ASCII, leaveOpen: true);
         w.Write("RIFF"u8);
         w.Write((uint)Math.Min(uint.MaxValue, 36 + dataBytes));
         w.Write("WAVE"u8);
         w.Write("fmt "u8);
         w.Write(16u);
-        w.Write((ushort)1);          // PCM
+        w.Write(formatTag);
         w.Write((ushort)2);          // stereo
         w.Write((uint)SampleRate);
-        w.Write((uint)(SampleRate * 4));
-        w.Write((ushort)4);          // block align
-        w.Write((ushort)16);         // bits per sample
+        w.Write((uint)(SampleRate * blockAlign));
+        w.Write(blockAlign);
+        w.Write(bits);
         w.Write("data"u8);
         w.Write((uint)Math.Min(uint.MaxValue, dataBytes));
     }

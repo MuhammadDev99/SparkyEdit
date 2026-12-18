@@ -1,0 +1,85 @@
+{
+  "id": "neonhalo",
+  "name": "Neon Halo",
+  "description": "Multi-pass neon edge extraction and wide dual-axis bloom halo that wraps bright contours in vivid electric light.",
+  "category": "Light",
+  "shader": "neonhalo.hlsl",
+  "params": [
+    {
+      "name": "Edge Threshold",
+      "default": 22,
+      "min": 5,
+      "max": 80,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Halo Spread",
+      "default": 12,
+      "min": 2,
+      "max": 30,
+      "step": 0.5,
+      "unit": "px",
+      "decimals": 1
+    },
+    {
+      "name": "Intensity",
+      "default": 140,
+      "min": 0,
+      "max": 300,
+      "step": 5,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Dim Background",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Halo Color",
+      "type": "color",
+      "default": [
+        0.15,
+        0.92,
+        1.0,
+        1.0
+      ]
+    }
+  ],
+  "passes": [
+    {
+      "name": "EDGES",
+      "entry": "PassEdges",
+      "input": "source",
+      "scale": 1.0,
+      "format": "rgba16f"
+    },
+    {
+      "name": "GLOW_H",
+      "entry": "PassGlowH",
+      "input": "prev",
+      "scale": 0.5,
+      "format": "rgba16f"
+    },
+    {
+      "name": "GLOW_V",
+      "entry": "PassGlowV",
+      "input": "prev",
+      "scale": 0.5,
+      "format": "rgba16f"
+    },
+    {
+      "name": "COMP",
+      "entry": "PassComp",
+      "input": "source",
+      "scale": 1.0,
+      "format": "rgba16f"
+    }
+  ]
+}

@@ -51,6 +51,8 @@ internal static class ShortcutDefaults
             D(ShortcutAction.GoToEnd, "Playback & Navigation", "Go to end", K(Key.End)),
             D(ShortcutAction.GoToNextEdit, "Playback & Navigation", "Go to next edit point"),
             D(ShortcutAction.GoToPreviousEdit, "Playback & Navigation", "Go to previous edit point"),
+            D(ShortcutAction.GoToNextKeyframe, "Playback & Navigation", "Go to next keyframe", K(Key.Right, Ctrl)),
+            D(ShortcutAction.GoToPreviousKeyframe, "Playback & Navigation", "Go to previous keyframe", K(Key.Left, Ctrl)),
             D(ShortcutAction.PlaybackFaster, "Playback & Navigation", "Playback faster (0.25x to 8x)", K(Key.OemCloseBrackets)),
             D(ShortcutAction.PlaybackSlower, "Playback & Navigation", "Playback slower", K(Key.OemOpenBrackets)),
             D(ShortcutAction.PlaybackNormalSpeed, "Playback & Navigation", "Playback at normal speed", K(Key.OemCloseBrackets, Ctrl)),

@@ -4,12 +4,12 @@ A transition runs **once per clip** in the original contract (`"mode": "layer"`,
 (`"mode": "pair"`) runs **once per canvas pixel**, sees both clips and returns the final pixel. Existing `.sptrans` files are untouched.
 
 ## Contract
-`.sptrans`: `{ "id": "...", "mode": "pair", "shader": "x.hlsl", "params": [ up to 15 ] }`. HLSL defines `float4 Transition(PairInput t)` and may call `FetchFrom(uv)` / `FetchTo(uv)` (canvas uv, straight alpha,
+`.sptrans`: `{ "id": "...", "mode": "pair", "shader": "x.hlsl", "params": [ up to 128 ] }`. HLSL defines `float4 Transition(PairInput t)` and may call `FetchFrom(uv)` / `FetchTo(uv)` (canvas uv, straight alpha,
 transparent outside the clip) and the whole SparkyStd library. `PairInput`: `uv, aspect, progress, seed, time, duration, hasFrom, hasTo, values, values2, values3, values4` (see `kPSPairDecl` in
-`Native/SceneRenderer/Shaders/LayerShaders.h`). Parameters 1..15 map to `values.xyzw, values2.xyzw, values3.xyzw, values4.xyz`.
+`Native/SceneRenderer/Shaders/LayerShaders.h`). Parameters 0..15 map to `values.xyzw, values2.xyzw, values3.xyzw, values4.xyzw`; parameters 16..127 travel in `g_FxPX` via `SR_SetLastDrawTransitionExtras` and are read with `SparkyParam(t, i)` (which works for all `0..127`, and also on `TransitionInput` in layer mode).
 
-`TransitionLibrary.Parse` validates the pair: `"mode"` must be `layer` or `pair`; a pair source has to define `Transition(PairInput ...)`, a layer source must not (comments are ignored when this is checked).
-Parameter cap: 4 (layer) / 15 (pair), `TransitionDefinition.ParamLimit(mode)`. `TransitionSettings` keeps `P0..P3` positional and has `P4..P14` as init-only members, so saved projects and every existing
+`TransitionLibrary.Parse` validates the pair: `"mode"` must be `layer`, `pair`, or `scene`; a pair source has to define `Transition(PairInput ...)`, a layer source must not (comments are ignored when this is checked).
+Parameter cap: 128 for all picture modes (4 for audio transitions), `TransitionDefinition.ParamLimit(mode)`. `TransitionSettings` keeps `P0..P3` positional and stores indices 4..127 in a compact canonicalized `_extra` array (null when all zero), so saved projects and every existing
 constructor call are unchanged; `Save.Mapper` stores differing values by parameter name (no DTO change).
 
 ## Native path

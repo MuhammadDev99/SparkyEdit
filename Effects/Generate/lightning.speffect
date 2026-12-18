@@ -1,0 +1,18 @@
+{
+  "id": "lightning",
+  "name": "Lightning",
+  "description": "Animated branching electric bolt between two draggable points with jagged plasma core and linear-HDR glow.",
+  "category": "Generate",
+  "shader": "lightning.hlsl",
+  "params": [
+    { "name": "Start", "type": "point", "default": [0.20, 0.25], "min": 0.0, "max": 1.0, "step": 0.01, "decimals": 2 },
+    { "name": "End", "type": "point", "default": [0.80, 0.75], "min": 0.0, "max": 1.0, "step": 0.01, "decimals": 2 },
+    { "name": "Intensity", "default": 160, "min": 0, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Thickness", "default": 100, "min": 20, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Jaggedness", "default": 65, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed", "default": 100, "min": 0, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Color", "type": "color", "default": [0.35, 0.75, 1.0, 1.0] },
+    { "name": "Branches", "default": 60, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix", "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

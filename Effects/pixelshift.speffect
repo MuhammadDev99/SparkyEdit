@@ -1,0 +1,36 @@
+{
+  "id": "pixelshift",
+  "name": "Pixel Sort Drift",
+  "description": "Smears bright luminance pixels horizontally like a real-time pixel-sorting glitch.",
+  "category": "Distort",
+  "shader": "pixelshift.hlsl",
+  "params": [
+    {
+      "name": "Luma Threshold",
+      "default": 45,
+      "min": 0,
+      "max": 95,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Drift Distance",
+      "default": 55,
+      "min": 0,
+      "max": 180,
+      "step": 1,
+      "unit": "",
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "default": 0,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "deg",
+      "decimals": 0
+    }
+  ]
+}

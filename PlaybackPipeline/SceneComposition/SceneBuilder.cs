@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using SparkyEdit.PlaybackPipeline.FrameScheduling;
+using SparkyEdit.TransitionsPanel;
 
 /// <summary>
 /// Turns "this timeline at this frame" into a <see cref="RenderScene"/>: every visible layer, its keyframes evaluated at its own local frame,
@@ -73,7 +74,10 @@ public static class SceneBuilder
             int modeFrame = parents is { Count: > 0 }
                 ? Math.Max(0, (int)Math.Floor(ClipResolver.SourceFrameBeyond(parents[^1].Clip, parents[^1].Frame) + 1e-6)) - layer.Clip.Start
                 : frame - layer.Clip.Start;
-            bool threeD = RenderMode.IsThreeD(layer.Clip, modeFrame);
+            // A custom world that was handed the application camera already contains the camera's view: it is one flat full-frame picture, never moved by the camera a second time
+            // (its Transform placed the world inside the picture, see WorldCameraOf, so it must not move the picture too)
+            bool worldView = layer.Custom?.Camera != null;
+            bool threeD = !worldView && RenderMode.IsThreeD(layer.Clip, modeFrame);
             if (threeD && noCamera)
                 continue;   // a 3D layer needs a camera clip to be captured: without one it is not in the picture
             bool flat = !threeD;
@@ -101,7 +105,15 @@ public static class SceneBuilder
             bool baked = layer.Asset is PrimitiveAsset or ModelAsset;
             Vector3 bakedRotation = baked ? BakedRotationOf(layer.Clip, ownFrame - layer.Clip.Start, scrub) : default;
 
-            Matrix4x4 model = ClipMatrix(layer.Clip, ownFrame - layer.Clip.Start, lw, lh, cWorldW, cWorldH, scrub, bakeRotation: baked, flat: flat);
+            Matrix4x4 model = worldView
+                ? Matrix4x4.CreateScale((float)lw, (float)lh, 1f)
+                : ClipMatrix(layer.Clip, ownFrame - layer.Clip.Start, lw, lh, cWorldW, cWorldH, scrub, bakeRotation: baked, flat: flat);
+
+            // The shared transform the clip has (SharedTransformAsset): the group's movement on top of the clip's own, measured in frames of the timeline the clip sits in (ownFrame),
+            // so every member moves exactly the same at the same moment. Null (nothing drawn differently) for a clip without one or a group nobody has edited.
+            Matrix4x4? shared = worldView ? null : SharedTransformMatrix.At(layer.Clip, ownFrame, cWorldW, cWorldH, flat, model);
+            if (shared.HasValue)
+                model *= shared.Value;
 
             // The same object as real geometry (when the renderer has meshes): full rotation, no perspective (the camera is the renderer's)
             // An imported model is stored centred and fitted to a sphere of diameter 1; the matrix scales it back to its original size (its diameter in file units x ScenePolicy.ModelUnitWorld).
@@ -117,11 +129,29 @@ public static class SceneBuilder
                 ? ParticleMatrix(layer.Clip, ownFrame - layer.Clip.Start, lh, lw, cWorldW, cWorldH, scrub)
                 : null;
 
+            // A custom world clip (contract output "geometry") in the 3D scene: its own space (canvas heights, centred, +Y up) -> world. Same placement as a particle emitter: the clip's Transform moves, turns and scales the whole world.
+            Matrix4x4? customWorld = threeD && layer.Asset is SparkyEdit.AssetPanel.CustomAsset { Manifest: { ProvidesWorld: true } }
+                ? ParticleMatrix(layer.Clip, ownFrame - layer.Clip.Start, lh, lw, cWorldW, cWorldH, scrub)
+                : null;
+
+            // The group moves the real geometry of a 3D object, a particle cloud and a custom world the same way it moves the flat picture
+            if (shared.HasValue)
+            {
+                if (meshWorld.HasValue)
+                    meshWorld = meshWorld.Value * shared.Value;
+                if (particleWorld.HasValue)
+                    particleWorld = particleWorld.Value * shared.Value;
+                if (customWorld.HasValue)
+                    customWorld = customWorld.Value * shared.Value;
+            }
+
             // The same layer without its corner pin: what the viewer's pin handles measure the mouse against (only layers placed directly on the timeline have handles)
             Matrix4x4? frameModel = null;
             if (parents is not { Count: > 0 } && PinHomography(layer.Clip, ownFrame - layer.Clip.Start, lw, lh, scrub) != null)
             {
                 Matrix4x4 unpinned = ClipMatrix(layer.Clip, ownFrame - layer.Clip.Start, lw, lh, cWorldW, cWorldH, scrub, applyPin: false, bakeRotation: baked, flat: flat);
+                if (shared.HasValue)
+                    unpinned *= shared.Value;   // the picture is moved by the group, so the rectangle the pin handles measure against is too
                 frameModel = SceneProjection.Apply(viewed ? unpinned * view : unpinned, layerProjection, cameraDistance);
             }
 
@@ -137,6 +167,7 @@ public static class SceneBuilder
 
             // Material > Unlit: a 3D object (or model) that ignores the lights (a skybox)
             bool unlit = baked && IsUnlit(layer.Clip, ownFrame - layer.Clip.Start, scrub);
+            RenderPbrMaterial? pbrMaterial = !unlit && baked ? PbrMaterialOf(layer.Clip) : null;
 
             // Pose: the bones of a rigged imported model, turned by the Pose effect (keyframes and live drags)
             ModelPose? modelPose = layer.Asset is ModelAsset ? PoseOf(layer.Clip, ownFrame - layer.Clip.Start, scrub) : null;
@@ -144,6 +175,9 @@ public static class SceneBuilder
             // Sequence clips this layer sits in, innermost first. The layer is already in the world units of the sequence's own canvas, so what is
             // left to do is what the sequence clip does as a LAYER of the outer timeline: the sequence canvas is fitted into the outer canvas
             // (a no-op when both have the same resolution), then the clip's own Transform (scale / rotation / position around its anchor) applies.
+            // A Mask effect on a sequence clip cuts in the SEQUENCE's frame: it needs where this layer sits in each sequence's canvas (the model just before that sequence's step).
+            // Only flat 2D layers, and only when some sequence around the layer carries a Mask (nothing is allocated otherwise).
+            (Matrix4x4 LayerToSeq, double SeqWorldW)[]? seqSpace = flat && parents is { Count: > 0 } && AnyClipMask(parents) ? new (Matrix4x4, double)[parents.Count] : null;
             if (parents != null)
             {
                 for (int p = parents.Count - 1; p >= 0; p--)
@@ -159,11 +193,15 @@ public static class SceneBuilder
                     int local = parent.Frame - parent.Clip.Start;
                     Matrix4x4 step = Matrix4x4.CreateScale((float)(slw / innerWorldW), (float)(slh / ScenePolicy.CanvasWorldHeight), 1f)
                         * ClipTransform(parent.Clip, local, slw, slh, outerWorldW, outerWorldH, scrub, flat: false);   // a sequence clip is always 3D (RenderMode): its Z / X / Y values count even over a 2D clip
+                    if (seqSpace != null)
+                        seqSpace[p] = (model, innerWorldW);
                     model *= step;
                     if (meshWorld.HasValue)
                         meshWorld = meshWorld.Value * step;
                     if (particleWorld.HasValue)
                         particleWorld = particleWorld.Value * step;
+                    if (customWorld.HasValue)
+                        customWorld = customWorld.Value * step;
                     opacity *= ClipOpacity(parent.Clip, local, scrub);
 
                     // The sequence clip is in a transition itself: everything inside it moves and fades together, about the sequence clip's own centre
@@ -181,6 +219,8 @@ public static class SceneBuilder
                     meshWorld = meshWorld.Value * view;
                 if (particleWorld.HasValue)
                     particleWorld = particleWorld.Value * view;
+                if (customWorld.HasValue)
+                    customWorld = customWorld.Value * view;
             }
 
             // Where the layer's centre is (in the renderer's camera frame): the 3D scene is ordered by its distance from the camera
@@ -197,13 +237,17 @@ public static class SceneBuilder
             model = SceneProjection.Apply(model, layerProjection, cameraDistance);
 
             IReadOnlyList<LayerEffect>? shaderEffects = flat
-                ? ShaderEffectsOf(layer.Clip, ownFrame - layer.Clip.Start, scrub, layer.Asset as TextAsset, layer.Phase?.Shader != null)
-                : (layer.Asset is ImageAsset or VideoAsset or ProjectAsset or TextAsset ? ShaderEffectsOf(layer.Clip, ownFrame - layer.Clip.Start, scrub)
+                ? ShaderEffectsOf(layer.Clip, ownFrame - layer.Clip.Start, scrub, layer.Asset as TextAsset, layer.Phase?.Shader != null, layer.SourceSeconds)
+                : (layer.Asset is ImageAsset or VideoAsset or SequenceAsset or TextAsset ? ShaderEffectsOf(layer.Clip, ownFrame - layer.Clip.Start, scrub, sourceSeconds: layer.SourceSeconds)
                     : IsObjectAsset(layer.Asset) ? ObjectEffectsOf(layer.Clip, ownFrame - layer.Clip.Start, scrub) : null); // a quad of the 3D scene (picture, video, text) keeps its effects (a patterned quad stays patterned in 3D); objects and models take only the effects that work on them (Motion Blur: the renderer draws the object alone and runs them on that, see ObjectEffectsOf)
 
+            // Adjustment layers above this layer inside a nested sequence run after the layer's own effects (lowest adjustment track first), before any effects on the sequence clip itself
+            if (layer.Adjustments is { Count: > 0 } && (flat || layer.Asset is ImageAsset or VideoAsset or SequenceAsset or TextAsset || IsObjectAsset(layer.Asset)))
+                shaderEffects = WithAdjustmentEffects(shaderEffects, layer.Adjustments, IsObjectAsset(layer.Asset), scrub);
+
             // The effects dropped on a sequence clip run on every layer inside it, after the layer's own (innermost sequence first)
-            if (parents is { Count: > 0 } && (flat || layer.Asset is ImageAsset or VideoAsset or ProjectAsset or TextAsset || IsObjectAsset(layer.Asset)))
-                shaderEffects = WithSequenceEffects(shaderEffects, parents, IsObjectAsset(layer.Asset), scrub);
+            if (parents is { Count: > 0 } && (flat || layer.Asset is ImageAsset or VideoAsset or SequenceAsset or TextAsset || IsObjectAsset(layer.Asset)))
+                shaderEffects = WithSequenceEffects(shaderEffects, parents, IsObjectAsset(layer.Asset), scrub, seqSpace);
 
             // Motion Blur (and any effect that carries the sparky:motion marker): measure how this layer moves on screen and hand it to the effect, see MotionBlurMotion.
             // Auto Motion Blur (marker sparky:automotion) is the same plus the movement found in the footage's own pictures, see AutoMotionBlur.
@@ -213,7 +257,7 @@ public static class SceneBuilder
             Matrix4x4? padModel = null;
             if (shaderEffects != null && (MotionBlurMotion.Wants(shaderEffects) || AutoMotionBlur.Wants(shaderEffects) || EffectReach.Wants(shaderEffects)))
             {
-                bool canPad = (layer.Asset is ImageAsset or VideoAsset or ProjectAsset or TextAsset) && layer.Phase?.Shader == null; // (a text is drawn through its effect target, see DiligentRenderer.DrawTextLayer)
+                bool canPad = (layer.Asset is ImageAsset or VideoAsset or SequenceAsset or TextAsset) && layer.Phase?.Shader == null; // (a text is drawn through its effect target, see DiligentRenderer.DrawTextLayer)
                 (float padX, float padY) = FillMotionBlur(shaderEffects, resolved, layer, parents, ownFrame, lw, lh, cWorldW, cWorldH, canvasWidth, canvasHeight, scrub, baked, flat, viewed, layerProjection, cameraDistance, useCameraClip, (double)sw / sh, canPad);
                 if (padX > 0f || padY > 0f)
                     padModel = Matrix4x4.CreateScale(1f + 2f * padX, 1f + 2f * padY, 1f) * model;
@@ -235,7 +279,7 @@ public static class SceneBuilder
 
             built.Add((new RenderLayer(layer, model, (float)Math.Clamp(opacity, 0.0, 1.0), 0, sw, sh, frameModel, bakedRotation, layerProjection == ViewportProjection.Perspective, meshWorld, meshPin, Unlit: unlit, PerspectiveDistance: layerProjection == ViewportProjection.Perspective ? cameraDistance : 0.0,
                 ShaderEffects: shaderEffects,
-                ShaderSeconds: Math.Max(0, ownFrame - layer.Clip.Start) * layer.Clip.Speed / Math.Max(1.0, resolved.Fps), ParticleWorld: particleWorld, PadModel: padModel, BlendMode: layer.Asset is AdjustmentAsset ? 0 : BlendModes.Of(layer.Clip, ownFrame - layer.Clip.Start), TextWorld: textWorld, Pose: modelPose, ObjectAspect: objectAspect, ObjectCrop: objectCrop, DepthMesh: depthMesh), threeD, Math.Round(far, 5), RenderMode.IsTrackOrdered(layer.Clip, modeFrame)));
+                ShaderSeconds: Math.Max(0, ownFrame - layer.Clip.Start) * layer.Clip.Speed / Math.Max(1.0, resolved.Fps), ParticleWorld: particleWorld, PadModel: padModel, BlendMode: layer.Asset is AdjustmentAsset ? 0 : BlendModes.Of(layer.Clip, ownFrame - layer.Clip.Start), TextWorld: textWorld, Pose: modelPose, ObjectAspect: objectAspect, ObjectCrop: objectCrop, DepthMesh: depthMesh, CustomWorld: customWorld, PbrMaterial: pbrMaterial), threeD, Math.Round(far, 5), RenderMode.IsTrackOrdered(layer.Clip, modeFrame)));
         }
 
         // Clips with the Track Order switch first, in timeline order (a higher track is drawn later): the footage a solved scene's 3D objects are put into. A 3D clip among them keeps its depth test.
@@ -246,9 +290,56 @@ public static class SceneBuilder
         foreach (var item in built.Where(static b => b.ThreeD && !b.Ordered).OrderByDescending(static b => b.Far))
             scene.Layers.Add(item.Layer with { Order = scene.Layers.Count, InScene3D = true });
 
-        // Then the 2D layers over it, in timeline order: a higher track is drawn later, so it is on top
-        foreach (var item in built.Where(static b => !b.ThreeD && !b.Ordered))
-            scene.Layers.Add(item.Layer with { Order = scene.Layers.Count });
+        // Then the 2D layers over it, in timeline order: a higher track is drawn later, so it is on top.
+        // Layers with Opacity > Track Matte pull their matte source layer (captured with MatteRole = 1) immediately before themselves.
+        var flat2D = built.Where(static b => !b.ThreeD && !b.Ordered).Select(static b => b.Layer).ToList();
+        var consumedAsMatte = new HashSet<int>();
+        var matteOf = new Dictionary<int, (RenderLayer Matte, int Mode)>(flat2D.Count);
+        for (int i = 0; i < flat2D.Count; i++)
+        {
+            RenderLayer rl = flat2D[i];
+            if (rl.Source.Asset is AdjustmentAsset)
+                continue;
+            Clip clip = rl.Source.Clip;
+            int localF = Math.Max(0, (int)Math.Floor(rl.Source.SourceSeconds * Math.Max(1.0, resolved.Fps)));
+            int matteMode = (int)Math.Round(Param(clip, new EffectRef(EffectRegistry.Opacity.Id), "trackMatte", localF, scrub).X);
+            if (matteMode <= 0 || matteMode > 4)
+                continue;
+            int matteClipId = (int)Math.Round(Param(clip, new EffectRef(EffectRegistry.Opacity.Id), "matteClip", localF, scrub).X);
+            if (matteClipId <= 0)
+                continue;
+            RenderLayer? matteLayer = null;
+            for (int j = 0; j < flat2D.Count; j++)
+            {
+                if (j == i) continue;
+                if (flat2D[j].Source.Clip.Id == matteClipId)
+                {
+                    matteLayer = flat2D[j];
+                    consumedAsMatte.Add(j);
+                    break;
+                }
+            }
+            if (matteLayer != null)
+                matteOf[i] = (matteLayer, matteMode);
+            else
+                matteOf[i] = (rl, matteMode); // no matte clip at this frame: composite against empty matte
+        }
+        for (int i = 0; i < flat2D.Count; i++)
+        {
+            if (consumedAsMatte.Contains(i))
+                continue;
+            RenderLayer rl = flat2D[i];
+            if (matteOf.TryGetValue(i, out var m))
+            {
+                if (!ReferenceEquals(m.Matte, rl))
+                    scene.Layers.Add(m.Matte with { Order = scene.Layers.Count, MatteRole = 1, MatteMode = 0 });
+                scene.Layers.Add(rl with { Order = scene.Layers.Count, MatteRole = -1, MatteMode = m.Mode });
+            }
+            else
+            {
+                scene.Layers.Add(rl with { Order = scene.Layers.Count });
+            }
+        }
 
         return scene;
     }
@@ -475,6 +566,8 @@ public static class SceneBuilder
                 : mbParticle
                     ? ParticleMatrix(layer.Clip, mbFrame - layer.Clip.Start, lh, lw, cWorldW, cWorldH, scrub)
                     : ClipMatrix(layer.Clip, mbFrame - layer.Clip.Start, lw, lh, cWorldW, cWorldH, scrub, bakeRotation: baked, flat: flat);
+            if (SharedTransformMatrix.At(layer.Clip, mbFrame, cWorldW, cWorldH, flat, mbModel) is { } mbShared)
+                mbModel *= mbShared;   // the group's movement blurs the member too
             if (parents != null)
             {
                 for (int mbP = parents.Count - 1; mbP >= 0; mbP--)
@@ -692,6 +785,56 @@ public static class SceneBuilder
     }
 
     /// <summary>
+    /// The application camera as a custom world (contract input "camera") has to see it: the camera of <see cref="CameraOf"/> with the world clip's own Transform undone, so the
+    /// clip's Position / Rotation / Scale place the world in the scene and the Camera clip is the only camera. Null when there is no camera or the Transform cannot be undone
+    /// (a Scale of 0): the world then keeps its own view. Unit: canvas heights. The picture the world renders is <paramref name="pictureW"/> x <paramref name="pictureH"/>.
+    /// </summary>
+    public static CustomCameraPose? WorldCameraOf(ResolveResult resolved, Clip worldClip, Asset asset, int frame, int canvasWidth, int canvasHeight, int pictureW, int pictureH)
+    {
+        if (canvasWidth <= 0 || canvasHeight <= 0 || pictureW <= 0 || pictureH <= 0)
+            return null;
+        if (CameraOf(resolved, frame, canvasWidth, canvasHeight) is not { } camera || !Matrix4x4.Invert(camera.View, out Matrix4x4 viewToScene))
+            return null;
+
+        // The camera as the renderer has it (on +Z at its distance, looking down -Z), carried back into the scene by the inverse of the view
+        Vector3 position = Vector3.Transform(new Vector3(0f, 0f, (float)camera.Distance), viewToScene);
+        Vector3 forward = Vector3.TransformNormal(new Vector3(0f, 0f, -1f), viewToScene);
+        Vector3 up = Vector3.TransformNormal(new Vector3(0f, 1f, 0f), viewToScene);
+
+        return WorldCameraAt(worldClip, asset, frame, canvasWidth, canvasHeight, position, forward, up, camera.FovDegrees, camera.Perspective, (double)pictureW / pictureH);
+    }
+
+    /// <summary>
+    /// A camera that stands at <paramref name="position"/> looking along <paramref name="forward"/> (scene units, as the renderer's world has them), as the world clip sees it:
+    /// the clip's own Transform undone, in canvas heights. <see cref="WorldCameraOf"/> uses it for the Camera clip; the Scene Viewer uses it for its own free camera.
+    /// </summary>
+    public static CustomCameraPose? WorldCameraAt(Clip worldClip, Asset asset, int frame, int canvasWidth, int canvasHeight, Vector3 position, Vector3 forward, Vector3 up, double fovDegrees, bool perspective, double aspect)
+    {
+        // Into the clip's own space: undo the clip's Transform (its place in the scene). Z counts here even for a 2D clip, the world is a place, not a picture.
+        double cWorldW = ScenePolicy.CanvasWorldHeight * canvasWidth / canvasHeight, cWorldH = ScenePolicy.CanvasWorldHeight;
+        (int sw, int sh) = SourceSize(asset);
+        if (sw <= 0 || sh <= 0) { sw = canvasWidth; sh = canvasHeight; }
+        (double lw, double lh) = LayerWorldSize(sw, sh, canvasWidth, canvasHeight, cWorldW, cWorldH);
+        Matrix4x4 place = ClipTransform(worldClip, Math.Max(0, frame - worldClip.Start), lw, lh, cWorldW, cWorldH, null, applyPin: false, bakeRotation: false, flat: false);
+        if (!Matrix4x4.Invert(place, out Matrix4x4 sceneToClip))
+            return null;
+
+        position = Vector3.Transform(position, sceneToClip) / (float)ScenePolicy.CanvasWorldHeight;
+        forward = Vector3.TransformNormal(forward, sceneToClip);
+        up = Vector3.TransformNormal(up, sceneToClip);
+        if (forward.LengthSquared() < 1e-12f || up.LengthSquared() < 1e-12f)
+            return null;
+        forward = Vector3.Normalize(forward);
+        up = Vector3.Normalize(up);
+
+        return new CustomCameraPose(
+            [Math.Round(position.X, 6), Math.Round(position.Y, 6), Math.Round(position.Z, 6)],
+            [Math.Round(forward.X, 6), Math.Round(forward.Y, 6), Math.Round(forward.Z, 6)],
+            [Math.Round(up.X, 6), Math.Round(up.Y, 6), Math.Round(up.Z, 6)],
+            Math.Round(fovDegrees, 4), perspective, aspect);
+    }
+
+    /// <summary>
     /// The camera of one camera clip at <paramref name="localFrame"/> (frame - clip.Start). The camera object sits at the default camera's place (on +Z at the distance of its field
     /// of view, so the canvas exactly fills the picture) moved by the clip's Position, turned by its Rotation (see <see cref="ScenePolicy.CameraYawPansRight"/>). The
     /// returned View is the inverse of that: the world as the renderer's fixed camera has to see it. Position 0, Rotation 0 gives the identity (nothing moves).
@@ -765,6 +908,59 @@ public static class SceneBuilder
         if (!EffectRegistry.Material.AppliesToClip(clip) || !ClipEffects.IsEnabled(clip.Effects, material))
             return false;
         return Param(clip, material, "unlit", localFrame, scrub).AsBool;
+    }
+
+    /// <summary>Hash of the clip's assigned PBR material (id + version) so viewers redraw live whenever a material property or map changes.</summary>
+    public static int PbrMaterialSignature(Clip clip)
+    {
+        EffectRef material = EffectRegistry.Material.Ref;
+        if (!EffectRegistry.Material.AppliesToClip(clip) || !ClipEffects.IsEnabled(clip.Effects, material))
+            return 0;
+        int id = (int)Math.Round(ClipEffects.Get(clip.Effects, material, "materialAsset", 0).X);
+        if (id <= 0 || global::SparkyEdit.AssetPanel.Core.Instance.FindById(id) is not MaterialAsset mat)
+            return 0;
+        return HashCode.Combine(mat.Id, mat.Version);
+    }
+
+    /// <summary>Resolves the assigned PBR <see cref="MaterialAsset"/> for a 3D clip, or null if none is assigned or the Material effect is disabled.</summary>
+    public static RenderPbrMaterial? PbrMaterialOf(Clip clip)
+    {
+        EffectRef material = EffectRegistry.Material.Ref;
+        if (!EffectRegistry.Material.AppliesToClip(clip) || !ClipEffects.IsEnabled(clip.Effects, material))
+            return null;
+        int id = (int)Math.Round(ClipEffects.Get(clip.Effects, material, "materialAsset", 0).X);
+        if (id <= 0 || global::SparkyEdit.AssetPanel.Core.Instance.FindById(id) is not MaterialAsset mat)
+            return null;
+        (float br, float bg, float bb) = SrgbToLinear(mat.BaseColor);
+        (float er, float eg, float eb) = SrgbToLinear(mat.EmissiveColor);
+        float eStr = (float)Math.Max(0.0, mat.EmissiveStrength);
+        return new RenderPbrMaterial(
+            br, bg, bb,
+            (float)Math.Clamp(mat.Metallic, 0.0, 1.0),
+            (float)Math.Clamp(mat.Roughness, 0.04, 1.0),
+            (float)Math.Clamp(mat.Opacity, 0.0, 1.0),
+            (float)Math.Clamp(mat.NormalStrength, 0.0, 2.0),
+            (float)Math.Clamp(mat.AoStrength, 0.0, 1.0),
+            er * eStr, eg * eStr, eb * eStr,
+            (float)Math.Clamp(mat.UvTiling, 0.05, 100.0),
+            mat.AlbedoMapPath,
+            mat.MetallicMapPath,
+            mat.RoughnessMapPath,
+            mat.OpacityMapPath,
+            mat.NormalMapPath,
+            mat.AoMapPath,
+            mat.EmissiveMapPath,
+            mat.Version);
+    }
+
+    private static (float r, float g, float b) SrgbToLinear(uint argb)
+    {
+        static float Chan(byte c)
+        {
+            float s = c / 255f;
+            return s <= 0.04045f ? s / 12.92f : MathF.Pow((s + 0.055f) / 1.055f, 2.4f);
+        }
+        return (Chan((byte)((argb >> 16) & 0xFF)), Chan((byte)((argb >> 8) & 0xFF)), Chan((byte)(argb & 0xFF)));
     }
 
     /// <summary>
@@ -1089,8 +1285,9 @@ public static class SceneBuilder
 
     /// <summary>
     /// Puts a transition on a flat layer. Every transition is a shader (a .sptrans file in the Transitions folder) and is the renderer's job, per pixel
-    /// (SR_SetLastDrawTransition): the layer keeps its own matrix and opacity. Only the layer's own phase can use it: the transition of a sequence clip has
-    /// no single picture to run a shader on, so it is a plain cross fade of its opacity (the only transition maths left in code, a fallback and not a transition).
+    /// (SR_SetLastDrawTransition / SR_SetLastDrawPairTransition / SR_SetLastDrawSceneRole): the layer keeps its own matrix and opacity. GPU transitions
+    /// (Layer, Pair, and Scene) on a sequence clip also run on the GPU by forwarding the parent phase to the sequence's flat layers; fallback transitions
+    /// without a shader use a plain opacity cross fade.
     /// </summary>
     private static void ApplyTransition(ref Matrix4x4 model, ref double opacity, TransitionPhase phase, Vector3 centre, double canvasWorldW, bool shaderOnGpu = false)
     {
@@ -1131,13 +1328,16 @@ public static class SceneBuilder
     /// <see cref="ShaderEffectDefinition.MaxChain"/> in all. A sequence is flattened into the outer picture (it has no picture of its own), so its effects run on each
     /// layer inside it. On a 3D object only the effects that work on objects are kept.
     /// </summary>
-    private static IReadOnlyList<LayerEffect>? WithSequenceEffects(IReadOnlyList<LayerEffect>? own, IReadOnlyList<ParentClip> parents, bool objectLayer, EffectScrubSession? scrub)
+    private static IReadOnlyList<LayerEffect>? WithAdjustmentEffects(IReadOnlyList<LayerEffect>? own, IReadOnlyList<NestedAdjustment> adjustments, bool objectLayer, EffectScrubSession? scrub)
     {
         List<LayerEffect>? merged = null;
-        for (int p = parents.Count - 1; p >= 0; p--)
+        for (int a = adjustments.Count - 1; a >= 0; a--)
         {
-            ParentClip parent = parents[p];
-            IReadOnlyList<LayerEffect>? fx = ShaderEffectsOf(parent.Clip, parent.Frame - parent.Clip.Start, scrub);
+            NestedAdjustment adj = adjustments[a];
+            int localFrame = adj.Frame - adj.Clip.Start;
+            if (ClipOpacity(adj.Clip, localFrame, scrub) <= 0.0001)
+                continue;
+            IReadOnlyList<LayerEffect>? fx = ShaderEffectsOf(adj.Clip, localFrame, scrub);
             if (fx == null)
                 continue;
             for (int i = 0; i < fx.Count; i++)
@@ -1151,6 +1351,54 @@ public static class SceneBuilder
             }
         }
         return merged ?? own;
+    }
+
+    /// <param name="seqSpace">Per sequence (same index as <paramref name="parents"/>): the layer's unit quad into that sequence's canvas world, and the canvas's world width. Given only for a
+    /// flat layer under a sequence that carries a Mask effect: that Mask is then mapped from the sequence's frame into this layer's picture (ClipMask.ToLayer), so every layer is cut by the same shape.</param>
+    private static IReadOnlyList<LayerEffect>? WithSequenceEffects(IReadOnlyList<LayerEffect>? own, IReadOnlyList<ParentClip> parents, bool objectLayer, EffectScrubSession? scrub,
+        (Matrix4x4 LayerToSeq, double SeqWorldW)[]? seqSpace = null)
+    {
+        List<LayerEffect>? merged = null;
+        for (int p = parents.Count - 1; p >= 0; p--)
+        {
+            ParentClip parent = parents[p];
+            IReadOnlyList<LayerEffect>? fx = ShaderEffectsOf(parent.Clip, parent.Frame - parent.Clip.Start, scrub);
+            if (fx == null)
+                continue;
+            for (int i = 0; i < fx.Count; i++)
+            {
+                if (objectLayer && !fx[i].Def.WorksOnObjects)
+                    continue;
+                LayerEffect effect = fx[i];
+                if (seqSpace != null && effect.Mask != null && ClipMask.Is(effect.Def))
+                {
+                    if (ClipMask.ToLayer(effect.Mask, effect.MaskPoints, seqSpace[p].LayerToSeq, seqSpace[p].SeqWorldW, ScenePolicy.CanvasWorldHeight) is not { } mapped)
+                        continue; // the layer is edge-on in the sequence: nothing to cut
+                    effect = effect with { Mask = mapped.Header, MaskPoints = mapped.Points };
+                }
+                merged ??= own != null ? new List<LayerEffect>(own) : new List<LayerEffect>(fx.Count);
+                if (merged.Count >= ShaderEffectDefinition.MaxChain)
+                    return merged;
+                merged.Add(effect);
+            }
+        }
+        return merged ?? own;
+    }
+
+    /// <summary>True when any sequence clip around a layer carries a switched-on Mask effect (<see cref="ClipMask"/>).</summary>
+    private static bool AnyClipMask(IReadOnlyList<ParentClip> parents)
+    {
+        for (int p = 0; p < parents.Count; p++)
+        {
+            if (parents[p].Clip.Effects is not { } effects)
+                continue;
+            foreach (EffectInstance inst in effects.Items)
+            {
+                if (ClipMask.IsDefId(inst.Ref.DefId))
+                    return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>A built-in cube / sphere or an imported model: real geometry, drawn by the renderer itself.</summary>
@@ -1192,7 +1440,7 @@ public static class SceneBuilder
     /// The effects of the Effects panel a flat layer's clip carries (switched on, running order, at most 4) with their values at this local frame (a value being dragged in the Effect Controls
     /// panel included). Null for the usual clip without any: nothing is allocated then.
     /// </summary>
-    private static IReadOnlyList<LayerEffect>? ShaderEffectsOf(Clip clip, int localFrame, EffectScrubSession? scrub, TextAsset? text = null, bool inShaderTransition = false)
+    private static IReadOnlyList<LayerEffect>? ShaderEffectsOf(Clip clip, int localFrame, EffectScrubSession? scrub, TextAsset? text = null, bool inShaderTransition = false, double sourceSeconds = -1.0)
     {
         if (SkipShaderEffects)
             return null;
@@ -1206,8 +1454,13 @@ public static class SceneBuilder
         {
             if (list.Count >= room)
                 break;
-            float[] values = new float[ShaderEffectDefinition.MaxFloats];
+            float[] values = def.NewValues(); // 16 floats, or 128 for an effect with extended parameters
             def.Pack(key => Param(clip, fx, key, localFrame, scrub), values, 0);
+            if (string.Equals(def.Id, "audiospectrum", StringComparison.Ordinal))
+            {
+                double fps = clip.Track?.Timeline is { } tl ? Math.Max(1.0, tl.FrameRate.ToFps()) : 30.0;
+                LinkResolver.SampleAudioSpectrum(clip, clip.Start + localFrame, fps, values, 4, 8);
+            }
 
             // The effect's mask (off unless the clip switched it on): where in the picture the effect shows
             float[]? mask = null;
@@ -1216,17 +1469,40 @@ public static class SceneBuilder
             {
                 if (SparkyEdit.RotoPanel.RotoMask.BypassClipId == clip.Id || SparkyEdit.RotoPanel.RotoSession.Instance.HidesMask(clip.Id, fx))
                     continue;
-                mask = SparkyEdit.RotoPanel.RotoMask.Pack(SparkyEdit.RotoPanel.RotoSession.Instance.WithPreview(clip, fx, localFrame, RotoReader(clip, fx, localFrame, scrub)), out maskPoints, out float rotoOpacity);
-                if (mask == null || rotoOpacity <= 0f)
-                    continue;
-                values[0] = (SparkyEdit.RotoPanel.RotoSession.Instance.IsOpen && SparkyEdit.RotoPanel.RotoSession.Instance.DimBackgroundWhileEditing) ? 0.35f : 0f;
-                values[ShaderEffectDefinition.StrengthSlot] = rotoOpacity;
+                string? sourcePath = SparkyEdit.DepthPanel.DepthRanges.SourcePathOf(clip.Asset);
+                if (sourceSeconds >= 0.0 && SparkyEdit.RotoPanel.RotoMatteStore.HasMatte(sourcePath, sourceSeconds))
+                {
+                    float rotoOpacity = (float)(Math.Clamp(Param(clip, fx, EffectMask.Prefix + "opacity", localFrame, scrub).X, 0.0, 100.0) / 100.0);
+                    if (rotoOpacity <= 0f)
+                        continue;
+                    values[0] = (SparkyEdit.RotoPanel.RotoSession.Instance.IsOpen && SparkyEdit.RotoPanel.RotoSession.Instance.DimBackgroundWhileEditing && SparkyEdit.RotoPanel.RotoSession.Instance.ActiveClipId == clip.Id) ? 0.35f : 0f;
+                    values[1] = Param(clip, fx, EffectMask.Prefix + "invert", localFrame, scrub).X != 0.0 ? 1f : 0f;
+                    values[2] = (float)(Math.Clamp(Param(clip, fx, EffectMask.Prefix + "expand", localFrame, scrub).X, -100.0, 100.0) / 100.0);
+                    values[3] = rotoOpacity;
+                    values[ShaderEffectDefinition.StrengthSlot] = 1.0f;
+                }
+                else
+                {
+                    mask = SparkyEdit.RotoPanel.RotoMask.Pack(SparkyEdit.RotoPanel.RotoSession.Instance.WithPreview(clip, fx, localFrame, RotoReader(clip, fx, localFrame, scrub)), out maskPoints, out float rotoOpacity);
+                    if (mask == null || rotoOpacity <= 0f)
+                        continue;
+                    values[0] = (SparkyEdit.RotoPanel.RotoSession.Instance.IsOpen && SparkyEdit.RotoPanel.RotoSession.Instance.DimBackgroundWhileEditing && SparkyEdit.RotoPanel.RotoSession.Instance.ActiveClipId == clip.Id) ? 0.35f : 0f;
+                    values[ShaderEffectDefinition.StrengthSlot] = rotoOpacity;
+                }
             }
             else if (def.HasMask)
             {
                 mask = EffectMask.Pack(key => Param(clip, fx, key, localFrame, scrub), out maskPoints);
+                // The Mask effect cuts the clip to its shape: off, it would cut everything, so it does not run; on, its Invert is flipped (see ClipMask)
+                if (ClipMask.Is(def))
+                {
+                    mask = ClipMask.ForShader(mask);
+                    if (mask == null)
+                        continue;
+                }
             }
-            list.Add(new LayerEffect(def, values, mask, maskPoints));
+            float[]? data = def.Controls.Count > 0 ? EffectData.Pack(def.Controls, clip.Effects, fx, localFrame, key => Param(clip, fx, key, localFrame, scrub), scrub) : null;
+            list.Add(new LayerEffect(def, values, mask, maskPoints, data));
         }
         return list;
     }
@@ -1274,6 +1550,10 @@ public static class SceneBuilder
     public static ParamValue Param(Clip clip, EffectRef fx, string key, int localFrame, EffectScrubSession? scrub)
     {
         ParamValue value = ParamCore(clip, fx, key, localFrame, scrub);
+
+        // A Link effect on the clip rewrites the parameter it targets (from another parameter or a wobble, live). Before the offsets below: they go on top of the linked value.
+        if (clip.Effects is { HasLinks: true })
+            value = LinkResolver.Apply(clip, fx, key, localFrame, value, scrub);
 
         // A track on the clip (the Tracking effect) moves it ON TOP of its own Position: the keys the user made stay theirs.
         // A two point track also turns and scales it on top of its own Rotation and Scale
@@ -1397,9 +1677,9 @@ public static class SceneBuilder
 
                 return ImageSize(i.Metadata?.FilePath ?? i.SourcePath);
             }
-            case ProjectAsset { Timeline: { Width: > 0, Height: > 0 } projectTimeline }:
-                // A project is a picture of its own size (its timeline's resolution), fitted into the canvas like a video
-                return (projectTimeline.Width, projectTimeline.Height);
+            case SequenceAsset { Timeline: { Width: > 0, Height: > 0 } seqTimeline }:
+                // A sequence or project in 2D mode is a picture of its own size (its timeline's resolution), fitted into the canvas like a video
+                return (seqTimeline.Width, seqTimeline.Height);
             case PrimitiveAsset or ModelAsset:
                 return (PrimitiveRasterizer.Size, PrimitiveRasterizer.Size);
             default:

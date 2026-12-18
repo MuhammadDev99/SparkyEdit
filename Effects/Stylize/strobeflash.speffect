@@ -1,0 +1,32 @@
+{
+  "id": "strobeflash",
+  "name": "Club Strobe & Invert",
+  "description": "Rhythmic music-video strobe flash with optional color-invert hits.",
+  "category": "Stylize",
+  "shader": "strobeflash.hlsl",
+  "params": [
+    {
+      "name": "Rate",
+      "default": 4.0,
+      "min": 0.5,
+      "max": 16.0,
+      "step": 0.5,
+      "unit": "Hz",
+      "decimals": 1
+    },
+    {
+      "name": "Intensity",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Invert Hits",
+      "type": "checkbox",
+      "default": 1
+    }
+  ]
+}

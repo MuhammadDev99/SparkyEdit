@@ -1,0 +1,63 @@
+{
+  "id": "diopter",
+  "name": "Split Diopter Lens",
+  "description": "Classic split-focus cinema lens with a movable seam separating two focus and zoom zones.",
+  "category": "Blur",
+  "shader": "diopter.hlsl",
+  "params": [
+    {
+      "name": "Split Pos",
+      "default": 50,
+      "min": 10,
+      "max": 90,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "default": 0,
+      "min": -90,
+      "max": 90,
+      "step": 1,
+      "unit": "\u00b0",
+      "decimals": 0
+    },
+    {
+      "name": "Blur",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Zoom",
+      "default": 115,
+      "min": 100,
+      "max": 160,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Seam Soft",
+      "default": 12,
+      "min": 1,
+      "max": 40,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

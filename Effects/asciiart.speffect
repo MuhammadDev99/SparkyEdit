@@ -1,0 +1,46 @@
+{
+  "id": "asciiart",
+  "name": "ASCII Matrix",
+  "description": "Stylizes footage into quantized phosphor-tinted character blocks with luminance glyphs.",
+  "category": "Stylize",
+  "shader": "asciiart.hlsl",
+  "params": [
+    {
+      "name": "Cell Size",
+      "default": 10,
+      "min": 4,
+      "max": 32,
+      "step": 1,
+      "unit": "px",
+      "decimals": 0
+    },
+    {
+      "name": "Color Mix",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Terminal Color",
+      "type": "color",
+      "default": [
+        0.2,
+        1.0,
+        0.45,
+        1.0
+      ]
+    }
+  ]
+}

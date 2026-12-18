@@ -36,8 +36,7 @@ public static class ColorPickerWindow
         var window = new Window
         {
             Title = title,
-            Width = 300,
-            SizeToContent = SizeToContent.Height,
+            SizeToContent = SizeToContent.WidthAndHeight,
             CanResize = false,
             ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -205,7 +204,8 @@ public static class ColorPickerWindow
             Children.Add(hue);
 
             // ---- hex + original / new swatches
-            _hex = MakeBox(width: 96);
+            _hex = MakeBox(width: double.NaN);
+            _hex.HorizontalAlignment = HorizontalAlignment.Stretch;
             _hex.MaxLength = 7;
             _hex.TextChanged += (_, _) =>
             {
@@ -232,21 +232,35 @@ public static class ColorPickerWindow
             };
             _newSwatch = new Border { Width = 36, Height = 28, CornerRadius = new CornerRadius(0, 4, 4, 0), Background = new SolidColorBrush(Color.FromRgb(r, g, b)) };
             var swatches = new StackPanel { Orientation = Orientation.Horizontal, Children = { oldSwatch, _newSwatch } };
-            var hexRow = new StackPanel
+            var hexLbl = Label("Hex");
+            var hexRow = new Grid
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Children = { Label("Hex"), _hex, new Border { Width = 4 }, swatches },
+                Width = SvW,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+                ColumnSpacing = 8,
             };
+            Grid.SetColumn(hexLbl, 0);
+            Grid.SetColumn(_hex, 1);
+            Grid.SetColumn(swatches, 2);
+            hexRow.Children.Add(hexLbl);
+            hexRow.Children.Add(_hex);
+            hexRow.Children.Add(swatches);
             Children.Add(hexRow);
 
             // ---- R G B
-            var rgbRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            var rgbRow = new Grid
+            {
+                Width = SvW,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*"),
+            };
             string[] names = ["R", "G", "B"];
             for (int i = 0; i < 3; i++)
             {
                 int index = i;
-                TextBox box = MakeBox(width: 52);
+                TextBox box = MakeBox(width: double.NaN);
+                box.HorizontalAlignment = HorizontalAlignment.Stretch;
                 box.MaxLength = 3;
                 box.TextChanged += (_, _) =>
                 {
@@ -259,27 +273,37 @@ public static class ColorPickerWindow
                 };
                 Wire(box);
                 _rgb[i] = box;
-                rgbRow.Children.Add(Label(names[i]));
-                rgbRow.Children.Add(box);
+                var cell = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 5 };
+                var lbl = Label(names[i]);
+                Grid.SetColumn(lbl, 0);
+                Grid.SetColumn(box, 1);
+                cell.Children.Add(lbl);
+                cell.Children.Add(box);
+                Grid.SetColumn(cell, i * 2);
+                rgbRow.Children.Add(cell);
             }
             Children.Add(rgbRow);
 
-            _eye = new Button { Content = "Pick from viewer", Foreground = ThemeColors.Neutral[14], HorizontalContentAlignment = HorizontalAlignment.Center };
+            _eye = new Button { Content = "Pick from viewer", Foreground = ThemeColors.Neutral[14], HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
             ToolTip.SetTip(_eye, "Click, then click or drag on the picture in the viewer to take the colour under the mouse (read from the footage without effects)");
             _eye.Click += (_, _) => ToggleEyedropper();
 
             _hoverSwatch = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(4), BorderBrush = ThemeColors.Neutral[7], BorderThickness = new Thickness(1), Background = Brushes.Transparent };
             _hoverText = new TextBlock { FontSize = 12, Foreground = ThemeColors.Neutral[10], VerticalAlignment = VerticalAlignment.Center, Text = "" };
-            var hoverRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, IsVisible = false, Children = { _hoverSwatch, _hoverText } };
+            var hoverRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, MaxWidth = SvW, IsVisible = false, Children = { _hoverSwatch, _hoverText } };
             _hoverRow = hoverRow;
             Children.Add(hoverRow);
 
-            var done = new Button { Content = "Done", Foreground = ThemeColors.Neutral[14], MinWidth = 80, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+            var done = new Button { Content = "Done", Foreground = ThemeColors.Neutral[14], MinWidth = 84, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch };
             done.Click += (_, _) => CloseRequested?.Invoke();
-            var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            var buttons = new Grid
+            {
+                Width = SvW,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                ColumnDefinitions = new ColumnDefinitions("*,8,Auto"),
+            };
             Grid.SetColumn(_eye, 0);
-            Grid.SetColumn(done, 1);
-            _eye.HorizontalAlignment = HorizontalAlignment.Left;
+            Grid.SetColumn(done, 2);
             buttons.Children.Add(_eye);
             buttons.Children.Add(done);
             Children.Add(buttons);

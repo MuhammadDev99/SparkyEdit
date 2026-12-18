@@ -1,0 +1,37 @@
+{
+  "id": "framediff",
+  "name": "Motion Glow Diff",
+  "description": "Isolates pixel motion between adjacent frames and illuminates moving silhouettes.",
+  "category": "Time",
+  "shader": "framediff.hlsl",
+  "params": [
+    {
+      "name": "Motion Gain",
+      "default": 220,
+      "min": 50,
+      "max": 500,
+      "step": 10,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Keep Background",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Motion Color",
+      "type": "color",
+      "default": [
+        0.25,
+        0.85,
+        1.0,
+        1.0
+      ]
+    }
+  ]
+}

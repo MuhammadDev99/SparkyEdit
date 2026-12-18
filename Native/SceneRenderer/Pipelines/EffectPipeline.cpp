@@ -172,6 +172,7 @@ namespace
         static const char* const kMaskNames[4] = { "mask0", "mask1", "mask2", "mask3" };
         for (int v = 0; v < 4; ++v)
             out += std::string("    e.") + kMaskNames[v] + " = g_FxM[" + std::to_string(j * 4 + v) + "];\n";
+        out += "    e.extBase = " + std::to_string(j * kFxExtVec4) + ";\n";
         return out;
     }
 
@@ -364,7 +365,7 @@ IPipelineState* SRRenderer::GetFusedPso(const int* effects, int count, FxMask* k
             const bool  soloAux    = SparkySourceUsesAux(ShaderEffects[id].Source);
             const bool  soloBd     = SparkySourceUsesBackdrop(ShaderEffects[id].Source);
             std::string solo = (mpSpace ? MultipassPreamble(soloLinear, soloTex, soloAux, soloBd) : PlainPreamble(soloLinear, soloTex, soloAux, soloBd)) + Wrap(ShaderEffects[id].Source, 0) + kPSEffectMainBegin + (mpSpace ? kPSEffectStartMultipass : kPSEffectStartPlain) + (soloBd ? SparkyBackdropInitCall(mpSpace) : "") +
-                               "    EffectInput e;\n    e.uv = " + (mpSpace ? "sparkyUv" : "i.UV") + ";\n    e.time = g_FxIn.x;\n    e.aspect = g_FxIn.y;\n    e.color = o;\n    e.values = g_FxP[0];\n    e.values2 = g_FxP[1];\n    e.values3 = g_FxP[2];\n    e.values4 = g_FxP[3];\n    e.mask0 = g_FxM[0];\n    e.mask1 = g_FxM[1];\n    e.mask2 = g_FxM[2];\n    e.mask3 = g_FxM[3];\n    o = Effect0(e);\n" + kPSEffectMainEnd;
+                               "    EffectInput e;\n    e.uv = " + (mpSpace ? "sparkyUv" : "i.UV") + ";\n    e.time = g_FxIn.x;\n    e.aspect = g_FxIn.y;\n    e.color = o;\n    e.values = g_FxP[0];\n    e.values2 = g_FxP[1];\n    e.values3 = g_FxP[2];\n    e.values4 = g_FxP[3];\n    e.mask0 = g_FxM[0];\n    e.mask1 = g_FxM[1];\n    e.mask2 = g_FxM[2];\n    e.mask3 = g_FxM[3];\n    e.extBase = 0;\n    o = Effect0(e);\n" + kPSEffectMainEnd;
             std::string soloError;
             if (!BuildLayerPso(solo, "Sparky effect PSO", soloError))
             {

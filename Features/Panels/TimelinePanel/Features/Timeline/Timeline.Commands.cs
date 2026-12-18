@@ -289,6 +289,36 @@ public partial class TimelineCommands : ITimelineCommands, ISingleton<TimelineCo
     void ITimelineCommands.Redo() => RunHistory("Could not redo", TimelineEditor.History.Redo);
     void ITimelineCommands.Undo() => RunHistory("Could not undo", TimelineEditor.History.Undo);
 
+    void ITimelineCommands.SequenceSettings() => _ = SequenceSettingsAsync();
+
+    private static async System.Threading.Tasks.Task SequenceSettingsAsync()
+    {
+        Timeline? tl = TimelineContext.Instance.ActiveTimeline;
+        if (tl == null)
+            return;
+
+        SequenceSettingsResult? result;
+        try
+        {
+            result = await SequenceSettingsWindow.Instance.Prompt(1, tl.Name, tl.Width, tl.Height, tl.FrameRate);
+        }
+        catch (Exception ex)
+        {
+            CommandFailure.Report("Could not open sequence settings", ex);
+            return;
+        }
+
+        if (result == null)
+            return;
+
+        Run("Could not update sequence settings", () =>
+        {
+            TimelineEditor.Timeline.SetSettings(result.Width, result.Height, result.FrameRate, tl);
+            TimelineContext.Instance.RefreshTabs?.Invoke();
+            TimelineContext.Instance.ActiveCanvas?.Invalidate();
+        });
+    }
+
     /// <summary>One engine call per command; illegal operations buzz the playhead, unexpected failures surface as a notification.</summary>
     private static void Run(string errorTitle, Action action)
     {

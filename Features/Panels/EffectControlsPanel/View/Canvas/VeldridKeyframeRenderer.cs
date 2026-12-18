@@ -34,7 +34,6 @@ internal struct KeyframeUniforms
 /// Draws a <see cref="KeyframeScene"/>. It has no idea what a keyframe is: it converts the scene's primitives to device pixels,
 /// uploads them and draws them layer by layer (rects, triangles, lines, markers, text). Nothing is measured, hit-tested or decided here.
 /// </summary>
-[SupportedOSPlatform("windows")]
 public sealed class VeldridKeyframeRenderer : IKeyframeRenderer
 {
     private const int KindRect = 0;
@@ -45,7 +44,7 @@ public sealed class VeldridKeyframeRenderer : IKeyframeRenderer
     private const int KindCircle = 5;
 
     private GraphicsDevice? _gd;
-    private Swapchain? _swapchain;
+    private SparkyEdit.Features.VeldridSurfaceTarget? _surface;
     private CommandList? _cl;
     private ResourceLayout? _layout;
     private ResourceSet? _resources;
@@ -79,15 +78,8 @@ public sealed class VeldridKeyframeRenderer : IKeyframeRenderer
     {
         Dispose();
 
-        var options = new GraphicsDeviceOptions
-        {
-            SyncToVerticalBlank = false,
-            PreferStandardClipSpaceYDirection = true,
-        };
-        var swapchainDesc = new SwapchainDescription(SwapchainSource.CreateWin32(hwnd, IntPtr.Zero), Math.Max(1, width), Math.Max(1, height), null, false);
-
-        _gd = GraphicsDevice.CreateD3D11(options, swapchainDesc);
-        _swapchain = _gd.MainSwapchain;
+        _surface = SparkyEdit.Features.VeldridSurfaceTarget.Create(hwnd, width, height);
+        _gd = _surface.Device;
         ResourceFactory factory = _gd.ResourceFactory;
 
         _atlas.Initialize(_gd);
@@ -162,23 +154,15 @@ public sealed class VeldridKeyframeRenderer : IKeyframeRenderer
             PrimitiveTopology = PrimitiveTopology.TriangleList,
             ResourceLayouts = [_layout!],
             ShaderSet = new ShaderSetDescription(vertexLayouts, shaders),
-            Outputs = _swapchain!.Framebuffer.OutputDescription,
+            Outputs = _surface!.OutputDescription,
         });
     }
 
-    public void Resize(uint width, uint height)
-    {
-        if (_swapchain == null || width == 0 || height == 0)
-            return;
-        Framebuffer fb = _swapchain.Framebuffer;
-        if (fb.Width == width && fb.Height == height)
-            return;
-        _swapchain.Resize(width, height);
-    }
+    public void Resize(uint width, uint height) => _surface?.Resize(width, height);
 
     public void Render(KeyframeScene scene, float dpi)
     {
-        if (_gd == null || _swapchain == null || _cl == null || _primPipeline == null || _meshPipeline == null || _textPipeline == null || _resources == null || _uniformBuffer == null)
+        if (_gd == null || _surface == null || _cl == null || _primPipeline == null || _meshPipeline == null || _textPipeline == null || _resources == null || _uniformBuffer == null)
             return;
 
         if (Math.Abs(dpi - _atlasDpi) > 0.001f)
@@ -200,7 +184,7 @@ public sealed class VeldridKeyframeRenderer : IKeyframeRenderer
             _ranges[i] = Pack(_layers[i], dpi, ref primCount, ref meshCount);
 
         // 2. uploads
-        _uniforms.Resolution = new Vector2(_swapchain.Framebuffer.Width, _swapchain.Framebuffer.Height);
+        _uniforms.Resolution = new Vector2(_surface.Framebuffer.Width, _surface.Framebuffer.Height);
         _gd.UpdateBuffer(_uniformBuffer, 0, ref _uniforms);
         EnsureBuffer(ref _primBuffer, (uint)(primCount * Marshal.SizeOf<GpuPrim>()));
         EnsureBuffer(ref _meshBuffer, (uint)(meshCount * Marshal.SizeOf<MeshVertex>()));
@@ -214,7 +198,7 @@ public sealed class VeldridKeyframeRenderer : IKeyframeRenderer
 
         // 3. draw (always submit + present, so a resize never shows a stale frame)
         _cl.Begin();
-        _cl.SetFramebuffer(_swapchain.Framebuffer);
+        _cl.SetFramebuffer(_surface.Framebuffer);
         Vector4 bg = scene.Background;
         _cl.ClearColorTarget(0, new RgbaFloat(bg.X, bg.Y, bg.Z, bg.W));
 
@@ -229,7 +213,7 @@ public sealed class VeldridKeyframeRenderer : IKeyframeRenderer
 
         _cl.End();
         _gd.SubmitCommands(_cl);
-        _gd.SwapBuffers(_swapchain);
+        _surface.Present(_cl);
     }
 
     private void DrawPrims(Range range)
@@ -417,8 +401,7 @@ public sealed class VeldridKeyframeRenderer : IKeyframeRenderer
         _uniformBuffer?.Dispose();
         _pointSampler?.Dispose();
         _atlas.Dispose();
-        _swapchain?.Dispose();
-        _gd?.Dispose();
+        _surface?.Dispose();
 
         _cl = null;
         _primPipeline = _meshPipeline = _textPipeline = null;
@@ -426,8 +409,19 @@ public sealed class VeldridKeyframeRenderer : IKeyframeRenderer
         _layout = null;
         _primBuffer = _meshBuffer = _glyphBuffer = _quadBuffer = _uniformBuffer = null;
         _pointSampler = null;
-        _swapchain = null;
+        _surface = null;
         _gd = null;
+    }
+
+    public void SetCaptureBackBuffer(bool enable) => _surface?.SetCaptureBackBuffer(enable);
+
+    public bool TryCopyBackBuffer(ref byte[]? dst, out int width, out int height)
+    {
+        if (_surface != null)
+            return _surface.TryCopyBackBuffer(ref dst, out width, out height);
+        width = 0;
+        height = 0;
+        return false;
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]

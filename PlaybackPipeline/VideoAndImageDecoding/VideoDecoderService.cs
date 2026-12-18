@@ -71,6 +71,20 @@ public sealed class VideoDecoderService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Chooses the GPU the decoder (and so the Direct3D 12 renderer, which follows the decoder's adapter) starts on, keeping every other setting.
+    /// Same rule as <see cref="Configure"/>: it only has an effect before <see cref="Instance"/> is first used; later calls are ignored.
+    /// </summary>
+    /// <param name="gpuIndex">0 = first hardware GPU.</param>
+    public static void ConfigureGpu(int gpuIndex)
+    {
+        lock (ConfigGate)
+        {
+            if (!_created)
+                _cfgGpuIndex = Math.Max(0, gpuIndex);
+        }
+    }
+
     // ---------------------------------------------------------------- state
 
     private sealed class Entry
@@ -172,6 +186,76 @@ public sealed class VideoDecoderService : IDisposable
     {
         GpuVideoDecoder? decoder = _decoder;   // no lock: the UI thread calls this every frame and a decode may hold the service busy
         decoder?.NotifyConsumerSubmitted(fenceValue);
+    }
+
+    /// <summary>What every open video decodes with right now (Linux). No service lock and no wait for a decode, so the UI may call it any time. Empty on Windows or before the decoder started.</summary>
+    public List<ClipDecoderInfo> ClipDecoders()
+    {
+        GpuVideoDecoder? decoder = _decoder;
+        return decoder?.QueryClipDecoders() ?? [];
+    }
+
+    private readonly object _statusLock = new();
+    private long _statusAtTicks;
+    private string _statusText = string.Empty;
+
+    /// <summary>
+    /// The text for the viewer's decoder line, built from the LIVE state of each video: "NVDEC direct 3/3" only when all three really are on it; otherwise the true split and the reason
+    /// of the first one that is not ("NVDEC direct 2/3 (!) 1 on FFmpeg CUDA"). Videos not asked for in the last 1.5 s are ignored while any is active. At most 4 refreshes a second.
+    /// <paramref name="deviceName"/> is used where no per-video state exists (Windows, nothing opened yet).
+    /// </summary>
+    public string DecoderStatusText(string deviceName)
+    {
+        lock (_statusLock)
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_statusText.Length > 0 && (now - _statusAtTicks) * 1000 / System.Diagnostics.Stopwatch.Frequency < 250)
+                return _statusText;
+            _statusText = DescribeDecoders(ClipDecoders(), deviceName);
+            _statusAtTicks = now;
+            return _statusText;
+        }
+    }
+
+    /// <summary>Pure text builder behind <see cref="DecoderStatusText"/> (also used by the autotest report).</summary>
+    public static string DescribeDecoders(List<ClipDecoderInfo> all, string deviceName)
+    {
+        if (all.Count == 0)
+            return deviceName;
+        List<ClipDecoderInfo> used = all.FindAll(c => c.IdleMs is >= 0 and <= 1500);
+        bool idle = used.Count == 0;
+        if (idle)
+            used = all.FindAll(c => c.IdleMs >= 0);
+        if (used.Count == 0)
+            return deviceName + " (no video decoded yet)";
+
+        int direct = used.FindAll(c => c.Kind == ClipDecoderKind.NvdecDirect).Count;
+        string head;
+        if (direct == used.Count)
+            head = $"NVDEC direct {direct}/{used.Count}";
+        else if (direct == 0)
+        {
+            // everything on one other path: say exactly that, with the reason of the first (not an alarm: on an AMD / Intel card this is the normal state)
+            ClipDecoderKind k = used[0].Kind;
+            bool same = used.TrueForAll(c => c.Kind == k);
+            head = same ? $"{ClipDecoderInfo.KindName(k)} {used.Count}/{used.Count} (not NVDEC direct)"
+                        : "no video on NVDEC direct: " + Others(used);
+        }
+        else
+            head = $"NVDEC direct {direct}/{used.Count} (!) " + Others(used.FindAll(c => c.Kind != ClipDecoderKind.NvdecDirect));
+
+        ClipDecoderInfo bad = used.Find(c => c.Kind != ClipDecoderKind.NvdecDirect && c.Reason.Length > 0);   // default (Path == null) when there is none
+        if (bad.Path != null)
+            head += $"\n  {System.IO.Path.GetFileName(bad.Path)}: {bad.Reason}";
+        return idle ? head + " [idle]" : head;
+
+        static string Others(List<ClipDecoderInfo> list)
+        {
+            List<string> parts = [];
+            foreach (var g in list.GroupBy(c => c.Kind))
+                parts.Add($"{g.Count()} on {ClipDecoderInfo.KindName(g.Key)}");
+            return string.Join(", ", parts);
+        }
     }
 
     /// <summary>NT HANDLE of the shared fence (zero without <see cref="GpuDecoderFlags.SharedOutput"/>).</summary>
@@ -277,6 +361,36 @@ public sealed class VideoDecoderService : IDisposable
         return TryGetFrame(clip, seconds, out frame);
     }
 
+    /// <summary>
+    /// Linux zero copy: the picture at <paramref name="seconds"/> left in VRAM (see <see cref="GpuVideoDecoder.DevFrame"/>). False = not possible for this file: use <see cref="TryGetFrame(string,double,out GpuVideoFrame,int)"/> instead.
+    /// </summary>
+    public bool TryGetDevFrame(string path, double seconds, out GpuVideoDecoder.DevFrame frame, int owner = 0)
+    {
+        frame = default;
+        GpuVideoClip? clip = GetClip(path, owner);
+        if (clip == null)
+            return false;
+        GpuVideoDecoder? decoder;
+        lock (_lock)
+            decoder = _disposed ? null : _decoder;
+        if (decoder == null)
+            return false;
+        using (SparkyEdit.Dev.Perf.PerfRecorder.Span("VideoDecoder.GetFrameDev"))
+            return decoder.GetDevFrame(clip, seconds, out frame);
+    }
+
+    /// <summary>
+    /// The GPU UUID of the decoder (for the zero copy check). False = the decoder has not started yet (ask again later). True with a null <paramref name="uuid"/> = it runs, but has no zero copy path.
+    /// </summary>
+    public bool TryGetDeviceUuid(out byte[]? uuid)
+    {
+        GpuVideoDecoder? decoder;
+        lock (_lock)
+            decoder = _disposed ? null : _decoder;
+        uuid = decoder?.DeviceUuid;
+        return decoder != null;
+    }
+
     /// <summary>Same, for a clip you got from <see cref="GetClip"/>. If the clip was evicted meanwhile this returns false.</summary>
     public bool TryGetFrame(GpuVideoClip clip, double seconds, out GpuVideoFrame frame)
     {
@@ -292,8 +406,11 @@ public sealed class VideoDecoderService : IDisposable
         }
 
         // Outside the service lock: decoding can take a while and the decoder already serializes its own calls.
-        if (decoder.GetFrame(clip, seconds, out frame))
-            return true;
+        using (SparkyEdit.Dev.Perf.PerfRecorder.Span("VideoDecoder.GetFrame"))
+        {
+            if (decoder.GetFrame(clip, seconds, out frame))
+                return true;
+        }
 
         SetError(decoder.LastError ?? "The frame could not be decoded.");
         return false;
@@ -343,7 +460,7 @@ public sealed class VideoDecoderService : IDisposable
         // Direct3D 12: the image becomes a texture of the renderer's own device (the decoder's D3D11 textures cannot be sampled by it unshared).
         // Direct3D 11: a texture on the decoder's device, which the renderer shares.
         string? error;
-        texture = RenderBackend.IsD3D12
+        texture = RenderBackend.UsesRendererTextures
             ? RenderBackend.CreateTexture(width, height, levelPixels, levelPitches, out error)
             : decoder.CreateTexture(width, height, levelPixels, levelPitches, out error);
         if (texture != IntPtr.Zero)
@@ -356,7 +473,7 @@ public sealed class VideoDecoderService : IDisposable
     /// <summary>Releases a texture from <see cref="TryCreateTexture"/>.</summary>
     public static void ReleaseTexture(IntPtr texture)
     {
-        if (RenderBackend.IsD3D12Active)
+        if (RenderBackend.UsesRendererTexturesActive)
             RenderBackend.ReleaseTexture(texture);
         else
             GpuVideoDecoder.ReleaseTexture(texture);

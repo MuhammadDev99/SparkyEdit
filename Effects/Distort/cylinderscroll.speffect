@@ -1,0 +1,36 @@
+{
+  "id": "cylinderscroll",
+  "name": "3D Cylinder Roll",
+  "description": "Wraps the clip onto a rotating 3D cylinder with perspective foreshortening and shading.",
+  "category": "Distort",
+  "shader": "cylinderscroll.hlsl",
+  "params": [
+    {
+      "name": "Speed",
+      "default": 45,
+      "min": -200,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Shading",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

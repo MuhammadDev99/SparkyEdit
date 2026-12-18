@@ -1,0 +1,15 @@
+{
+  "id": "cyberrain",
+  "name": "Cyberpunk Wet Street",
+  "description": "Turns the bottom of the frame into a rain-rippled wet cyberpunk street mirror reflecting the upper scene, with falling rain streaks.",
+  "category": "Stylize",
+  "shader": "cyberrain.hlsl",
+  "params": [
+    { "name": "Horizon",          "default": 64,  "min": 30, "max": 90,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Reflect Strength", "default": 85,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Ripples",          "default": 55,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Rain Streaks",     "default": 65,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",            "default": 100, "min": 0,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Neon Boost",       "default": 55,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -98,6 +98,7 @@ public sealed partial class SceneViewerPanelControl
             p.ReturnGeometry();
         }
         p.Toolbar.Apply(r, HudToolbar);
+        p.More.Apply(r, HudMore);
         p.Snap.Apply(r, HudSnap);
         p.Stats.Apply(r, HudStats);
         p.Tip.Apply(r, HudTip); // last: the tooltip is drawn over the other pictures

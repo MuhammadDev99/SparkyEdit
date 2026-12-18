@@ -6,7 +6,57 @@ using SparkyEdit.TransitionsPanel;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using AssetCore = SparkyEdit.AssetPanel.Core;
+
+/// <summary>Non-linear source-sample lookup table for a clip with an active Speed Ramp.</summary>
+internal sealed class AudioTimeMap
+{
+    public readonly double ClipStartSample;
+    public readonly double OutputSamplesPerClipFrame;
+    public readonly double[] SourceSampleAtFrame;
+    public readonly double HeadStep;
+    public readonly double TailStep;
+
+    public AudioTimeMap(
+        double clipStartSample,
+        double outputSamplesPerClipFrame,
+        double[] sourceSampleAtFrame,
+        double headStep,
+        double tailStep)
+    {
+        ClipStartSample = clipStartSample;
+        OutputSamplesPerClipFrame = outputSamplesPerClipFrame;
+        SourceSampleAtFrame = sourceSampleAtFrame;
+        HeadStep = headStep;
+        TailStep = tailStep;
+    }
+
+    public void SampleAt(long n, out double pos, out double step)
+    {
+        double f = (n - ClipStartSample) / OutputSamplesPerClipFrame;
+        if (f < 0.0)
+        {
+            pos = SourceSampleAtFrame[0] + (f * OutputSamplesPerClipFrame) * HeadStep;
+            step = HeadStep;
+        }
+        else if (f >= SourceSampleAtFrame.Length - 1)
+        {
+            double extra = (f - (SourceSampleAtFrame.Length - 1)) * OutputSamplesPerClipFrame;
+            pos = SourceSampleAtFrame[^1] + extra * TailStep;
+            step = TailStep;
+        }
+        else
+        {
+            int k = (int)f;
+            double frac = f - k;
+            double s0 = SourceSampleAtFrame[k];
+            double s1 = SourceSampleAtFrame[k + 1];
+            pos = s0 + ((s1 - s0) * frac);
+            step = (s1 - s0) / OutputSamplesPerClipFrame;
+        }
+    }
+}
 
 /// <summary>One stretch of source audio on the (root) timeline, in output samples at 48 kHz. Immutable once built.</summary>
 internal sealed class AudioSegment
@@ -16,11 +66,18 @@ internal sealed class AudioSegment
     public required WavSource Source;
     public double Pos0;             // source sample position at N0
     public double Step;             // source samples per output sample (negative = reversed, 1 = normal speed)
+    public AudioTimeMap? TimeMap;   // non-null when Speed Ramp is active on the clip
     public bool FadeIn = true;      // short fade at a cut; off where the previous segment continues seamlessly
     public bool FadeOut = true;
 
     /// <summary>A fixed level on top of everything else (1 = unchanged). Used by the transition sound effects (their Volume slider); clips leave it at 1.</summary>
     public float Gain = 1f;
+
+    /// <summary>Track stereo pan (-1 left .. 0 center .. +1 right).</summary>
+    public float Pan = 0f;
+
+    /// <summary>Index of the root-timeline track this segment belongs to, for the mixer's per-track meters; -1 = none (transition sounds, nested sequences).</summary>
+    public int TrackIndex = -1;
 
     /// <summary>The audio transitions that shape this segment's level (a fade in / out, a crossfade half); null = none. Built on the UI thread, read-only for the audio thread.</summary>
     public AudioEnvelope[]? Envelopes;
@@ -139,7 +196,7 @@ internal sealed class AudioPlan
             foreach (AudioSegment o in previous.Segments)
             {
                 AudioFxState? state = o.PlayState;
-                if (state == null || o.Fx == null || !ReferenceEquals(o.Source, s.Source) || Math.Abs(o.Step - s.Step) > 1e-9 || !o.Fx.SameShapeAs(s.Fx))
+                if (state == null || o.Fx == null || !ReferenceEquals(o.Source, s.Source) || (o.TimeMap == null) != (s.TimeMap == null) || Math.Abs(o.Step - s.Step) > 1e-9 || !o.Fx.SameShapeAs(s.Fx))
                     continue;
                 if (Math.Abs(o.Pos0 + (o.Step * (s.N0 - o.N0)) - s.Pos0) > 0.5)
                     continue; // another stretch of the file, or moved on the timeline
@@ -229,13 +286,17 @@ internal static class AudioPlanBuilder
         // The adjustment layers of this timeline that put audio effects on the sound under them (the sound of lower tracks, while the layer lasts).
         // Exporting one clip on its own leaves them out: that is the clip's sound, not the mix.
         List<AdjustmentFx>? adjustments = only == null ? CollectAdjustments(tl, c, d, fps, tA, tB) : null;
+        bool anySolo = tl.Tracks.Any(t => t.IsEnabled && t.IsSolo);
 
         int trackIndex = -1;
         foreach (Track track in tl.Tracks)
         {
             trackIndex++;
-            if (!track.IsEnabled)
+            if (!track.IsEnabled || track.IsMuted || (anySolo && !track.IsSolo))
                 continue;
+
+            float trackGain = MathF.Abs(track.AudioGainDb) > 0.001f ? MathF.Pow(10f, Math.Clamp(track.AudioGainDb, -60f, 12f) / 20f) : 1f;
+            float trackPan = Math.Clamp(track.AudioPan, -1f, 1f);
 
             foreach (Clip clip in track.Clips)
             {
@@ -276,6 +337,45 @@ internal static class AudioPlanBuilder
                     if (k1 < 0.0)
                         pos0 -= 1.0; // reversed: start on the last sample inside the range, not the first one outside
 
+                    AudioTimeMap? timeMap = null;
+                    if (SpeedRamp.TryGetActive(clip, out EffectInstance rampInst))
+                    {
+                        double[] frameOffsets = SpeedRamp.BuildFrameTable(clip, rampInst, clip.Duration);
+                        double[] sampleAtFrame = new double[frameOffsets.Length];
+                        double sign = clip.IsReversed ? -1.0 : 1.0;
+                        int totalSpan = clip.SourceDuration;
+                        for (int k = 0; k < frameOffsets.Length; k++)
+                        {
+                            double srcFrame = clip.IsReversed
+                                ? clip.SourceIn + totalSpan - frameOffsets[k]
+                                : clip.SourceIn + frameOffsets[k];
+                            sampleAtFrame[k] = (srcFrame / fps) * source.SampleRate - (clip.IsReversed ? 1.0 : 0.0);
+                        }
+                        double tStart = ((clip.Start / fps) - c) / d;
+                        double clipStartSample = tStart * AudioEngine.SampleRate;
+                        double samplesPerClipFrame = AudioEngine.SampleRate / (fps * d);
+                        double headStep = SpeedRamp.RateAt(clip, rampInst, 0.0) * sign * d * source.SampleRate / AudioEngine.SampleRate;
+                        double tailStep = SpeedRamp.RateAt(clip, rampInst, clip.Duration) * sign * d * source.SampleRate / AudioEngine.SampleRate;
+                        timeMap = new AudioTimeMap(clipStartSample, samplesPerClipFrame, sampleAtFrame, headStep, tailStep);
+                    }
+
+                    // Speed Ramp on an adjustment layer above the clip with "Affect audio" on: the sound is re-timed like the picture (resampled, so the pitch follows the speed).
+                    // Nothing on the clip changes; only root-timeline clips without a Speed Ramp of their own take part.
+                    if (timeMap == null && depth == 0 && Math.Abs(c) < 1e-9 && Math.Abs(d - 1.0) < 1e-9
+                        && SpeedRamp.AudioWarpsAbove(tl, trackIndex, clip.Start, clip.End) is { } warps)
+                    {
+                        double[] sampleAtFrame = new double[clip.Duration + 1];
+                        for (int k = 0; k < sampleAtFrame.Length; k++)
+                        {
+                            double warped = SpeedRamp.WarpAudioFrame(warps, clip.Start + k);
+                            sampleAtFrame[k] = (cc + (cd * (warped / fps))) * source.SampleRate - (cd < 0.0 ? 1.0 : 0.0);
+                        }
+                        double samplesPerFrame = AudioEngine.SampleRate / fps;
+                        double headStep = (sampleAtFrame[1] - sampleAtFrame[0]) / samplesPerFrame;
+                        double tailStep = (sampleAtFrame[^1] - sampleAtFrame[^2]) / samplesPerFrame;
+                        timeMap = new AudioTimeMap(clip.Start / fps * AudioEngine.SampleRate, samplesPerFrame, sampleAtFrame, headStep, tailStep);
+                    }
+
                     var segment = new AudioSegment
                     {
                         N0 = n0,
@@ -283,6 +383,10 @@ internal static class AudioPlanBuilder
                         Source = source,
                         Pos0 = pos0,
                         Step = k1 * source.SampleRate / AudioEngine.SampleRate,
+                        TimeMap = timeMap,
+                        Gain = trackGain,
+                        Pan = trackPan,
+                        TrackIndex = depth == 0 ? trackIndex : -1,
                         Envelopes = envelopes?.ToArray(),
                         Fx = AudioFxChain.Create(AudioFxChain.StagesOf(clip, c, d, fps, depth == 0 ? SpatialPlanner.CanvasAspect(tl) : 0.0), outerFx, AdjustmentsOver(adjustments, trackIndex, n0, n1)),
                     };

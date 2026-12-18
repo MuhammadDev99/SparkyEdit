@@ -1,0 +1,14 @@
+{
+  "id": "temporaldenoise",
+  "name": "Temporal Video Denoise",
+  "description": "Motion-aware multi-frame noise reduction that averages static noisy pixels across neighboring frames while preserving moving edges. Put it FIRST in the effect list so it reads decoded source frames.",
+  "category": "Blur",
+  "shader": "temporaldenoise.hlsl",
+  "params": [
+    { "name": "Strength",         "default": 65, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Motion Threshold", "default": 14, "min": 1, "max": 50,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Frames",           "default": 2,  "min": 1, "max": 3,   "step": 1, "decimals": 0 },
+    { "name": "Chroma Boost",     "default": 40, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Detail Preserve",  "default": 50, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "contract": 1,
+  "id": "element-time-counter",
+  "name": "Time Counter",
+  "description": "A glowing seven-segment clock. Counts down or up, with a progress bar.",
+  "command": ["./time_counter"],
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "duration": 10.0,
+  "stateful": false,
+  "outputs": { "color": "required" },
+  "params": [
+    { "key": "tcCountdown",  "name": "Count Down",        "type": "bool",   "default": true },
+    { "key": "tcStartSec",   "name": "Start / Length (s)", "type": "slider", "default": 10, "min": 1, "max": 3600, "step": 1 },
+    { "key": "tcHundredths", "name": "Show Hundredths",   "type": "bool",   "default": true },
+    { "key": "tcBar",        "name": "Progress Bar",      "type": "bool",   "default": true },
+    { "key": "tcColor",      "name": "Color",             "type": "color",  "default": [0.25, 0.95, 1.0, 1.0] },
+    { "key": "tcGlow",       "name": "Glow",              "type": "slider", "default": 0.7, "min": 0.0, "max": 1.5, "step": 0.05 },
+    { "key": "tcSize",       "name": "Size",              "type": "slider", "default": 1.0, "min": 0.3, "max": 1.6, "step": 0.05 }
+  ]
+}

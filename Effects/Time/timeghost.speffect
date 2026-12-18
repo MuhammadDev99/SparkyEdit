@@ -1,0 +1,26 @@
+{
+  "id": "timeghost",
+  "name": "Negative Motion Ghost",
+  "description": "Blends earlier frames with inverted complementary hues so motion leaves surreal negative ghosts. Put it FIRST in the effect list.",
+  "category": "Time",
+  "shader": "timeghost.hlsl",
+  "params": [
+    {
+      "name": "Offset",
+      "default": 4,
+      "min": 1,
+      "max": 6,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Intensity",
+      "default": 65,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "contract": 1,
+  "id": "element-code-card",
+  "name": "Code Card",
+  "description": "A syntax-highlighted code window that types itself, with an optional result badge. The code comes from snippets/1.txt to snippets/6.txt next to the worker. Needs Python 3 with Pillow and numpy.",
+  "command": ["python3", "./code_card.py"],
+  "width": 1920,
+  "height": 1080,
+  "fps": 60,
+  "duration": 10.0,
+  "stateful": false,
+  "outputs": { "color": "required" },
+  "params": [
+    { "key": "ccSnippet",   "name": "Snippet",              "type": "dropdown", "default": 0, "choices": ["Snippet 1", "Snippet 2", "Snippet 3", "Snippet 4", "Snippet 5", "Snippet 6"] },
+    { "key": "ccReveal",    "name": "Typed (%)",            "type": "slider", "default": 100, "min": 0, "max": 100, "step": 0.5 },
+    { "key": "ccTypeSpeed", "name": "Auto-type (chars/s)",  "type": "slider", "default": 0, "min": 0, "max": 600, "step": 5 },
+    { "key": "ccFontSize",  "name": "Font Size",            "type": "slider", "default": 28, "min": 12, "max": 56, "step": 1 },
+    { "key": "ccCursor",    "name": "Cursor",               "type": "bool",   "default": true },
+    { "key": "ccBadge",     "name": "Badge (%)",            "type": "slider", "default": 0, "min": 0, "max": 100, "step": 1 },
+    { "key": "ccX",         "name": "Card X (%)",           "type": "slider", "default": 3.6, "min": -50, "max": 100, "step": 0.1 },
+    { "key": "ccY",         "name": "Card Y (%)",           "type": "slider", "default": 19.9, "min": -50, "max": 100, "step": 0.1 }
+  ]
+}

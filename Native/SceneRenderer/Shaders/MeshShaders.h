@@ -18,6 +18,11 @@ cbuffer MeshConstants
     float4   g_Flags;   // y: 1 = depth pre pass (see main); x: 1 = unlit (no light interaction: the albedo / texture is output as it is, e.g. a skybox);
                         // z: 1 = the ray traced sun's visibility comes from the shadow mask (g_RtMask) instead of rays traced here
     float4   g_Crop;    // Crop on a 3D object: the part of the box cut away, x left, y top, z right, w bottom (fractions 0..1 of the box's width / height, mesh space, +Y up). 0 = nothing cut
+    float4   g_Pbr;     // x: 1 = PBR active, y: metallic, z: roughness, w: normalStrength
+    float4   g_PbrColor;    // rgb: linear base color, w: uvTiling
+    float4   g_PbrEmissive; // rgb: linear emissive * strength, w: aoStrength
+    float4   g_PbrMaps;     // x: hasAlbedo, y: hasMetallic, z: hasRoughness, w: bitmask (1=normal, 2=ao, 4=emissive, 8=opacity)
+    float4   g_PbrExtra;    // x: opacity (0..1)
 };
 
 // The distances of a vertex (mesh space, box -0.5..0.5) to the four cut planes of g_Crop: the vertex shaders output them as SV_ClipDistance, so the GPU clips the triangles at the planes
@@ -109,7 +114,89 @@ cbuffer LightConstants
     float4   g_RtBulbA;      // ray traced bulbs: slot + 1 (1..7) = light 0..3 is a point light traced with rays, 0 = not traced
     float4   g_RtBulbB;      // the same for lights 4..7
     float4   g_RtBulbInfo;   // x: size of the bulb's glowing ball as a fraction of its Range (the penumbra), y: rays per pixel (1..4), z: 1 = bulb rays see the cut out parts too (one texel alpha, at most 8 candidates), w: strength 0..1
+    float4   g_SmInfo;       // normal sun shadow map: x light index (-1 none), y strength (0..1), z bias scale, w softness (0..1)
+    float4   g_SmSplits;     // xyz: max distance from eye for cascades 0, 1, 2; w: 1.0 / resolution
+    float4   g_SmTexelWorld; // xyz: world-space texel size for cascades 0, 1, 2; w: 0
+    float4x4 g_SmLightVP[3]; // world -> light clip space for cascades 0..2
 };
+
+Texture2DArray         g_SunShadowMap;
+SamplerComparisonState g_SunShadowSampler;
+
+Texture2D    g_PbrAlbedo;
+Texture2D    g_PbrMetallic;
+Texture2D    g_PbrRoughness;
+Texture2D    g_PbrNormal;
+Texture2D    g_PbrAo;
+Texture2D    g_PbrEmissiveTex;
+Texture2D    g_PbrOpacityTex;
+SamplerState g_PbrSampler;
+
+float3 PbrPerturbNormal(float3 N, float3 V, float2 uv, float3 mapN, float strength)
+{
+    float3 dp1 = ddx(V);
+    float3 dp2 = ddy(V);
+    float2 duv1 = ddx(uv);
+    float2 duv2 = ddy(uv);
+    float3 dp2perp = cross(dp2, N);
+    float3 dp1perp = cross(N, dp1);
+    float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+    float invmax = rsqrt(max(dot(T, T), dot(B, B)) + 1e-10);
+    float3x3 TBN = float3x3(T * invmax, B * invmax, N);
+    float3 nts = mapN * 2.0 - 1.0;
+    nts.xy *= strength;
+    return normalize(mul(nts, TBN));
+}
+
+float PbrD_GGX(float ndh, float a2)
+{
+    float d = (ndh * a2 - ndh) * ndh + 1.0;
+    return a2 / max(3.14159265 * d * d, 1e-6);
+}
+
+float PbrG_SchlickGGX(float ndv, float k)
+{
+    return ndv / max(ndv * (1.0 - k) + k, 1e-5);
+}
+
+float3 PbrF_Schlick(float cosTheta, float3 F0)
+{
+    return F0 + (1.0 - F0) * pow(saturate(1.0 - cosTheta), 5.0);
+}
+
+float3 PbrF_SchlickRoughness(float cosTheta, float3 F0, float roughness)
+{
+    return F0 + (max(float3(1.0 - roughness, 1.0 - roughness, 1.0 - roughness), F0) - F0) * pow(saturate(1.0 - cosTheta), 5.0);
+}
+
+float SampleSunShadowMap(float3 wpos, float3 n, float3 sunL)
+{
+    float dist = g_Eye.w > 0.5 ? length(wpos - g_Eye.xyz) : length(wpos);
+    int   c    = dist < g_SmSplits.x ? 0 : (dist < g_SmSplits.y ? 1 : 2);
+    float texelW = (c == 0) ? g_SmTexelWorld.x : ((c == 1) ? g_SmTexelWorld.y : g_SmTexelWorld.z);
+    float3 p   = wpos + n * (texelW * 1.5 * g_SmInfo.z);
+    float4 lp  = mul(float4(p, 1.0), g_SmLightVP[c]);
+    float3 ndc = lp.xyz / max(lp.w, 1e-6);
+    float2 uv  = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z <= 0.0 || ndc.z >= 1.0)
+        return 1.0;
+
+    float ndl    = saturate(dot(n, sunL));
+    float cmpZ   = ndc.z - (0.0004 + 0.0014 * (1.0 - ndl)) * g_SmInfo.z;
+    float radius = g_SmSplits.w * (0.5 + 2.5 * g_SmInfo.w);
+
+    static const float2 kPcf[9] = {
+        float2(-1.0, -1.0), float2(0.0, -1.0), float2(1.0, -1.0),
+        float2(-1.0,  0.0), float2(0.0,  0.0), float2(1.0,  0.0),
+        float2(-1.0,  1.0), float2(0.0,  1.0), float2(1.0,  1.0)
+    };
+    float sum = 0.0;
+    [unroll]
+    for (int t = 0; t < 9; ++t)
+        sum += g_SunShadowMap.SampleCmpLevelZero(g_SunShadowSampler, float3(uv + kPcf[t] * radius, (float)c), cmpZ);
+    return sum / 9.0;
+}
 )";
 
 // Texture sampling of the imported model parts (base colour + the alpha of cut out materials). Its own literal: the depth only prepass shader (kMeshDepthPS) shares it, so the prepass
@@ -241,6 +328,45 @@ float4 main(in PSIn i) : SV_TARGET
         n = -n;
 #endif
 
+    bool  pbrOn = g_Pbr.x > 0.5;
+    float3 pbrAlbedo = albedo;
+    float  pbrMetallic = 0.0;
+    float  pbrRoughness = 0.5;
+    float  pbrAo = 1.0;
+    float3 pbrEmissive = float3(0.0, 0.0, 0.0);
+    int    pbrMask = (int)(g_PbrMaps.w + 0.5);
+    if (pbrOn)
+    {
+        float2 puv = i.UV * max(g_PbrColor.w, 0.001);
+        float4 pbrAlbedoSample = g_PbrMaps.x > 0.5 ? g_PbrAlbedo.Sample(g_PbrSampler, puv) : float4(1.0, 1.0, 1.0, 1.0);
+        pbrAlbedo = g_PbrMaps.x > 0.5 ? pbrAlbedoSample.rgb : g_PbrColor.rgb;
+        if (g_PbrMaps.x > 0.5)
+            alpha *= pbrAlbedoSample.a;
+        if ((pbrMask & 8) != 0)
+            alpha *= g_PbrOpacityTex.Sample(g_PbrSampler, puv).r;
+        alpha *= saturate(g_PbrExtra.x);
+        if (alpha < 0.002)
+            discard;
+#ifdef MODEL
+        if (g_PbrMaps.x <= 0.5)
+            pbrAlbedo *= albedo;
+#endif
+        pbrMetallic = saturate(g_Pbr.y * (g_PbrMaps.y > 0.5 ? g_PbrMetallic.Sample(g_PbrSampler, puv).r : 1.0));
+        pbrRoughness = clamp(g_Pbr.z * (g_PbrMaps.z > 0.5 ? g_PbrRoughness.Sample(g_PbrSampler, puv).r : 1.0), 0.04, 1.0);
+        if ((pbrMask & 1) != 0)
+            n = PbrPerturbNormal(n, i.WPos - (g_Eye.w > 0.5 ? g_Eye.xyz : float3(0.0, 0.0, 1.0)), puv, g_PbrNormal.Sample(g_PbrSampler, puv).xyz, g_Pbr.w);
+        if ((pbrMask & 2) != 0)
+            pbrAo = lerp(1.0, g_PbrAo.Sample(g_PbrSampler, puv).r, saturate(g_PbrEmissive.w));
+        pbrEmissive = g_PbrEmissive.rgb * ((pbrMask & 4) != 0 ? g_PbrEmissiveTex.Sample(g_PbrSampler, puv).rgb : float3(1.0, 1.0, 1.0));
+    }
+    float3 pbrF0 = lerp(float3(0.04, 0.04, 0.04), pbrAlbedo, pbrMetallic);
+    float  pbrA = pbrRoughness * pbrRoughness;
+    float  pbrA2 = pbrA * pbrA;
+    float  pbrK = (pbrRoughness + 1.0);
+    pbrK = (pbrK * pbrK) * 0.125;
+    float  pbrNdv = max(dot(n, v), 0.001);
+    float3 pbrLo = float3(0.0, 0.0, 0.0);
+
     float3 diffuse = float3(0.0, 0.0, 0.0);
     float3 spec    = float3(0.0, 0.0, 0.0);
 #ifdef RT_DEBUG
@@ -319,14 +445,61 @@ float4 main(in PSIn i) : SV_TARGET
             att *= lerp(1.0, bv, g_RtBulbInfo.w);
         }
 #endif
+        int smSunIdx = (int)floor(g_SmInfo.x + 0.5);
+        if (g_SmInfo.x >= -0.5 && k == smSunIdx && att > 0.0 && dot(n, l) > 0.0)
+        {
+            float smVis = SampleSunShadowMap(i.WPos, n, l);
+            att *= lerp(1.0, smVis, g_SmInfo.y);
+        }
         float ndl = saturate(dot(n, l));
         float3 h  = normalize(l + v);
-        diffuse += g_LightColor[k].rgb * (ndl * att);
-        if (ndl > 0.0)
-            spec += g_LightColor[k].rgb * (pow(saturate(dot(n, h)), g_Params.w) * g_Params.z * att * g_Fidelity.x);
+        if (pbrOn)
+        {
+            if (ndl > 0.0)
+            {
+                float ndh = saturate(dot(n, h));
+                float hdv = saturate(dot(h, v));
+                float D = PbrD_GGX(ndh, pbrA2);
+                float G = PbrG_SchlickGGX(pbrNdv, pbrK) * PbrG_SchlickGGX(ndl, pbrK);
+                float3 F = PbrF_Schlick(hdv, pbrF0);
+                float3 kD = (1.0 - F) * (1.0 - pbrMetallic);
+                float3 specBrdf = (D * G * F) / max(4.0 * pbrNdv * ndl, 0.001);
+                pbrLo += (kD * pbrAlbedo / 3.14159265 + specBrdf) * g_LightColor[k].rgb * (ndl * att);
+            }
+        }
+        else
+        {
+            diffuse += g_LightColor[k].rgb * (ndl * att);
+            if (ndl > 0.0)
+                spec += g_LightColor[k].rgb * (pow(saturate(dot(n, h)), g_Params.w) * g_Params.z * att * g_Fidelity.x);
+        }
     }
 
-    float3 color = albedo * (g_Ambient.rgb + diffuse) + spec;
+    float3 color;
+    if (pbrOn)
+    {
+        float3 R = reflect(-v, n);
+        float3 F_ibl = PbrF_SchlickRoughness(pbrNdv, pbrF0, pbrRoughness);
+        float3 kD_ibl = (1.0 - F_ibl) * (1.0 - pbrMetallic);
+        float  hemi = saturate(R.y * 0.5 + 0.5);
+        float3 skyTop = max(g_Ambient.rgb * 1.6, float3(0.36, 0.48, 0.68));
+        float3 skyGround = max(g_Ambient.rgb * 0.55, float3(0.11, 0.12, 0.15));
+        float3 envSpec = lerp(skyGround, skyTop, hemi) * lerp(1.0, 0.25, pbrRoughness * pbrRoughness);
+        if (count > 0 && g_LightVec[0].w <= 0.5)
+        {
+            float3 sDir = normalize(g_LightVec[0].xyz);
+            float  sSpot = pow(saturate(dot(R, sDir)), lerp(64.0, 2.0, pbrRoughness));
+            envSpec += g_LightColor[0].rgb * sSpot * lerp(0.55, 0.06, pbrRoughness);
+        }
+        float3 pbrAmb = (kD_ibl * pbrAlbedo * g_Ambient.rgb * 1.35 + F_ibl * envSpec) * pbrAo;
+        color = pbrAmb + pbrLo + pbrEmissive;
+        color = color / (1.0 + color * 0.35);
+        color = pow(saturate(color), 1.0 / 2.2);
+    }
+    else
+    {
+        color = albedo * (g_Ambient.rgb + diffuse) + spec;
+    }
 #ifdef RT_DEBUG
     // Debug view (SPARKYEDIT_RT_DEBUG=1): green = a ray reaches the sun, red = something blocks it, blue = the sun is not traced here (facing away / not the ray traced light)
     return float4(rtVis < 0.0 ? float3(0.0, 0.0, 0.6) : float3(1.0 - rtVis, rtVis, 0.0), 1.0);

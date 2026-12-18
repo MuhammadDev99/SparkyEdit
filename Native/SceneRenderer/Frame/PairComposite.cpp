@@ -56,6 +56,8 @@ bool SRRenderer::CompositePair(int mask, const DrawCmd& cmd, ITextureView* canva
         cb->FxIn[0] = cmd.PairTime;
         cb->FxIn[1] = cmd.PairDuration;
     }
+    if (cmd.TransExt)
+        UploadTransExt(*cmd.TransExt);
     Ctx->CommitShaderResources(PairSrb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     DrawAttribs da;
     da.NumVertices = 6;

@@ -45,6 +45,14 @@ public static class ClipErrors
     public static InvalidOperationException BlocksCannotMove() =>
         new("Cannot change the gap: the linked or grouped clips are interleaved across tracks and cannot be moved together.");
 
+    // Illegal operation: stacking / lining up would push clips past the end of the timeline
+    public static InvalidOperationException ArrangeOutOfRange() =>
+        new("Cannot arrange the clips: clips would end up past the end of the timeline.");
+
+    // Illegal operation: linked / grouped clips in the way chase each other and never get clear
+    public static InvalidOperationException ArrangeBlocked() =>
+        new("Cannot arrange the clips: the linked or grouped clips in the way cannot be moved together.");
+
     // Illegal operation: nothing to nest, or no unlocked track has room for the sequence clip
     public static InvalidOperationException NestBlocked() =>
         new("Cannot nest: there is no unlocked track with room for the sequence clip(s).");

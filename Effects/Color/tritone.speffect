@@ -1,0 +1,14 @@
+{
+  "id": "tritone",
+  "name": "Tritone & Colorama",
+  "description": "Remaps shadows, midtones, and highlights to three custom colors in linear light, with optional animated hue cycling.",
+  "category": "Color",
+  "shader": "tritone.hlsl",
+  "params": [
+    { "name": "Shadows", "type": "color", "default": [0.06, 0.08, 0.22, 1.0] },
+    { "name": "Midtones", "type": "color", "default": [0.85, 0.28, 0.42, 1.0] },
+    { "name": "Highlights", "type": "color", "default": [1.0, 0.92, 0.72, 1.0] },
+    { "name": "Cycle Speed", "default": 0, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Blend", "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

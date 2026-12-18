@@ -1,0 +1,881 @@
+{
+  "format": "sparky",
+  "formatVersion": 12,
+  "writtenBy": "SparkyEdit Batch 9 AE-Killer Showcase Generator",
+  "savedAtUtc": "2026-12-02T18:28:16.0000000Z",
+  "project": {
+    "name": "EffectsShowcaseBatch9",
+    "activeTimelineId": 1
+  },
+  "assets": [
+    {
+      "id": 1,
+      "kind": "Video",
+      "name": "ae_killer_reel.mp4",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch9/media/ae_killer_reel.mp4",
+        "relativePath": "media/ae_killer_reel.mp4",
+        "sizeBytes": 434986
+      },
+      "video": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch9/media/ae_killer_reel.mp4",
+        "fileName": "ae_killer_reel.mp4",
+        "fileSizeBytes": 434986,
+        "width": 1280,
+        "height": 720,
+        "frameRate": 30,
+        "durationSeconds": 6.0
+      },
+      "inPool": true
+    },
+    {
+      "id": 2,
+      "kind": "Text",
+      "name": "01 - Deep Exponential Glow",
+      "inPool": true,
+      "text": {
+        "text": "01 - Deep Exponential Glow",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 3,
+      "kind": "Text",
+      "name": "02 - Saber Energy Beam",
+      "inPool": true,
+      "text": {
+        "text": "02 - Saber Energy Beam",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 4,
+      "kind": "Text",
+      "name": "03 - 3D Cyber Plexus Web",
+      "inPool": true,
+      "text": {
+        "text": "03 - 3D Cyber Plexus Web",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 5,
+      "kind": "Text",
+      "name": "04 - Trinitron CRT Glass",
+      "inPool": true,
+      "text": {
+        "text": "04 - Trinitron CRT Glass",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 6,
+      "kind": "Text",
+      "name": "05 - Sapphire Impact Flash",
+      "inPool": true,
+      "text": {
+        "text": "05 - Sapphire Impact Flash",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 7,
+      "kind": "Text",
+      "name": "06 - Live Optical Anamorphic",
+      "inPool": true,
+      "text": {
+        "text": "06 - Live Optical Anamorphic",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 8,
+      "kind": "Text",
+      "name": "07 - Liquid Ink Smoke",
+      "inPool": true,
+      "text": {
+        "text": "07 - Liquid Ink Smoke",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 9,
+      "kind": "Text",
+      "name": "08 - Hyper Glitch Engine",
+      "inPool": true,
+      "text": {
+        "text": "08 - Hyper Glitch Engine",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 10,
+      "kind": "Text",
+      "name": "09 - Holographic Foil Sticker",
+      "inPool": true,
+      "text": {
+        "text": "09 - Holographic Foil Sticker",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 11,
+      "kind": "Text",
+      "name": "10 - Liquid Motion Trail",
+      "inPool": true,
+      "text": {
+        "text": "10 - Liquid Motion Trail",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    }
+  ],
+  "timelines": [
+    {
+      "id": 1,
+      "name": "Batch 9 AE-Killer Showcase",
+      "frameRate": "Fps30",
+      "width": 1280,
+      "height": 720,
+      "sampleRate": 48000,
+      "playheadPosition": 0,
+      "tracks": [
+        {
+          "index": 0,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 1,
+              "type": "Video",
+              "assetId": 1,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.deepglow",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "threshold",
+                      "value": [
+                        45
+                      ]
+                    },
+                    {
+                      "key": "exposure",
+                      "value": [
+                        145
+                      ]
+                    },
+                    {
+                      "key": "radius",
+                      "value": [
+                        140
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 3,
+              "type": "Video",
+              "assetId": 1,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.saberbeam",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "thickness",
+                      "value": [
+                        45
+                      ]
+                    },
+                    {
+                      "key": "glow",
+                      "value": [
+                        140
+                      ]
+                    },
+                    {
+                      "key": "turbulence",
+                      "value": [
+                        65
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 5,
+              "type": "Video",
+              "assetId": 1,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.plexusweb",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "density",
+                      "value": [
+                        8
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        130
+                      ]
+                    },
+                    {
+                      "key": "background",
+                      "value": [
+                        75
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 7,
+              "type": "Video",
+              "assetId": 1,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.trinitron",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "curvature",
+                      "value": [
+                        30
+                      ]
+                    },
+                    {
+                      "key": "grille",
+                      "value": [
+                        70
+                      ]
+                    },
+                    {
+                      "key": "phosphorglow",
+                      "value": [
+                        95
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 9,
+              "type": "Video",
+              "assetId": 1,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.impactflash",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "amount",
+                      "value": [
+                        85
+                      ]
+                    },
+                    {
+                      "key": "pulserate",
+                      "value": [
+                        1.5
+                      ]
+                    },
+                    {
+                      "key": "zoompunch",
+                      "value": [
+                        60
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 11,
+              "type": "Video",
+              "assetId": 1,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.cineflare",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "threshold",
+                      "value": [
+                        55
+                      ]
+                    },
+                    {
+                      "key": "streaklength",
+                      "value": [
+                        125
+                      ]
+                    },
+                    {
+                      "key": "ghostintensity",
+                      "value": [
+                        95
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 13,
+              "type": "Video",
+              "assetId": 1,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.inksmoke",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "progress",
+                      "value": [
+                        42
+                      ]
+                    },
+                    {
+                      "key": "turbulence",
+                      "value": [
+                        80
+                      ]
+                    },
+                    {
+                      "key": "edgeglow",
+                      "value": [
+                        95
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 15,
+              "type": "Video",
+              "assetId": 1,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.hyperglitch",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "intensity",
+                      "value": [
+                        80
+                      ]
+                    },
+                    {
+                      "key": "blockshift",
+                      "value": [
+                        70
+                      ]
+                    },
+                    {
+                      "key": "rgbsplit",
+                      "value": [
+                        75
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 17,
+              "type": "Video",
+              "assetId": 1,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.holofoil",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "intensity",
+                      "value": [
+                        90
+                      ]
+                    },
+                    {
+                      "key": "gratingscale",
+                      "value": [
+                        35
+                      ]
+                    },
+                    {
+                      "key": "sparkles",
+                      "value": [
+                        100
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 19,
+              "type": "Video",
+              "assetId": 1,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.liquidtrail",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "length",
+                      "value": [
+                        7
+                      ]
+                    },
+                    {
+                      "key": "warp",
+                      "value": [
+                        65
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        125
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "index": 1,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 2,
+              "type": "Text",
+              "assetId": 2,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 4,
+              "type": "Text",
+              "assetId": 3,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 6,
+              "type": "Text",
+              "assetId": 4,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 8,
+              "type": "Text",
+              "assetId": 5,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 10,
+              "type": "Text",
+              "assetId": 6,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 12,
+              "type": "Text",
+              "assetId": 7,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 14,
+              "type": "Text",
+              "assetId": 8,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 16,
+              "type": "Text",
+              "assetId": 9,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 18,
+              "type": "Text",
+              "assetId": 10,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 20,
+              "type": "Text",
+              "assetId": 11,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "markers": [
+        {
+          "frame": 0,
+          "name": "01 - Deep Exponential Glow",
+          "color": "Cyan"
+        },
+        {
+          "frame": 90,
+          "name": "02 - Saber Energy Beam",
+          "color": "Cyan"
+        },
+        {
+          "frame": 180,
+          "name": "03 - 3D Cyber Plexus Web",
+          "color": "Cyan"
+        },
+        {
+          "frame": 270,
+          "name": "04 - Trinitron CRT Glass",
+          "color": "Cyan"
+        },
+        {
+          "frame": 360,
+          "name": "05 - Sapphire Impact Flash",
+          "color": "Cyan"
+        },
+        {
+          "frame": 450,
+          "name": "06 - Live Optical Anamorphic",
+          "color": "Cyan"
+        },
+        {
+          "frame": 540,
+          "name": "07 - Liquid Ink Smoke",
+          "color": "Cyan"
+        },
+        {
+          "frame": 630,
+          "name": "08 - Hyper Glitch Engine",
+          "color": "Cyan"
+        },
+        {
+          "frame": 720,
+          "name": "09 - Holographic Foil Sticker",
+          "color": "Cyan"
+        },
+        {
+          "frame": 810,
+          "name": "10 - Liquid Motion Trail",
+          "color": "Cyan"
+        }
+      ]
+    }
+  ]
+}

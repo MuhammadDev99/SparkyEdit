@@ -69,7 +69,7 @@ check("pair entry point fails soft", "s_pairEntryPoint = false" in cs)
 guide = (ROOT / "Features/Mcp/Creator/CreatorGuide.cs").read_text(encoding="utf-8")
 check("creator guide teaches pair mode", "PAIR TRANSITIONS" in guide and "FetchFrom" in guide and '"""' not in guide.split('private const string Base = """', 1)[1].rsplit('""";', 1)[0])
 mcp = (ROOT / "Features/Mcp/McpCreate.cs").read_text(encoding="utf-8")
-check("create_transition schema accepts mode", '"mode": { "type": "string", "enum": ["layer", "pair"]' in mcp)
+check("create_transition schema accepts mode", '"mode": { "type": "string", "enum": ["layer", "pair"' in mcp)
 
 print("\n%d failed" % len(fails) if fails else "\nall passed")
 sys.exit(1 if fails else 0)

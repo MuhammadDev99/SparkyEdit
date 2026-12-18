@@ -1,0 +1,899 @@
+{
+  "format": "sparky",
+  "formatVersion": 12,
+  "writtenBy": "SparkyEdit Batch 3 Showcase Generator",
+  "savedAtUtc": "2026-12-02T17:49:05.0000000Z",
+  "project": {
+    "name": "EffectsShowcaseBatch3",
+    "activeTimelineId": 1
+  },
+  "assets": [
+    {
+      "id": 1,
+      "kind": "Video",
+      "name": "cyber_drive.mp4",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch3/media/cyber_drive.mp4",
+        "relativePath": "media/cyber_drive.mp4",
+        "sizeBytes": 172943
+      },
+      "video": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch3/media/cyber_drive.mp4",
+        "fileName": "cyber_drive.mp4",
+        "fileSizeBytes": 172943,
+        "width": 1280,
+        "height": 720,
+        "frameRate": 30,
+        "durationSeconds": 6.0
+      },
+      "inPool": true
+    },
+    {
+      "id": 2,
+      "kind": "Image",
+      "name": "botanical_studio.png",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch3/media/botanical_studio.png",
+        "relativePath": "media/botanical_studio.png",
+        "sizeBytes": 11377
+      },
+      "image": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch3/media/botanical_studio.png",
+        "fileName": "botanical_studio.png",
+        "fileSizeBytes": 11377,
+        "width": 1280,
+        "height": 720
+      },
+      "inPool": true
+    },
+    {
+      "id": 3,
+      "kind": "Text",
+      "name": "01 - Pencil / Graphite Sketch",
+      "inPool": true,
+      "text": {
+        "text": "01 - Pencil / Graphite Sketch",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 4,
+      "kind": "Text",
+      "name": "02 - 3D Anaglyph Stereoscopic",
+      "inPool": true,
+      "text": {
+        "text": "02 - 3D Anaglyph Stereoscopic",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 5,
+      "kind": "Text",
+      "name": "03 - Neon Wireframe Relief",
+      "inPool": true,
+      "text": {
+        "text": "03 - Neon Wireframe Relief",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 6,
+      "kind": "Text",
+      "name": "04 - Iridescent Oil Slick",
+      "inPool": true,
+      "text": {
+        "text": "04 - Iridescent Oil Slick",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 7,
+      "kind": "Text",
+      "name": "05 - 3D Hyper-Tunnel",
+      "inPool": true,
+      "text": {
+        "text": "05 - 3D Hyper-Tunnel",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 8,
+      "kind": "Text",
+      "name": "06 - Cross-Process Film",
+      "inPool": true,
+      "text": {
+        "text": "06 - Cross-Process Film",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 9,
+      "kind": "Text",
+      "name": "07 - Silent Film Projector",
+      "inPool": true,
+      "text": {
+        "text": "07 - Silent Film Projector",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 10,
+      "kind": "Text",
+      "name": "08 - Prism Clone Filter",
+      "inPool": true,
+      "text": {
+        "text": "08 - Prism Clone Filter",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 11,
+      "kind": "Text",
+      "name": "09 - Arcade Phosphor Mask",
+      "inPool": true,
+      "text": {
+        "text": "09 - Arcade Phosphor Mask",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 12,
+      "kind": "Text",
+      "name": "10 - Wet Watercolor",
+      "inPool": true,
+      "text": {
+        "text": "10 - Wet Watercolor",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    }
+  ],
+  "timelines": [
+    {
+      "id": 1,
+      "name": "Batch 3 Effects Showcase",
+      "frameRate": "Fps30",
+      "width": 1280,
+      "height": 720,
+      "sampleRate": 48000,
+      "playheadPosition": 0,
+      "tracks": [
+        {
+          "index": 0,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 1,
+              "type": "Image",
+              "assetId": 2,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.sketch",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "edgestrength",
+                      "value": [
+                        110
+                      ]
+                    },
+                    {
+                      "key": "hatchdensity",
+                      "value": [
+                        70
+                      ]
+                    },
+                    {
+                      "key": "colormix",
+                      "value": [
+                        20
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 3,
+              "type": "Video",
+              "assetId": 1,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.anaglyph",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "mode",
+                      "value": [
+                        0
+                      ]
+                    },
+                    {
+                      "key": "separation",
+                      "value": [
+                        2.0
+                      ]
+                    },
+                    {
+                      "key": "desaturate",
+                      "value": [
+                        30
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 5,
+              "type": "Video",
+              "assetId": 1,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.wireframe",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "linecount",
+                      "value": [
+                        44
+                      ]
+                    },
+                    {
+                      "key": "height",
+                      "value": [
+                        65
+                      ]
+                    },
+                    {
+                      "key": "glow",
+                      "value": [
+                        100
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 7,
+              "type": "Image",
+              "assetId": 2,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.iridescent",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "intensity",
+                      "value": [
+                        80
+                      ]
+                    },
+                    {
+                      "key": "frequency",
+                      "value": [
+                        2.6
+                      ]
+                    },
+                    {
+                      "key": "metallic",
+                      "value": [
+                        55
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 9,
+              "type": "Video",
+              "assetId": 1,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.tunnel",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "speed",
+                      "value": [
+                        75
+                      ]
+                    },
+                    {
+                      "key": "twist",
+                      "value": [
+                        50
+                      ]
+                    },
+                    {
+                      "key": "repeat",
+                      "value": [
+                        2
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 11,
+              "type": "Image",
+              "assetId": 2,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.crossprocess",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "intensity",
+                      "value": [
+                        90
+                      ]
+                    },
+                    {
+                      "key": "contrast",
+                      "value": [
+                        130
+                      ]
+                    },
+                    {
+                      "key": "cyanshadows",
+                      "value": [
+                        70
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 13,
+              "type": "Video",
+              "assetId": 1,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.oldprojector",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "scratches",
+                      "value": [
+                        75
+                      ]
+                    },
+                    {
+                      "key": "dust",
+                      "value": [
+                        55
+                      ]
+                    },
+                    {
+                      "key": "sepia",
+                      "value": [
+                        80
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 15,
+              "type": "Video",
+              "assetId": 1,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.prismclone",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "clones",
+                      "value": [
+                        4
+                      ]
+                    },
+                    {
+                      "key": "spread",
+                      "value": [
+                        14
+                      ]
+                    },
+                    {
+                      "key": "spinspeed",
+                      "value": [
+                        35
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 17,
+              "type": "Video",
+              "assetId": 1,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.phosphor",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "cellscale",
+                      "value": [
+                        5.0
+                      ]
+                    },
+                    {
+                      "key": "maskstrength",
+                      "value": [
+                        85
+                      ]
+                    },
+                    {
+                      "key": "bloomboost",
+                      "value": [
+                        150
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 19,
+              "type": "Image",
+              "assetId": 2,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.watercolor",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "bleed",
+                      "value": [
+                        65
+                      ]
+                    },
+                    {
+                      "key": "edgedarken",
+                      "value": [
+                        80
+                      ]
+                    },
+                    {
+                      "key": "papergrain",
+                      "value": [
+                        45
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "index": 1,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 2,
+              "type": "Text",
+              "assetId": 3,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 4,
+              "type": "Text",
+              "assetId": 4,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 6,
+              "type": "Text",
+              "assetId": 5,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 8,
+              "type": "Text",
+              "assetId": 6,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 10,
+              "type": "Text",
+              "assetId": 7,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 12,
+              "type": "Text",
+              "assetId": 8,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 14,
+              "type": "Text",
+              "assetId": 9,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 16,
+              "type": "Text",
+              "assetId": 10,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 18,
+              "type": "Text",
+              "assetId": 11,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 20,
+              "type": "Text",
+              "assetId": 12,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "markers": [
+        {
+          "frame": 0,
+          "name": "01 - Pencil / Graphite Sketch",
+          "color": "Cyan"
+        },
+        {
+          "frame": 90,
+          "name": "02 - 3D Anaglyph Stereoscopic",
+          "color": "Cyan"
+        },
+        {
+          "frame": 180,
+          "name": "03 - Neon Wireframe Relief",
+          "color": "Cyan"
+        },
+        {
+          "frame": 270,
+          "name": "04 - Iridescent Oil Slick",
+          "color": "Cyan"
+        },
+        {
+          "frame": 360,
+          "name": "05 - 3D Hyper-Tunnel",
+          "color": "Cyan"
+        },
+        {
+          "frame": 450,
+          "name": "06 - Cross-Process Film",
+          "color": "Cyan"
+        },
+        {
+          "frame": 540,
+          "name": "07 - Silent Film Projector",
+          "color": "Cyan"
+        },
+        {
+          "frame": 630,
+          "name": "08 - Prism Clone Filter",
+          "color": "Cyan"
+        },
+        {
+          "frame": 720,
+          "name": "09 - Arcade Phosphor Mask",
+          "color": "Cyan"
+        },
+        {
+          "frame": 810,
+          "name": "10 - Wet Watercolor",
+          "color": "Cyan"
+        }
+      ]
+    }
+  ]
+}

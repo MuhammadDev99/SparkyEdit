@@ -47,6 +47,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "associate"; Description: "Associate .sparky project files with SparkyEdit"; GroupDescription: "File associations:"
+Name: "crashreports"; Description: "Send anonymous crash and debug reports to help improve SparkyEdit"; GroupDescription: "Diagnostics:"
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -61,6 +62,8 @@ Root: HKA; Subkey: "Software\Classes\.sparky"; ValueType: string; ValueName: "";
 Root: HKA; Subkey: "Software\Classes\SparkyEdit.Project"; ValueType: string; ValueName: ""; ValueData: "SparkyEdit Project"; Flags: uninsdeletekey; Tasks: associate
 Root: HKA; Subkey: "Software\Classes\SparkyEdit.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\SparkyEdit.exe"",0"; Tasks: associate
 Root: HKA; Subkey: "Software\Classes\SparkyEdit.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\SparkyEdit.exe"" ""%1"""; Tasks: associate
+Root: HKA; Subkey: "Software\SparkyEdit"; ValueType: dword; ValueName: "SendCrashReports"; ValueData: "1"; Flags: uninsdeletevalue; Tasks: crashreports
+Root: HKA; Subkey: "Software\SparkyEdit"; ValueType: dword; ValueName: "SendCrashReports"; ValueData: "0"; Flags: uninsdeletevalue; Tasks: not crashreports
 
 [Run]
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Microsoft Visual C++ Redistributable..."; Flags: waituntilterminated; Check: NeedsVCRedist and IsAdminInstallMode

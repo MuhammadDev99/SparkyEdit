@@ -1,0 +1,45 @@
+{
+  "id": "pastelchalk",
+  "name": "Soft Pastel Drawing",
+  "description": "Velvety directional pastel chalk strokes on toothy art paper.",
+  "category": "Stylize",
+  "shader": "pastelchalk.hlsl",
+  "params": [
+    {
+      "name": "Stroke Size",
+      "default": 45,
+      "min": 10,
+      "max": 120,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Paper Grain",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Saturation",
+      "default": 125,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

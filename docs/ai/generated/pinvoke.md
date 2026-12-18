@@ -9,6 +9,11 @@ DLL: `VideoDecoder`
 
 `tk_default_options`:133, `tk_create`:136, `tk_destroy`:139, `tk_init_roi`:142, `tk_init`:145, `tk_next_roi`:148, `tk_track`:151, `tk_correct`:154
 
+### `PlaybackPipeline/AudioOutput/NativeAudioIO.cs`  (14 imported functions)
+DLL: `AudioIO`
+
+`aio_list_playback_devices`:103, `aio_play_create`:106, `aio_play_create_ex`:109, `aio_play_start`:112, `aio_play_stop`:115, `aio_play_destroy`:118, `aio_play_played_frames`:121, `aio_last_error`:124, `aio_list_capture_devices`:203, `aio_cap_create`:206, `aio_cap_start`:209, `aio_cap_stop`:212, `aio_cap_destroy`:215, `aio_last_error`:218
+
 ### `PlaybackPipeline/AudioOutput/Spatial/NativeAudioRT.cs`  (15 imported functions)
 DLL: `AudioRT`
 
@@ -19,10 +24,10 @@ DLL: `SceneRenderer`
 
 `SR_GetEffectChainDiag`:26, `SR_GetEffectClassReport`:29, `SR_GetEffectCompileReport`:32
 
-### `PlaybackPipeline/GpuRendering/DiligentRenderer.Readback.cs`  (1 imported function)
+### `PlaybackPipeline/GpuRendering/DiligentRenderer.Readback.cs`  (3 imported functions)
 DLL: `SceneRenderer`
 
-`SR_ReadCanvas`:12
+`SR_ReadCanvas`:12, `SR_SetCaptureBackBuffer`:15, `SR_ReadBackBuffer`:18
 
 ### `PlaybackPipeline/GpuRendering/DiligentRenderer.SceneTransition.cs`  (4 imported functions)
 DLL: `SceneRenderer`
@@ -34,24 +39,25 @@ DLL: `SceneRenderer`
 
 `SR_ShadowPerfCategory`:28, `SR_ShadowPerfReadState`:31, `SR_ShadowPerfReadHist`:34, `SR_SetShadowCostForce`:37, `SR_GetShadowCostState`:40
 
-### `PlaybackPipeline/GpuRendering/DiligentRenderer.cs`  (103 imported functions)
+### `PlaybackPipeline/GpuRendering/DiligentRenderer.cs`  (120 imported functions)
 DLL: `SceneRenderer`
 
-`SR_CreateShared`:3282, `SR_CreateD3D12Shared`:3285, `SR_AddLayerSharedEx`:3295, `SR_Destroy`:3298, `SR_LastError`:3301, `SR_Resize`:3304, `SR_BeginFrame`:3307, `SR_AddLayerTexture`:3310, `SR_AddLayerTextureAlpha`:3313, `SR_AddLayerTextureEx`:3316, `SR_MeshSupported`:3319, `SR_MeshError`:3322, `SR_ModelSupported`:3325, `SR_ModelPartCreate`:3328, `SR_ModelPartRelease`:3332, `SR_ModelPartUpdate`:3335, `SR_AddModelPart`:3338, `SR_AddModelPartEx`:3341, `SR_SetCamera`:3344, `SR_SetSky`:3347, `SR_SetDepthOfField`:3350, `SR_SetLights`:3353, `SR_SetShadows`:3356, `SR_RayTracedShadowsSupported`:3359, `SR_RayTracedShadowsStatus`:3362, `SR_RayTracedShadowsFrameInfo`:3365, `SR_SetCullDistance`:3368, `SR_SetViewPresentInterval`:3371, `SR_SetViewDrawWhilePresenting`:3374, `SR_PresentBusy`:3377, `SR_AsyncPresentDiag`:3380, `SR_SetAsyncPresent`:3383, `SR_SetOffscreen`:3386, `SR_SetFinalQuality`:3389, `SR_SetAsyncPipelines`:3392, `SR_PollPipelines`:3395, `SR_PendingPipelines`:3398, `SR_WaitPresentIdle`:3401, `SR_AsyncPresentStats`:3404, `SR_ShadowPerfCount`:3407, `SR_ShadowPerfName`:3410, `SR_ShadowPerfCpuShadowCount`:3413, `SR_ShadowPerfRead`:3416, `SR_ShadowPerfParent`:3419, `SR_ShadowPerfKind`:3422, `SR_ShadowPerfInCpuSum`:3425, `SR_ShadowPerfDesc`:3428, `SR_ShadowPerfReadMax`:3431, `SR_ShadowPerfTimerCostNs`:3434, `SR_ShadowPerfTopDraws`:3437, `SR_SetFidelity`:3440, `SR_SetLastDrawUnlit`:3443, `SR_SetLastDrawCrop`:3446, `SR_SetLastDrawBlend`:3449, `SR_SetLastDrawDepth`:3452, `SR_RegisterTransitionShader`:3455, `SR_SetLastDrawTransition`:3458, `SR_SetLastDrawPairTransition`:3461, `SR_SetLastDrawAux`:3465, `SR_SetLastDrawTemporal`:3469, `SR_SetLastDrawTemporalRing`:3473, `SR_TemporalRingHas`:3476, `SR_GetTransitionError`:3479, `SR_RegisterEffectShader`:3482, `SR_RegisterEffectPasses`:3486, `SR_SetEffectTextureSet`:3489, `SR_SetEffectTextureSetEx`:3493, `SR_AddAdjustment`:3496, `SR_BeginIsolate`:3499, `SR_EndIsolate`:3502, `SR_SetLastDrawEffects`:3505, `SR_SetLastDrawEffectMasks`:3508, `SR_GetEffectError`:3511, `SR_ParticlesSupported`:3514, `SR_ParticleStride`:3517, `SR_EmittersSupported`:3520, `SR_AddEmitter`:3523, `SR_EmitterPicturesSupported`:3526, `SR_DepthGridSupported`:3529, `SR_SetLastDrawDepthGrid`:3532, `SR_SetLastEmitterPicture`:3535, `SR_AddParticles`:3539, `SR_AddMesh`:3542, `SR_AddMeshWarped`:3545, `SR_ReleaseExternalTextures`:3548, `SR_EndFrame`:3551, `SR_Redraw`:3554, `SR_Clear`:3557, `SR_SetOverlay`:3560, `SR_SetViewTransform`:3563, `SR_SetViewCamera`:3566, `SR_SetViewGeometry`:3569, `SR_GetFrameStats`:3572, `SR_SetRayTracedShadowsMode`:3575, `SR_SetContactHardeningShadows`:3578, `SR_SetBulbShadows`:3581, `SR_RayTracedShadowsBench`:3584, `SR_SetHudImage`:3587, `SR_TextAtlasSize`:3590, `SR_TextAtlasUpload`:3593, `SR_AddLayerText`:3596, `SR_TextShadowSupported`:3600, `SR_SetLastTextShadow`:3603
+`SR_CreateShared`:3855, `SR_CreateD3D12Shared`:3858, `SR_CreateVulkanShared`:3861, `SR_AddLayer`:3864, `SR_AddLayerReuse`:3867, `SR_DevFramesSupported`:3870, `SR_AddLayerDevNv12`:3873, `SR_AddLayerSharedEx`:3938, `SR_Destroy`:3941, `SR_LastError`:3944, `SR_Resize`:3947, `SR_SetOutputSize`:3950, `SR_BeginFrame`:3953, `SR_AddLayerTexture`:3956, `SR_AddLayerTextureAlpha`:3959, `SR_AddLayerTextureEx`:3962, `SR_MeshSupported`:3965, `SR_MeshError`:3968, `SR_ModelSupported`:3971, `SR_ModelPartCreate`:3974, `SR_ModelPartRelease`:3978, `SR_ModelPartUpdate`:3981, `SR_AddModelPart`:3984, `SR_AddModelPartEx`:3987, `SR_SetCamera`:3990, `SR_SetSky`:3993, `SR_SetDepthOfField`:3996, `SR_SetLights`:3999, `SR_SetShadows`:4002, `SR_RayTracedShadowsSupported`:4005, `SR_RayTracedShadowsStatus`:4008, `SR_RayTracedShadowsFrameInfo`:4011, `SR_SetCullDistance`:4014, `SR_SetSurroundColor`:4017, `SR_SetViewPresentInterval`:4020, `SR_SetViewDrawWhilePresenting`:4023, `SR_PresentBusy`:4026, `SR_AsyncPresentDiag`:4029, `SR_SetAsyncPresent`:4032, `SR_SetOffscreen`:4035, `SR_SetFinalQuality`:4038, `SR_SetAsyncPipelines`:4041, `SR_PollPipelines`:4044, `SR_PendingPipelines`:4047, `SR_WaitPresentIdle`:4050, `SR_AsyncPresentStats`:4053, `SR_ShadowPerfCount`:4056, `SR_ShadowPerfName`:4059, `SR_ShadowPerfCpuShadowCount`:4062, `SR_ShadowPerfRead`:4065, `SR_ShadowPerfParent`:4068, `SR_ShadowPerfKind`:4071, `SR_ShadowPerfInCpuSum`:4074, `SR_ShadowPerfDesc`:4077, `SR_ShadowPerfReadMax`:4080, `SR_ShadowPerfTimerCostNs`:4083, `SR_ShadowPerfTopDraws`:4086, `SR_SetFidelity`:4089, `SR_SetLastDrawUnlit`:4092, `SR_CreatePbrTexture`:4095, `SR_DestroyPbrTexture`:4098, `SR_SetLastDrawPbr`:4101, `SR_SetLastDrawCrop`:4104, `SR_SetLastDrawBlend`:4107, `SR_SetLastDrawTrackMatte`:4110, `SR_SetLastDrawDepth`:4113, `SR_RegisterTransitionShader`:4116, `SR_SetLastDrawTransition`:4119, `SR_SetLastDrawPairTransition`:4122, `SR_TransitionFloatLimit`:4125, `SR_SetLastDrawTransitionExtras`:4128, `SR_SetLastDrawAux`:4132, `SR_UploadAuxPixels`:4135, `SR_SetLastDrawTemporal`:4139, `SR_SetLastDrawTemporalRing`:4143, `SR_TemporalRingHas`:4146, `SR_GetTransitionError`:4149, `SR_RegisterEffectShader`:4152, `SR_RegisterEffectPasses`:4156, `SR_SetEffectTextureSet`:4159, `SR_SetEffectTextureSetEx`:4163, `SR_AddAdjustment`:4166, `SR_BeginIsolate`:4169, `SR_EndIsolate`:4172, `SR_SetLastDrawEffects`:4175, `SR_SetLastDrawEffectExtras`:4178, `SR_EffectFloatLimit`:4181, `SR_SetLastDrawEffectMasks`:4184, `SR_GetEffectError`:4187, `SR_ParticlesSupported`:4190, `SR_ParticleStride`:4193, `SR_EmittersSupported`:4196, `SR_AddEmitter`:4199, `SR_EmitterPicturesSupported`:4202, `SR_DepthGridSupported`:4205, `SR_SetLastDrawDepthGrid`:4208, `SR_SetLastEmitterPicture`:4211, `SR_AddParticles`:4215, `SR_AddMesh`:4218, `SR_AddMeshWarped`:4221, `SR_ReleaseExternalTextures`:4224, `SR_EndFrame`:4227, `SR_Redraw`:4230, `SR_Clear`:4233, `SR_SetOverlay`:4236, `SR_SetViewTransform`:4239, `SR_SetViewCamera`:4242, `SR_SetViewGeometry`:4245, `SR_GetFrameStats`:4248, `SR_SetRayTracedShadowsMode`:4251, `SR_SetContactHardeningShadows`:4254, `SR_SetBulbShadows`:4257, `SR_SetShadowTypes`:4260, `SR_RayTracedShadowsBench`:4263, `SR_SetHudImage`:4266, `SR_TextAtlasSize`:4269, `SR_TextAtlasUpload`:4272, `SR_AddLayerText`:4275, `SR_TextShadowSupported`:4279, `SR_SetLastTextShadow`:4282
 
-### `PlaybackPipeline/GpuRendering/RenderBackend.cs`  (6 imported functions)
+### `PlaybackPipeline/GpuRendering/RenderBackend.cs`  (7 imported functions)
 DLL: `SceneRenderer`
 
-`SR_InitD3D12`:168, `SR_ConsumerFenceHandle`:171, `SR_LastConsumerValue`:174, `SR_TextureCreate`:177, `SR_TextureRelease`:180, `SR_LastError`:183
+`SR_InitD3D12`:205, `SR_InitVulkan`:208, `SR_ConsumerFenceHandle`:211, `SR_LastConsumerValue`:214, `SR_TextureCreate`:217, `SR_TextureRelease`:220, `SR_LastError`:223
 
-### `PlaybackPipeline/VideoAndImageDecoding/GpuVideoDecoder.cs`  (15 imported functions)
+### `PlaybackPipeline/VideoAndImageDecoding/GpuVideoDecoder.cs`  (18 imported functions)
 DLL: `VideoDecoder`
 
-`vd_create`:320, `vd_destroy`:323, `vd_d3d11_device`:326, `vd_gpu_name`:329, `vd_shared_fence_handle`:332, `vd_adapter_luid`:335, `vd_set_consumer_fence`:338, `vd_consumer_submitted`:341, `vd_open`:344, `vd_close`:347, `vd_get_frame`:350, `vd_read_luma`:353, `vd_texture_create`:356, `vd_texture_release`:359, `vd_last_error`:362
+`vd_create`:386, `vd_destroy`:389, `vd_d3d11_device`:392, `vd_gpu_name`:395, `vd_shared_fence_handle`:398, `vd_adapter_luid`:401, `vd_set_consumer_fence`:404, `vd_consumer_submitted`:407, `vd_open`:410, `vd_close`:413, `vd_clip_decoder`:417, `vd_get_frame_dev`:493, `vd_device_uuid`:496, `vd_get_frame`:499, `vd_read_luma`:502, `vd_texture_create`:505, `vd_texture_release`:508, `vd_last_error`:511
 
 ## System DLL imports (user32, kernel32, gdi32, ...)
 
 - `Dev/Perf/PerfRecorder.cs`: 12 from `kernel32.dll`
+- `Dev/Perf/PerfRecorder.cs`: 2 from `libc`
 - `Dev/Perf/PerfRecorder.cs`: 4 from `user32.dll`
 - `Features/Mcp/McpInput.cs`: 2 from `user32.dll`
 - `Features/Mcp/WindowCapture.cs`: 7 from `gdi32.dll`
@@ -66,22 +72,43 @@ DLL: `VideoDecoder`
 - `Features/Panels/TransitionsPanel/TransitionPreviewRenderer.cs`: 2 from `user32.dll`
 - `Features/Panels/ViewerPanel/CameraViewerWindow.CopyFrame.cs`: 4 from `kernel32.dll`
 - `Features/Panels/ViewerPanel/CameraViewerWindow.CopyFrame.cs`: 13 from `user32.dll`
-- `Features/Panels/ViewerPanel/CameraViewerWindow.RotoBrush.cs`: 1 from `user32.dll`
 - `Features/Panels/ViewerPanel/Surface/VideoSurface.cs`: 1 from `gdi32.dll`
 - `Features/Panels/ViewerPanel/Surface/VideoSurface.cs`: 17 from `user32.dll`
 - `Features/Shared/Services/CursorService/WindowsCursors.cs`: 3 from `gdi32.dll`
 - `Features/Shared/Services/CursorService/WindowsCursors.cs`: 2 from `user32.dll`
+- `Features/Shared/Services/GpuService/Gpu.Catalog.cs`: 1 from `dxgi.dll`
+- `Features/Shared/Services/GpuService/Gpu.Catalog.cs`: 1 from `libc`
+- `Features/Shared/Services/Platform/HeldKeys.cs`: 1 from `user32.dll`
+- `Features/Shared/Services/Platform/LinuxRenderChild.cs`: 6 from `libX11.so.6`
+- `Features/Shared/Services/Platform/LinuxX11.cs`: 23 from `libX11.so.6`
+- `Features/Shared/Services/Platform/LinuxX11.cs`: 7 from `libXrandr.so.2`
 - `PlaybackPipeline/FrameScheduling/PlaybackEngine.cs`: 2 from `avrt.dll`
 - `PlaybackPipeline/FrameScheduling/PlaybackEngine.cs`: 4 from `kernel32.dll`
+- `Program.cs`: 1 from `libc`
 - `Program.cs`: 2 from `winmm.dll`
 
 ## Integrity check
 
-- C# imports with no matching export found by the scanner (0): none
+- C# imports with no matching export found by the scanner (2): `SR_AddLayerDevNv12`, `SR_DevFramesSupported`
   (the scanner only sees `*_API` / `__declspec(dllexport)` declarations: a few misses are normal; check the name in `Native/` with grep)
-- Native exports not imported by C# (4): `SR_AddLayer`, `SR_AddLayerReuse`, `SR_Create`, `SR_SetRayTracedShadows`
+- Native exports not imported by C# (2): `SR_Create`, `SR_SetRayTracedShadows`
 
 ## Native exports by file
+
+### `Native/AudioIO/AudioIO.h` (13)
+- `int aio_list_playback_devices(aio_device_cb cb, void* user_data)` :24
+- `AioPlay* aio_play_create(int sample_rate, int channels, int latency_ms, aio_render_cb cb, void* user_data)` :25
+- `AioPlay* aio_play_create_ex(const char* device_id, int sample_rate, int channels, int latency_ms, aio_render_cb cb, void* user_data)` :26
+- `int aio_play_start(AioPlay* s)` :27
+- `int aio_play_stop(AioPlay* s)` :28
+- `void aio_play_destroy(AioPlay* s)` :29
+- `uint64_t aio_play_played_frames(AioPlay* s)` :30
+- `int aio_list_capture_devices(aio_device_cb cb, void* user_data)` :32
+- `AioCap* aio_cap_create(const char* device_id, int sample_rate, int channels, aio_capture_cb cb, void* user_data, int* out_rate, int* out_channels)` :33
+- `int aio_cap_start(AioCap* c)` :34
+- `int aio_cap_stop(AioCap* c)` :35
+- `void aio_cap_destroy(AioCap* c)` :36
+- `const char* aio_last_error(void)` :38
 
 ### `Native/AudioRT/AudioRT.h` (15)
 - `const char* art_last_error(void)` :128
@@ -100,7 +127,7 @@ DLL: `VideoDecoder`
 - `int art_stream_step(int stream, const ArtStreamStep* step)` :144
 - `int art_stream_collect(int stream, int wait, float* outLeft, float* outRight, ArtStreamResult* result)` :145
 
-### `Native/SceneRenderer/SceneRenderer.h` (125)
+### `Native/SceneRenderer/SceneRenderer.h` (141)
 - `SRRenderer* SR_Create(void* hwnd, uint32_t width, uint32_t height, int backend)` :18
 - `SRRenderer* SR_CreateShared(void* hwnd, uint32_t width, uint32_t height, void* d3d11Device)` :22
 - `void SR_Destroy(SRRenderer* r)` :23
@@ -109,123 +136,139 @@ DLL: `VideoDecoder`
 - `void* SR_ConsumerFenceHandle()` :32
 - `uint64_t SR_LastConsumerValue()` :33
 - `SRRenderer* SR_CreateD3D12Shared(void* hwnd, uint32_t width, uint32_t height)` :34
-- `int SR_AddLayerSharedEx(SRRenderer* r, int slot, void* sharedHandle, uint64_t sharedId, uint64_t fenceValue, const float* model, float opacity, int flags)` :36
-- `void* SR_TextureCreate(int width, int height, int levels, const void* const* pixels, const int* pitches)` :38
-- `void SR_TextureRelease(void* texture)` :39
-- `void SR_Resize(SRRenderer* r, uint32_t width, uint32_t height)` :41
-- `void SR_BeginFrame(SRRenderer* r, int canvasWidth, int canvasHeight)` :46
-- `int SR_AddLayer(SRRenderer* r, int slot, const void* pixels, int width, int height, int layout, const float* model, float opacity)` :48
-- `int SR_AddLayerReuse(SRRenderer* r, int slot, int width, int height, int layout, const float* model, float opacity)` :50
-- `int SR_AddLayerTexture(SRRenderer* r, int slot, void* d3d11Texture2D, const float* model, float opacity)` :53
-- `int SR_AddLayerTextureAlpha(SRRenderer* r, int slot, void* d3d11Texture2D, const float* model, float opacity)` :55
-- `void SR_ReleaseExternalTextures(SRRenderer* r)` :57
-- `void SR_EndFrame(SRRenderer* r)` :58
-- `int SR_AddAdjustment(SRRenderer* r, float opacity)` :62
-- `int SR_BeginIsolate(SRRenderer* r)` :68
-- `int SR_EndIsolate(SRRenderer* r)` :69
-- `void SR_Redraw(SRRenderer* r)` :72
-- `void SR_Clear(SRRenderer* r)` :74
-- `int SR_ReadCanvas(SRRenderer* r, uint8_t* dst, int dstPitch, int dstCapacity, int* width, int* height)` :80
-- `void SR_SetOverlay(SRRenderer* r, const float* quads, int count)` :86
-- `void SR_SetViewTransform(SRRenderer* r, float zoom, float panX, float panY)` :90
-- `int SR_MeshSupported(SRRenderer* r)` :109
-- `const char* SR_MeshError(SRRenderer* r)` :110
-- `void SR_SetCamera(SRRenderer* r, float perspectiveDistance)` :113
-- `void SR_SetDepthOfField(SRRenderer* r, int enabled, float focusDistance, float amount)` :119
-- `void SR_SetSky(SRRenderer* r, int enabled, const float* packed, int floatCount)` :124
-- `void SR_SetLights(SRRenderer* r, const float* ambientRgb, const SRLight* lights, int count)` :127
-- `int SR_RayTracedShadowsSupported(SRRenderer* r)` :139
-- `const char* SR_RayTracedShadowsStatus(SRRenderer* r)` :140
-- `void SR_SetRayTracedShadowsMode(SRRenderer* r, int mode)` :141
-- `const char* SR_RayTracedShadowsBench(SRRenderer* r)` :142
-- `const char* SR_RayTracedShadowsFrameInfo(SRRenderer* r)` :143
-- `void SR_SetRayTracedShadows(SRRenderer* r, int enabled)` :144
-- `void SR_SetShadows(SRRenderer* r, int enabled, float strength)` :145
-- `void SR_SetContactHardeningShadows(SRRenderer* r, int enabled)` :146
-- `void SR_SetBulbShadows(SRRenderer* r, int enabled, int maxBulbs, int highQuality, int foliage, int raysPerPixel)` :147
-- `void SR_SetFidelity(SRRenderer* r, float shadowSoftness, float shadowBias, float specular)` :152
-- `void SR_SetCullDistance(SRRenderer* r, float distance)` :157
-- `void SR_SetViewPresentInterval(SRRenderer* r, int interval)` :159
-- `int SR_PresentBusy(SRRenderer* r)` :161
-- `void SR_SetViewDrawWhilePresenting(SRRenderer* r, int on)` :164
-- `void SR_AsyncPresentStats(SRRenderer* r, double* sumMs, double* maxMs, int* count)` :165
-- `void SR_AsyncPresentDiag(SRRenderer* r, double* v24)` :167
-- `void SR_SetAsyncPresent(SRRenderer* r, int on)` :168
-- `void SR_SetOffscreen(SRRenderer* r, int on)` :170
-- `void SR_SetFinalQuality(SRRenderer* r, int on)` :172
-- `int SR_WaitPresentIdle(SRRenderer* r, int ms)` :173
-- `int SR_AddMesh(SRRenderer* r, int mesh, const float* world, float opacity)` :176
-- `int SR_AddMeshWarped(SRRenderer* r, int mesh, const float* world, float opacity, const float* corners)` :180
-- `int SR_AddLayerTextureEx(SRRenderer* r, int slot, void* d3d11Texture2D, const float* model, float opacity, int flags)` :185
-- `void SR_SetViewCamera(SRRenderer* r, const float* viewProj, const float* eye, const float* clearRgb)` :196
-- `void SR_GetFrameStats(SRRenderer* r, SRFrameStats* out)` :228
-- `int SR_ShadowPerfCount()` :234
-- `const char* SR_ShadowPerfName(int phase)` :235
-- `int SR_ShadowPerfCpuShadowCount()` :236
-- `int SR_ShadowPerfRead(SRRenderer* r, uint64_t* ns, uint64_t* calls, int capacity)` :237
-- `int SR_ShadowPerfParent(int phase)` :240
-- `int SR_ShadowPerfKind(int phase)` :241
-- `int SR_ShadowPerfInCpuSum(int phase)` :242
-- `const char* SR_ShadowPerfDesc(int phase)` :243
-- `int SR_ShadowPerfReadMax(SRRenderer* r, uint64_t* maxNs, int capacity)` :245
-- `int SR_ShadowPerfCategory(int phase)` :251
-- `int SR_ShadowPerfReadState(SRRenderer* r, int state, uint64_t* ns, uint64_t* calls, uint64_t* maxNs, int capacity)` :252
-- `int SR_ShadowPerfReadHist(SRRenderer* r, int state, int phase, uint32_t* buckets, int capacity)` :253
-- `void SR_SetShadowCostForce(SRRenderer* r, int state)` :254
-- `int SR_GetShadowCostState(SRRenderer* r)` :255
-- `double SR_ShadowPerfTimerCostNs()` :257
-- `int SR_ShadowPerfTopDraws(SRRenderer* r, int capacity, int* mesh, int* pass, int* cls, uint32_t* tris, uint64_t* ns, uint64_t* calls, uint64_t* maxNs)` :260
-- `const char* SR_GetEffectChainDiag(SRRenderer* r)` :263
-- `const char* SR_GetEffectClassReport(SRRenderer* r)` :266
-- `void SR_SetAsyncPipelines(SRRenderer* r, int on)` :270
-- `int SR_PollPipelines(SRRenderer* r)` :272
-- `int SR_PendingPipelines(SRRenderer* r)` :274
-- `const char* SR_GetEffectCompileReport(SRRenderer* r)` :277
-- `void SR_SetViewGeometry(SRRenderer* r, int pass, const float* verts, int count)` :282
-- `void SR_SetHudImage(SRRenderer* r, int id, const unsigned char* bgra, int w, int h, int x, int y)` :286
-- `int SR_ParticlesSupported(SRRenderer* r)` :302
-- `int SR_ParticleStride()` :305
-- `int SR_AddParticles(SRRenderer* r, const SRParticle* particles, int count, float softnessExponent, float wispiness, int additive, float opacity)` :309
-- `int SR_EmittersSupported(SRRenderer* r)` :331
-- `int SR_AddEmitter(SRRenderer* r, const SREmitter* emitter, float softnessExponent, float wispiness, int additive, float opacity)` :334
-- `int SR_EmitterPicturesSupported(SRRenderer* r)` :351
-- `int SR_DepthGridSupported(SRRenderer* r)` :354
-- `int SR_SetLastDrawDepthGrid(SRRenderer* r, int cols, int rows, const float* z, int zCount, const uint32_t* idx, int idxCount)` :355
-- `int SR_SetLastEmitterPicture(SRRenderer* r, const SREmitterPicture* pic, void* colorTex, void* colorShared, uint64_t colorSharedId, uint64_t colorFence, void* depthTex, void* depthShared, uint64_t depthSharedId, uint64_t depthFence, void* matteTex, void* matteShared, uint64_t matteSharedId, uint64_t matteFence)` :359
-- `int SR_ModelSupported(SRRenderer* r)` :366
-- `int SR_ModelPartCreate(SRRenderer* r, const float* verts, int vertexCount, const unsigned int* indices, int indexCount, const unsigned char* rgba, int texW, int texH, const float* baseColor, int cutout, float cutoff)` :369
-- `void SR_ModelPartRelease(SRRenderer* r, int part)` :371
-- `int SR_ModelPartUpdate(SRRenderer* r, int part, const float* verts, int vertexCount, const unsigned int* indices, int indexCount)` :374
-- `int SR_AddModelPart(SRRenderer* r, int part, const float* world, float opacity, const float* corners24)` :375
-- `int SR_AddModelPartEx(SRRenderer* r, int part, const float* world, float opacity, const float* corners24, int filter)` :377
-- `void SR_SetLastDrawUnlit(SRRenderer* r, int unlit)` :381
-- `void SR_SetLastDrawCrop(SRRenderer* r, float left, float top, float right, float bottom)` :382
-- `void SR_SetLastDrawBlend(SRRenderer* r, int mode)` :389
-- `void SR_SetLastDrawDepth(SRRenderer* r, float depth)` :391
-- `int SR_RegisterTransitionShader(SRRenderer* r, int effect, const char* source)` :394
-- `void SR_SetLastDrawTransition(SRRenderer* r, int effect, float progress, int incoming, int partner, float seed, float aspect, const float* params)` :395
-- `int SR_GetTransitionError(SRRenderer* r, int effect, char* buffer, int size)` :396
-- `void SR_SetLastDrawPairTransition(SRRenderer* r, int effect, int role, int pairId, float progress, float seed, float time, float duration, float aspect, int hasFrom, int hasTo, const float* params16)` :399
-- `void SR_SetLastDrawSceneRole(SRRenderer* r, int role)` :404
-- `void SR_SetLastDrawLiveTex(SRRenderer* r, int role, float specular, float shininess)` :405
-- `int SR_BeginSceneBlock(SRRenderer* r, const float* viewProj16, const float* eye3, int overrideLights, const float* ambientRgb, const SRLight* lights, int lightCount)` :406
-- `int SR_EndSceneBlock(SRRenderer* r)` :407
-- `int SR_SetLastDrawAux(SRRenderer* r, int flags, void* depthTex, void* depthShared, uint64_t depthSharedId, uint64_t depthFence, void* matteTex, void* matteShared, uint64_t matteSharedId, uint64_t matteFence)` :411
-- `int SR_SetLastDrawTemporal(SRRenderer* r, int count, int minOffset, void** tex, void** shared, const uint64_t* sharedIds, const uint64_t* fences)` :415
-- `int SR_SetLastDrawTemporalRing(SRRenderer* r, int clipId, int count, int minOffset, const int64_t* keys, void** tex, void** shared, const uint64_t* sharedIds, const uint64_t* fences)` :417
-- `int SR_TemporalRingHas(SRRenderer* r, int clipId, int64_t key)` :419
-- `int SR_RegisterEffectShader(SRRenderer* r, int effect, const char* source)` :423
-- `int SR_RegisterEffectPasses(SRRenderer* r, int effect, const SRPassDesc* passes, int count)` :443
-- `int SR_SetEffectTextureSet(SRRenderer* r, int set, int width, int height, int layers, int channels, const unsigned char* pixels, int srgb)` :446
-- `int SR_SetEffectTextureSetEx(SRRenderer* r, int set, int width, int height, int layers, int channels, int format, const void* pixels, int srgb, int flags)` :449
-- `void SR_SetLastDrawEffects(SRRenderer* r, int count, const int* effects, const float* params, float time, float aspect)` :450
-- `void SR_SetLastDrawEffectMasks(SRRenderer* r, int count, const float* masks, int pointCount, const float* points)` :453
-- `int SR_GetEffectError(SRRenderer* r, int effect, char* buffer, int size)` :454
-- `int SR_TextAtlasSize(SRRenderer* r)` :467
-- `int SR_TextAtlasUpload(SRRenderer* r, int x, int y, int width, int height, const void* bgra, int stride)` :470
-- `int SR_AddLayerText(SRRenderer* r, int slot, int width, int height, const SRTextQuad* quads, int count, const float* model, float opacity, int flags)` :475
-- `int SR_TextShadowSupported(SRRenderer* r)` :481
-- `int SR_SetLastTextShadow(SRRenderer* r, const SRTextQuad* maskQuads, int count, float blur, float spread, float scale)` :482
+- `int SR_InitVulkan()` :35
+- `SRRenderer* SR_CreateVulkanShared(void* display, void* windowHandle, uint32_t width, uint32_t height)` :36
+- `int SR_AddLayerSharedEx(SRRenderer* r, int slot, void* sharedHandle, uint64_t sharedId, uint64_t fenceValue, const float* model, float opacity, int flags)` :38
+- `void* SR_TextureCreate(int width, int height, int levels, const void* const* pixels, const int* pitches)` :40
+- `void SR_TextureRelease(void* texture)` :41
+- `void SR_Resize(SRRenderer* r, uint32_t width, uint32_t height)` :43
+- `void SR_SetOutputSize(SRRenderer* r, uint32_t width, uint32_t height)` :44
+- `void SR_BeginFrame(SRRenderer* r, int canvasWidth, int canvasHeight)` :49
+- `int SR_AddLayer(SRRenderer* r, int slot, const void* pixels, int width, int height, int layout, const float* model, float opacity)` :51
+- `int SR_AddLayerReuse(SRRenderer* r, int slot, int width, int height, int layout, const float* model, float opacity)` :53
+- `int SR_AddLayerTexture(SRRenderer* r, int slot, void* d3d11Texture2D, const float* model, float opacity)` :56
+- `int SR_AddLayerTextureAlpha(SRRenderer* r, int slot, void* d3d11Texture2D, const float* model, float opacity)` :58
+- `void SR_ReleaseExternalTextures(SRRenderer* r)` :60
+- `void SR_EndFrame(SRRenderer* r)` :61
+- `int SR_AddAdjustment(SRRenderer* r, float opacity)` :65
+- `int SR_BeginIsolate(SRRenderer* r)` :71
+- `int SR_EndIsolate(SRRenderer* r)` :72
+- `void SR_Redraw(SRRenderer* r)` :75
+- `void SR_Clear(SRRenderer* r)` :77
+- `int SR_ReadCanvas(SRRenderer* r, uint8_t* dst, int dstPitch, int dstCapacity, int* width, int* height)` :83
+- `void SR_SetCaptureBackBuffer(SRRenderer* r, int enabled)` :84
+- `int SR_ReadBackBuffer(SRRenderer* r, uint8_t* dst, int dstPitch, int dstCapacity, int* width, int* height)` :85
+- `void SR_SetOverlay(SRRenderer* r, const float* quads, int count)` :91
+- `void SR_SetViewTransform(SRRenderer* r, float zoom, float panX, float panY)` :95
+- `int SR_MeshSupported(SRRenderer* r)` :114
+- `const char* SR_MeshError(SRRenderer* r)` :115
+- `void SR_SetCamera(SRRenderer* r, float perspectiveDistance)` :118
+- `void SR_SetDepthOfField(SRRenderer* r, int enabled, float focusDistance, float amount)` :124
+- `void SR_SetSky(SRRenderer* r, int enabled, const float* packed, int floatCount)` :129
+- `void SR_SetLights(SRRenderer* r, const float* ambientRgb, const SRLight* lights, int count)` :132
+- `int SR_RayTracedShadowsSupported(SRRenderer* r)` :144
+- `const char* SR_RayTracedShadowsStatus(SRRenderer* r)` :145
+- `void SR_SetRayTracedShadowsMode(SRRenderer* r, int mode)` :146
+- `const char* SR_RayTracedShadowsBench(SRRenderer* r)` :147
+- `const char* SR_RayTracedShadowsFrameInfo(SRRenderer* r)` :148
+- `void SR_SetRayTracedShadows(SRRenderer* r, int enabled)` :149
+- `void SR_SetShadows(SRRenderer* r, int enabled, float strength)` :150
+- `void SR_SetShadowTypes(SRRenderer* r, int sunType, int lightType)` :151
+- `void SR_SetContactHardeningShadows(SRRenderer* r, int enabled)` :152
+- `void SR_SetBulbShadows(SRRenderer* r, int enabled, int maxBulbs, int highQuality, int foliage, int raysPerPixel)` :153
+- `void SR_SetFidelity(SRRenderer* r, float shadowSoftness, float shadowBias, float specular)` :158
+- `void SR_SetCullDistance(SRRenderer* r, float distance)` :163
+- `void SR_SetSurroundColor(SRRenderer* r, float rVal, float gVal, float bVal)` :165
+- `void SR_SetViewPresentInterval(SRRenderer* r, int interval)` :167
+- `int SR_PresentBusy(SRRenderer* r)` :169
+- `void SR_SetViewDrawWhilePresenting(SRRenderer* r, int on)` :172
+- `void SR_AsyncPresentStats(SRRenderer* r, double* sumMs, double* maxMs, int* count)` :173
+- `void SR_AsyncPresentDiag(SRRenderer* r, double* v24)` :175
+- `void SR_SetAsyncPresent(SRRenderer* r, int on)` :176
+- `void SR_SetOffscreen(SRRenderer* r, int on)` :178
+- `void SR_SetFinalQuality(SRRenderer* r, int on)` :180
+- `int SR_WaitPresentIdle(SRRenderer* r, int ms)` :181
+- `int SR_AddMesh(SRRenderer* r, int mesh, const float* world, float opacity)` :184
+- `int SR_AddMeshWarped(SRRenderer* r, int mesh, const float* world, float opacity, const float* corners)` :188
+- `int SR_AddLayerTextureEx(SRRenderer* r, int slot, void* d3d11Texture2D, const float* model, float opacity, int flags)` :193
+- `void SR_SetViewCamera(SRRenderer* r, const float* viewProj, const float* eye, const float* clearRgb)` :204
+- `void SR_GetFrameStats(SRRenderer* r, SRFrameStats* out)` :236
+- `int SR_ShadowPerfCount()` :242
+- `const char* SR_ShadowPerfName(int phase)` :243
+- `int SR_ShadowPerfCpuShadowCount()` :244
+- `int SR_ShadowPerfRead(SRRenderer* r, uint64_t* ns, uint64_t* calls, int capacity)` :245
+- `int SR_ShadowPerfParent(int phase)` :248
+- `int SR_ShadowPerfKind(int phase)` :249
+- `int SR_ShadowPerfInCpuSum(int phase)` :250
+- `const char* SR_ShadowPerfDesc(int phase)` :251
+- `int SR_ShadowPerfReadMax(SRRenderer* r, uint64_t* maxNs, int capacity)` :253
+- `int SR_ShadowPerfCategory(int phase)` :259
+- `int SR_ShadowPerfReadState(SRRenderer* r, int state, uint64_t* ns, uint64_t* calls, uint64_t* maxNs, int capacity)` :260
+- `int SR_ShadowPerfReadHist(SRRenderer* r, int state, int phase, uint32_t* buckets, int capacity)` :261
+- `void SR_SetShadowCostForce(SRRenderer* r, int state)` :262
+- `int SR_GetShadowCostState(SRRenderer* r)` :263
+- `double SR_ShadowPerfTimerCostNs()` :265
+- `int SR_ShadowPerfTopDraws(SRRenderer* r, int capacity, int* mesh, int* pass, int* cls, uint32_t* tris, uint64_t* ns, uint64_t* calls, uint64_t* maxNs)` :268
+- `const char* SR_GetEffectChainDiag(SRRenderer* r)` :271
+- `const char* SR_GetEffectClassReport(SRRenderer* r)` :274
+- `void SR_SetAsyncPipelines(SRRenderer* r, int on)` :278
+- `int SR_PollPipelines(SRRenderer* r)` :280
+- `int SR_PendingPipelines(SRRenderer* r)` :282
+- `const char* SR_GetEffectCompileReport(SRRenderer* r)` :285
+- `void SR_SetViewGeometry(SRRenderer* r, int pass, const float* verts, int count)` :290
+- `void SR_SetHudImage(SRRenderer* r, int id, const unsigned char* bgra, int w, int h, int x, int y)` :294
+- `int SR_ParticlesSupported(SRRenderer* r)` :310
+- `int SR_ParticleStride()` :313
+- `int SR_AddParticles(SRRenderer* r, const SRParticle* particles, int count, float softnessExponent, float wispiness, int additive, float opacity)` :317
+- `int SR_EmittersSupported(SRRenderer* r)` :339
+- `int SR_AddEmitter(SRRenderer* r, const SREmitter* emitter, float softnessExponent, float wispiness, int additive, float opacity)` :342
+- `int SR_EmitterPicturesSupported(SRRenderer* r)` :359
+- `int SR_DepthGridSupported(SRRenderer* r)` :362
+- `int SR_SetLastDrawDepthGrid(SRRenderer* r, int cols, int rows, const float* z, int zCount, const uint32_t* idx, int idxCount)` :363
+- `int SR_SetLastEmitterPicture(SRRenderer* r, const SREmitterPicture* pic, void* colorTex, void* colorShared, uint64_t colorSharedId, uint64_t colorFence, void* depthTex, void* depthShared, uint64_t depthSharedId, uint64_t depthFence, void* matteTex, void* matteShared, uint64_t matteSharedId, uint64_t matteFence)` :367
+- `int SR_ModelSupported(SRRenderer* r)` :374
+- `int SR_ModelPartCreate(SRRenderer* r, const float* verts, int vertexCount, const unsigned int* indices, int indexCount, const unsigned char* rgba, int texW, int texH, const float* baseColor, int cutout, float cutoff)` :377
+- `void SR_ModelPartRelease(SRRenderer* r, int part)` :379
+- `int SR_ModelPartUpdate(SRRenderer* r, int part, const float* verts, int vertexCount, const unsigned int* indices, int indexCount)` :382
+- `int SR_AddModelPart(SRRenderer* r, int part, const float* world, float opacity, const float* corners24)` :383
+- `int SR_AddModelPartEx(SRRenderer* r, int part, const float* world, float opacity, const float* corners24, int filter)` :385
+- `void SR_SetLastDrawUnlit(SRRenderer* r, int unlit)` :389
+- `void SR_SetLastDrawCrop(SRRenderer* r, float left, float top, float right, float bottom)` :390
+- `int SR_CreatePbrTexture(SRRenderer* r, int width, int height, const void* rgbaBytes, int srgb)` :391
+- `void SR_DestroyPbrTexture(SRRenderer* r, int texHandle)` :392
+- `void SR_SetLastDrawPbr(SRRenderer* r, float baseR, float baseG, float baseB, float metallic, float roughness, float normalStrength, float aoStrength, float emissiveR, float emissiveG, float emissiveB, float uvTiling, int albedoTex, int metallicTex, int roughnessTex, int normalTex, int aoTex, int emissiveTex, float opacity, int opacityTex)` :393
+- `void SR_SetLastDrawBlend(SRRenderer* r, int mode)` :400
+- `void SR_SetLastDrawTrackMatte(SRRenderer* r, int matteRole, int matteMode)` :402
+- `void SR_SetLastDrawDepth(SRRenderer* r, float depth)` :404
+- `int SR_RegisterTransitionShader(SRRenderer* r, int effect, const char* source)` :407
+- `void SR_SetLastDrawTransition(SRRenderer* r, int effect, float progress, int incoming, int partner, float seed, float aspect, const float* params)` :408
+- `int SR_GetTransitionError(SRRenderer* r, int effect, char* buffer, int size)` :409
+- `void SR_SetLastDrawPairTransition(SRRenderer* r, int effect, int role, int pairId, float progress, float seed, float time, float duration, float aspect, int hasFrom, int hasTo, const float* params16)` :412
+- `int SR_TransitionFloatLimit()` :414
+- `void SR_SetLastDrawTransitionExtras(SRRenderer* r, int count, const float* values)` :416
+- `void SR_SetLastDrawSceneRole(SRRenderer* r, int role)` :421
+- `void SR_SetLastDrawLiveTex(SRRenderer* r, int role, float specular, float shininess)` :422
+- `int SR_BeginSceneBlock(SRRenderer* r, const float* viewProj16, const float* eye3, int overrideLights, const float* ambientRgb, const SRLight* lights, int lightCount)` :423
+- `int SR_EndSceneBlock(SRRenderer* r)` :424
+- `int SR_SetLastDrawAux(SRRenderer* r, int flags, void* depthTex, void* depthShared, uint64_t depthSharedId, uint64_t depthFence, void* matteTex, void* matteShared, uint64_t matteSharedId, uint64_t matteFence)` :428
+- `void* SR_UploadAuxPixels(SRRenderer* r, const void* pixels, int width, int height, int layout, uint64_t frameId)` :431
+- `int SR_SetLastDrawTemporal(SRRenderer* r, int count, int minOffset, void** tex, void** shared, const uint64_t* sharedIds, const uint64_t* fences)` :435
+- `int SR_SetLastDrawTemporalRing(SRRenderer* r, int clipId, int count, int minOffset, const int64_t* keys, void** tex, void** shared, const uint64_t* sharedIds, const uint64_t* fences)` :437
+- `int SR_TemporalRingHas(SRRenderer* r, int clipId, int64_t key)` :439
+- `int SR_RegisterEffectShader(SRRenderer* r, int effect, const char* source)` :443
+- `int SR_RegisterEffectPasses(SRRenderer* r, int effect, const SRPassDesc* passes, int count)` :463
+- `int SR_SetEffectTextureSet(SRRenderer* r, int set, int width, int height, int layers, int channels, const unsigned char* pixels, int srgb)` :466
+- `int SR_SetEffectTextureSetEx(SRRenderer* r, int set, int width, int height, int layers, int channels, int format, const void* pixels, int srgb, int flags)` :469
+- `void SR_SetLastDrawEffects(SRRenderer* r, int count, const int* effects, const float* params, float time, float aspect)` :470
+- `void SR_SetLastDrawEffectMasks(SRRenderer* r, int count, const float* masks, int pointCount, const float* points)` :473
+- `int SR_EffectFloatLimit()` :475
+- `void SR_SetLastDrawEffectExtras(SRRenderer* r, int count, const float* extras)` :477
+- `int SR_GetEffectError(SRRenderer* r, int effect, char* buffer, int size)` :478
+- `int SR_TextAtlasSize(SRRenderer* r)` :491
+- `int SR_TextAtlasUpload(SRRenderer* r, int x, int y, int width, int height, const void* bgra, int stride)` :494
+- `int SR_AddLayerText(SRRenderer* r, int slot, int width, int height, const SRTextQuad* quads, int count, const float* model, float opacity, int flags)` :499
+- `int SR_TextShadowSupported(SRRenderer* r)` :505
+- `int SR_SetLastTextShadow(SRRenderer* r, const SRTextQuad* maskQuads, int count, float blur, float spread, float scale)` :506
 
 ### `Native/VideoDecoder/Tracker.h` (8)
 - `void tk_default_options(TkOptions *o)` :80
@@ -237,7 +280,7 @@ DLL: `VideoDecoder`
 - `int tk_track(TkTracker *t, const unsigned char *gray, int pitch, const TkRoi *roi, TkResult *res)` :98
 - `int tk_correct(TkTracker *t, const unsigned char *gray, int pitch, const TkRoi *roi, float x, float y)` :102
 
-### `Native/VideoDecoder/VideoDecoder.h` (15)
+### `Native/VideoDecoder/VideoDecoder.h` (18)
 - `VdDecoder * vd_create(void *d3d11_device, int gpu_index, unsigned flags)` :139
 - `void vd_destroy(VdDecoder *d)` :140
 - `void * vd_d3d11_device(VdDecoder *d)` :143
@@ -252,4 +295,7 @@ DLL: `VideoDecoder`
 - `void * vd_texture_create(VdDecoder *d, int width, int height, int levels, const void *const *pixels, const int *row_pitches)` :178
 - `void vd_texture_release(void *texture)` :179
 - `int vd_read_luma(VdDecoder *d, VdClip *c, double seconds, int x, int y, int w, int h, unsigned char *dst, int dst_pitch, double *pts_out)` :187
-- `const char * vd_last_error(void)` :190
+- `int vd_get_frame_dev(VdDecoder *d, VdClip *c, double seconds, VdDevFrame *out)` :210
+- `int vd_device_uuid(VdDecoder *d, unsigned char *uuid_out)` :212
+- `int vd_clip_decoder(VdClip *c, char *reason, int reason_len, int *idle_ms)` :224
+- `const char * vd_last_error(void)` :228

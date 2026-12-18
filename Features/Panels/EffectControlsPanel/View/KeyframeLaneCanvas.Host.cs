@@ -1,8 +1,10 @@
 namespace SparkyEdit.EffectControlsPanel;
 
+using SparkyEdit.Features;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using SparkyEdit.TimelinePanel.Core;
@@ -15,7 +17,6 @@ using System.Runtime.Versioning;
 //   Avalonia, so this file hooks its window procedure, turns the Win32 messages into plain values (point in DIPs, buttons, modifiers,
 //   click count) and calls the Handle* methods of the input logic. It also runs the frame loop:
 //     Invalidate()  ->  one coalesced RenderNow()  ->  KeyframeSceneBuilder fills the scene  ->  VeldridKeyframeRenderer draws it.
-[SupportedOSPlatform("windows")]
 internal sealed partial class KeyframeLaneCanvas
 {
     private IntPtr _hwnd = IntPtr.Zero;
@@ -28,6 +29,8 @@ internal sealed partial class KeyframeLaneCanvas
     private bool _renderQueued;
     private bool _wantHandCursor;
     private bool _trackingLeave;
+    private IPointer? _linuxCapturedPointer;
+    private bool _lastLinuxHandCursor;
 
     /// <summary>The set of selected keys changed (raised a moment after the input event that changed it).</summary>
     public event Action? SelectionChanged;
@@ -53,10 +56,14 @@ internal sealed partial class KeyframeLaneCanvas
     {
         get
         {
-            if (_hwnd == IntPtr.Zero)
-                return 1.0f;
-            uint dpi = GetDpiForWindow(_hwnd);
-            return dpi == 0 ? 1.0f : dpi / 96.0f;
+            if (OperatingSystem.IsWindows())
+            {
+                if (_hwnd == IntPtr.Zero)
+                    return 1.0f;
+                uint dpi = GetDpiForWindow(_hwnd);
+                return (dpi == 0 ? 1.0f : dpi / 96.0f) * (float)UiScale.Of(this); // x the interface scale: the layout size is in unscaled units
+            }
+            return (float)((TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0) * UiScale.Of(this));
         }
     }
 
@@ -84,6 +91,9 @@ internal sealed partial class KeyframeLaneCanvas
         if (_hwnd == IntPtr.Zero || Bounds.Width <= 0 || Bounds.Height <= 0)
             return;
 
+        if (OperatingSystem.IsLinux())
+            SparkyEdit.Features.LinuxX11.SyncControlHost(this, _hwnd);
+
         EnsureRenderer();
         if (_renderer == null)
             return;
@@ -110,15 +120,38 @@ internal sealed partial class KeyframeLaneCanvas
         }
     }
 
+    internal void SetCaptureBackBuffer(bool enable)
+    {
+        (_renderer as VeldridKeyframeRenderer)?.SetCaptureBackBuffer(enable);
+        if (enable)
+            Invalidate();
+    }
+
+    internal bool TryCopyBackBuffer(ref byte[]? dst, out int width, out int height)
+    {
+        if (_renderer is VeldridKeyframeRenderer r)
+            return r.TryCopyBackBuffer(ref dst, out width, out height);
+        width = 0;
+        height = 0;
+        return false;
+    }
+
     /// <summary>The true physical size of the native window's client area (never trust Bounds x DPI alone: Windows rounds on its own).</summary>
     private (uint Width, uint Height) GetNativePixelSize()
     {
-        if (_hwnd != IntPtr.Zero && GetClientRect(_hwnd, out RECT rect))
+        if (_hwnd != IntPtr.Zero)
         {
-            int w = rect.right - rect.left;
-            int h = rect.bottom - rect.top;
-            if (w > 0 && h > 0)
-                return ((uint)w, (uint)h);
+            if (OperatingSystem.IsWindows() && GetClientRect(_hwnd, out RECT rect))
+            {
+                int w = rect.right - rect.left;
+                int h = rect.bottom - rect.top;
+                if (w > 0 && h > 0)
+                    return ((uint)w, (uint)h);
+            }
+            else if (OperatingSystem.IsLinux() && SparkyEdit.Features.LinuxX11.TryGetWindowSize(_hwnd, out int lw, out int lh))
+            {
+                return ((uint)lw, (uint)lh);
+            }
         }
 
         double dpi = DpiScale;
@@ -139,16 +172,44 @@ internal sealed partial class KeyframeLaneCanvas
 
     // ---- NativeControlHost lifecycle ----
 
+    private TopLevel? _linuxTopLevel;
+    private SparkyEdit.Features.SettleRedraw? _settle; // repairs a first frame lost while the X11 window was still settling
+
+    private void OnLinuxLayoutOrScaleChanged(object? sender, EventArgs e)
+    {
+        if (!OperatingSystem.IsLinux() || _hwnd == IntPtr.Zero)
+            return;
+
+        bool moved = SparkyEdit.Features.LinuxX11.SyncControlHost(this, _hwnd);
+        if (moved)
+            _settle?.Kick();
+        if (moved || _renderer == null)
+            Invalidate();
+    }
+
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
     {
         IPlatformHandle handle = base.CreateNativeControlCore(parent);
         _hwnd = handle.Handle;
 
-        _wndProcDelegate = HookWndProc;
-        _prevWndProc = SetWindowLongPtr(_hwnd, GWLP_WNDPROC, Marshal.GetFunctionPointerForDelegate(_wndProcDelegate));
+        if (OperatingSystem.IsWindows())
+        {
+            _wndProcDelegate = HookWndProc;
+            _prevWndProc = SetWindowLongPtr(_hwnd, GWLP_WNDPROC, Marshal.GetFunctionPointerForDelegate(_wndProcDelegate));
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            LayoutUpdated += OnLinuxLayoutOrScaleChanged;
+            _linuxTopLevel = TopLevel.GetTopLevel(this);
+            if (_linuxTopLevel != null)
+                _linuxTopLevel.ScalingChanged += OnLinuxLayoutOrScaleChanged;
+            SparkyEdit.Features.LinuxX11.SyncControlHost(this, _hwnd);
+        }
 
         global::SparkyEdit.Themes.ThemeColors.Changed += OnThemeChanged; // the lanes are drawn on the GPU: redraw in the new colours
         Dispatcher.UIThread.Post(Invalidate, DispatcherPriority.Loaded);
+        if (OperatingSystem.IsLinux())
+            (_settle ??= new SparkyEdit.Features.SettleRedraw(Invalidate)).Kick();
         return handle;
     }
 
@@ -157,12 +218,22 @@ internal sealed partial class KeyframeLaneCanvas
     protected override void DestroyNativeControlCore(IPlatformHandle control)
     {
         global::SparkyEdit.Themes.ThemeColors.Changed -= OnThemeChanged;
-        if (_prevWndProc != IntPtr.Zero)
+        if (OperatingSystem.IsWindows() && _prevWndProc != IntPtr.Zero)
         {
             SetWindowLongPtr(_hwnd, GWLP_WNDPROC, _prevWndProc);
             _prevWndProc = IntPtr.Zero;
         }
+        else if (OperatingSystem.IsLinux())
+        {
+            LayoutUpdated -= OnLinuxLayoutOrScaleChanged;
+            if (_linuxTopLevel != null)
+            {
+                _linuxTopLevel.ScalingChanged -= OnLinuxLayoutOrScaleChanged;
+                _linuxTopLevel = null;
+            }
+        }
 
+        _settle?.Cancel();
         _renderer?.Dispose();
         _renderer = null;
         _lastPixelW = 0;
@@ -180,7 +251,138 @@ internal sealed partial class KeyframeLaneCanvas
         RenderNow(); // synchronous: a resize never shows a stale frame
     }
 
-    private void ReleaseMouse() => ReleaseCapture();
+    private void ReleaseMouse()
+    {
+        if (OperatingSystem.IsWindows())
+            ReleaseCapture();
+        else if (OperatingSystem.IsLinux())
+        {
+            _linuxCapturedPointer?.Capture(null);
+            _linuxCapturedPointer = null;
+        }
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        if (OperatingSystem.IsLinux())
+            context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+    }
+
+    private void ApplyLinuxCursor()
+    {
+        if (_wantHandCursor == _lastLinuxHandCursor)
+            return;
+        _lastLinuxHandCursor = _wantHandCursor;
+        Cursor = _wantHandCursor ? new Cursor(StandardCursorType.Hand) : null;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerPressed(e);
+            return;
+        }
+
+        PointerUpdateKind kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        MouseButton? button = kind switch
+        {
+            PointerUpdateKind.LeftButtonPressed => MouseButton.Left,
+            PointerUpdateKind.RightButtonPressed => MouseButton.Right,
+            PointerUpdateKind.MiddleButtonPressed => MouseButton.Middle,
+            _ => null,
+        };
+        if (button is not { } btn)
+        {
+            base.OnPointerPressed(e);
+            return;
+        }
+
+        Focus();
+        _linuxCapturedPointer = e.Pointer;
+        e.Pointer.Capture(this);
+        HandlePress(e.GetPosition(this), btn, e.KeyModifiers, e.ClickCount);
+        ApplyLinuxCursor();
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerMoved(e);
+            return;
+        }
+
+        HandleMove(e.GetPosition(this), e.KeyModifiers);
+        ApplyLinuxCursor();
+        base.OnPointerMoved(e);
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerReleased(e);
+            return;
+        }
+
+        PointerPointProperties props = e.GetCurrentPoint(this).Properties;
+        if (props.PointerUpdateKind is PointerUpdateKind.LeftButtonReleased or PointerUpdateKind.RightButtonReleased or PointerUpdateKind.MiddleButtonReleased)
+        {
+            HandleRelease(e.KeyModifiers);
+            if (!props.IsLeftButtonPressed && !props.IsRightButtonPressed && !props.IsMiddleButtonPressed)
+            {
+                _linuxCapturedPointer?.Capture(null);
+                _linuxCapturedPointer = null;
+            }
+            ApplyLinuxCursor();
+            e.Handled = true;
+            return;
+        }
+
+        base.OnPointerReleased(e);
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerWheelChanged(e);
+            return;
+        }
+
+        HandleWheel(e.GetPosition(this), e.Delta.X, e.Delta.Y, e.KeyModifiers);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerExited(e);
+            return;
+        }
+
+        HandlePointerLeft();
+        ApplyLinuxCursor();
+        base.OnPointerExited(e);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            base.OnPointerCaptureLost(e);
+            return;
+        }
+
+        _linuxCapturedPointer = null;
+        HandleCaptureLost();
+        ApplyLinuxCursor();
+        base.OnPointerCaptureLost(e);
+    }
 
     // ---- Win32 messages ----
 

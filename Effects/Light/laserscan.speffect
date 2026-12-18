@@ -1,0 +1,16 @@
+{
+  "id": "laserscan",
+  "name": "Neon Laser Scan",
+  "description": "Animated glowing cyber laser beams sweeping across the frame with hot white cores and optional cross-grid.",
+  "category": "Light",
+  "shader": "laserscan.hlsl",
+  "params": [
+    { "name": "Laser Color", "type": "color", "default": [1.0, 0.12, 0.35, 1.0] },
+    { "name": "Beams",       "default": 4,   "min": 1,   "max": 10,  "step": 1, "decimals": 0 },
+    { "name": "Speed",       "default": 65,  "min": 0,   "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Thickness",   "default": 35,  "min": 5,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity",   "default": 115, "min": 0,   "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Angle",       "default": 0,   "min": -90, "max": 90,  "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Cross Grid",  "type": "checkbox", "default": 1 }
+  ]
+}

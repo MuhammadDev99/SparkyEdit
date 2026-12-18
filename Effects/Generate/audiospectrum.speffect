@@ -1,0 +1,24 @@
+{
+  "id": "audiospectrum",
+  "name": "Audio Spectrum",
+  "description": "Live audio-reactive spectrum bars, mirrored equalizer, circular ring, or glowing waveform driven by the timeline's audio.",
+  "category": "Generate",
+  "shader": "audiospectrum.hlsl",
+  "params": [
+    { "name": "Style", "type": "dropdown", "choices": ["Bars", "Mirror Bars", "Circular Ring", "Glow Wave"], "default": 0 },
+    { "name": "Sensitivity", "default": 130, "min": 20, "max": 400, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Bar Count", "default": 32, "min": 8, "max": 64, "step": 1, "decimals": 0 },
+    { "name": "Glow", "default": 80, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "B0", "key": "b0", "default": 0, "min": 0, "max": 1, "hidden": true },
+    { "name": "B1", "key": "b1", "default": 0, "min": 0, "max": 1, "hidden": true },
+    { "name": "B2", "key": "b2", "default": 0, "min": 0, "max": 1, "hidden": true },
+    { "name": "B3", "key": "b3", "default": 0, "min": 0, "max": 1, "hidden": true },
+    { "name": "B4", "key": "b4", "default": 0, "min": 0, "max": 1, "hidden": true },
+    { "name": "B5", "key": "b5", "default": 0, "min": 0, "max": 1, "hidden": true },
+    { "name": "B6", "key": "b6", "default": 0, "min": 0, "max": 1, "hidden": true },
+    { "name": "B7", "key": "b7", "default": 0, "min": 0, "max": 1, "hidden": true },
+    { "name": "Hue", "default": 195, "min": 0, "max": 360, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Hue Spread", "default": 90, "min": 0, "max": 360, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Mix", "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

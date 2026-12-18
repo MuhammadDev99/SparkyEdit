@@ -1,0 +1,45 @@
+{
+  "id": "stippleink",
+  "name": "Pen & Ink Stippling",
+  "description": "Scientific-illustration variable-density ink stipple dots on archival paper.",
+  "category": "Stylize",
+  "shader": "stippleink.hlsl",
+  "params": [
+    {
+      "name": "Ink Color",
+      "type": "color",
+      "default": [
+        0.08,
+        0.08,
+        0.1,
+        1.0
+      ]
+    },
+    {
+      "name": "Density",
+      "default": 75,
+      "min": 20,
+      "max": 180,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 125,
+      "min": 50,
+      "max": 220,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

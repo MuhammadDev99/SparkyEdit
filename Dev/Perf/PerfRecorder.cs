@@ -51,13 +51,28 @@ public static class PerfRecorder
     private static PerfIndicator? _indicator;
     private static string _keyName = "F7";
     private static readonly HashSet<int> s_own = new();
+    private static readonly ConcurrentDictionary<string, string> s_notes = new(StringComparer.Ordinal);
 
     public static bool IsRecording => Volatile.Read(ref _state) == 1;
+
+    /// <summary>Records a persistent runtime note (e.g. backend/surface mode) included in every performance report.</summary>
+    public static void Note(string key, string value)
+    {
+        if (!string.IsNullOrEmpty(key))
+            s_notes[key] = value ?? string.Empty;
+    }
+
+    internal static IReadOnlyList<KeyValuePair<string, string>> GetNotes()
+    {
+        var list = new List<KeyValuePair<string, string>>(s_notes);
+        list.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+        return list;
+    }
 
     /// <summary>The calling thread belongs to the recorder: its CPU is reported as overhead, not as the app's.</summary>
     internal static void RegisterOwnThread()
     {
-        int id = (int)PerfNative.GetCurrentThreadId();
+        int id = PerfNative.CurrentThreadId();
         lock (s_own)
             s_own.Add(id);
     }
@@ -97,7 +112,7 @@ public static class PerfRecorder
             handledEventsToo: true);
 
         int vk = key >= Key.F1 && key <= Key.F24 ? 0x70 + (key - Key.F1) : 0;
-        if (vk != 0)
+        if (OperatingSystem.IsWindows() && vk != 0)
         {
             var poll = new Thread(() => PollKey(vk)) { IsBackground = true, Name = "PerfRecorder hotkey poll" };
             poll.Start();
@@ -171,7 +186,7 @@ public static class PerfRecorder
             s.Start(); // UI thread: it needs the UI thread's id and handle
             _session = s;
             Volatile.Write(ref _state, 1);
-            PerfNative.MessageBeep(0x40);
+            PerfNative.Beep(0x40);
             _indicator?.Close();
             _indicator = new PerfIndicator();
             _indicator.ShowRecording(_keyName);
@@ -181,7 +196,7 @@ public static class PerfRecorder
             try { s?.Abort(); } catch { }
             _session = null;
             Volatile.Write(ref _state, 0);
-            PerfNative.MessageBeep(0x10);
+            PerfNative.Beep(0x10);
             _indicator?.Close();
             _indicator = new PerfIndicator();
             _indicator.ShowFailed("could not start: " + ex.Message);
@@ -198,7 +213,7 @@ public static class PerfRecorder
             Volatile.Write(ref _state, 0);
             return;
         }
-        PerfNative.MessageBeep(0);
+        PerfNative.Beep(0);
         Dispatcher.UIThread.Post(() => _indicator?.ShowAnalysing());
 
         // Its own thread (not the thread pool: a starved pool must not delay the end of the recording).
@@ -208,13 +223,13 @@ public static class PerfRecorder
             try
             {
                 string path = s.StopAndWriteReport();
-                PerfNative.MessageBeep(0x40);
+                PerfNative.Beep(0x40);
                 Dispatcher.UIThread.Post(() => _indicator?.ShowDone(path));
             }
             catch (Exception ex)
             {
                 string message = ex.Message;
-                PerfNative.MessageBeep(0x10);
+                PerfNative.Beep(0x10);
                 Dispatcher.UIThread.Post(() => _indicator?.ShowFailed(message));
             }
             finally
@@ -279,6 +294,113 @@ internal static class PerfNative
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
+    [DllImport("libc", EntryPoint = "syscall", SetLastError = false)]
+    private static extern long LinuxSyscall0(long number);
+
+    [DllImport("libc", EntryPoint = "sysconf")]
+    private static extern long LinuxSysconf(int name);
+
+    private static readonly long s_linuxTicksPerSec = InitLinuxTicksPerSec();
+
+    private static long InitLinuxTicksPerSec()
+    {
+        if (!OperatingSystem.IsLinux())
+            return 100;
+        try
+        {
+            long v = LinuxSysconf(2); // _SC_CLK_TCK
+            return v > 0 ? v : 100;
+        }
+        catch
+        {
+            return 100;
+        }
+    }
+
+    public static void Beep(uint type)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        try { MessageBeep(type); } catch { }
+    }
+
+    public static int CurrentThreadId()
+    {
+        if (OperatingSystem.IsWindows())
+            return (int)GetCurrentThreadId();
+        if (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                // SYS_gettid: 186 on x86_64, 178 on arm64
+                long nr = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 178 : 186;
+                long tid = LinuxSyscall0(nr);
+                if (tid > 0)
+                    return (int)tid;
+            }
+            catch { }
+        }
+        return Environment.CurrentManagedThreadId;
+    }
+
+    public static double ProcessCpuMs()
+    {
+        if (OperatingSystem.IsWindows())
+            return GetProcessTimes(GetCurrentProcess(), out _, out _, out long k, out long u) ? (k + u) / 10000.0 : 0.0;
+        try
+        {
+            using Process p = Process.GetCurrentProcess();
+            return p.TotalProcessorTime.TotalMilliseconds;
+        }
+        catch
+        {
+            return 0.0;
+        }
+    }
+
+    public static bool TryReadLinuxThreadStat(int tid, out long time100ns, out string name)
+    {
+        time100ns = 0;
+        name = "";
+        try
+        {
+            string stat = System.IO.File.ReadAllText($"/proc/self/task/{tid}/stat");
+            int rparen = stat.LastIndexOf(')');
+            if (rparen < 0 || rparen + 2 >= stat.Length)
+                return false;
+            int lparen = stat.IndexOf('(');
+            if (lparen >= 0 && rparen > lparen)
+                name = stat.Substring(lparen + 1, rparen - lparen - 1);
+            string[] rest = stat.Substring(rparen + 2).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            // rest[0] = state (field 3), utime = field 14 -> index 11, stime = field 15 -> index 12
+            if (rest.Length > 12 &&
+                long.TryParse(rest[11], out long utime) &&
+                long.TryParse(rest[12], out long stime))
+            {
+                time100ns = (utime + stime) * (10_000_000L / Math.Max(1L, s_linuxTicksPerSec));
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static long ThreadTimes100ns(int tid, IntPtr handle)
+    {
+        if (OperatingSystem.IsWindows())
+            return Times(handle);
+        return TryReadLinuxThreadStat(tid, out long t, out _) ? t : 0;
+    }
+
+    public static string ThreadNameFor(int tid, IntPtr handle)
+    {
+        if (OperatingSystem.IsWindows())
+            return ThreadName(handle);
+        return TryReadLinuxThreadStat(tid, out _, out string n) ? n : "";
+    }
+
     /// <summary>Kernel + user time of a thread in 100 ns units (tick based: coarse, only used as a fallback and for the scale), 0 on failure.</summary>
     public static long Times(IntPtr thread) => thread != IntPtr.Zero && GetThreadTimes(thread, out _, out _, out long k, out long u) ? k + u : 0;
 
@@ -312,6 +434,11 @@ internal sealed class PerfTimer : IDisposable
 
     public PerfTimer()
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            _h = IntPtr.Zero;
+            return;
+        }
         try { _h = PerfNative.CreateWaitableTimerExW(IntPtr.Zero, null, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, 0x1F0003 /* TIMER_ALL_ACCESS */); }
         catch { _h = IntPtr.Zero; }
     }
@@ -466,6 +593,7 @@ internal sealed class RecordingSession
     public readonly List<float> UiLatencies = new();   // every probe
     public readonly List<float> ProbeBlindMs = new();  // time between a probe being served and the next one posted
     public readonly List<Hitch> Hitches = new();       // in time order, never overlapping
+    public List<GpuSample> GpuSamples = new();
     public int Cores = Environment.ProcessorCount;
     public double ProcessCpuMs;
     public TimeSpan GcPauseTotal;
@@ -476,6 +604,7 @@ internal sealed class RecordingSession
     private IntPtr _uiHandle;
     private Process? _proc;
     private Thread? _heartbeat, _collector;
+    private PerfGpuSampler? _gpuSampler;
     private volatile bool _stop;
     private PerfTrace? _trace;
     private MeterListener? _meters;
@@ -503,12 +632,12 @@ internal sealed class RecordingSession
     public double MsSinceStart(long ticks) => (ticks - StartTicks) * 1000.0 / Stopwatch.Frequency;
     public DateTime TicksToUtc(long ticks) => StartUtc.AddTicks((long)((ticks - StartTicks) * 10_000_000.0 / Stopwatch.Frequency));
 
-    private static double ProcCpuMs() => PerfNative.GetProcessTimes(PerfNative.GetCurrentProcess(), out _, out _, out long k, out long u) ? (k + u) / 10000.0 : 0.0;
+    private static double ProcCpuMs() => PerfNative.ProcessCpuMs();
 
     public void Start()
     {
-        UiThreadId = (int)PerfNative.GetCurrentThreadId();
-        _uiHandle = PerfNative.OpenThread(0x0800 /* THREAD_QUERY_LIMITED_INFORMATION */, false, (uint)UiThreadId);
+        UiThreadId = PerfNative.CurrentThreadId();
+        _uiHandle = OperatingSystem.IsWindows() ? PerfNative.OpenThread(0x0800 /* THREAD_QUERY_LIMITED_INFORMATION */, false, (uint)UiThreadId) : IntPtr.Zero;
 
         _trace = new PerfTrace(System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"{PerfRecorder.AppName.ToLowerInvariant()}-perf-{Environment.ProcessId}.nettrace"));
         _trace.Start(); // never throws: a failure is reported in the file
@@ -532,14 +661,17 @@ internal sealed class RecordingSession
         _beat = BeatOnUi;
         _heartbeat = new Thread(HeartbeatLoop) { IsBackground = true, Name = "PerfRecorder probe", Priority = ThreadPriority.AboveNormal };
         _collector = new Thread(CollectorLoop) { IsBackground = true, Name = "PerfRecorder collector" };
+        _gpuSampler = new PerfGpuSampler(StartTicks);
         _heartbeat.Start();
         _collector.Start();
+        _gpuSampler.Start();
     }
 
     /// <summary>A start that failed half way: stop everything and throw the partial data away.</summary>
     public void Abort()
     {
         _stop = true;
+        try { _gpuSampler?.Stop(); } catch { }
         try { _meters?.Dispose(); } catch { }
         try { _activities?.Dispose(); } catch { }
         try { _trace?.Discard(); } catch { }
@@ -551,6 +683,9 @@ internal sealed class RecordingSession
         _stop = true;
         _heartbeat?.Join(3000);
         _collector?.Join(3000);
+        _gpuSampler?.Stop();
+        if (_gpuSampler != null)
+            GpuSamples = _gpuSampler.Snapshot();
         ProcessProbe(post: false);
         long end = Stopwatch.GetTimestamp();
         EndTicks = end;
@@ -563,8 +698,8 @@ internal sealed class RecordingSession
             if (lat >= HitchMs)
             {
                 Hitches.Add(new Hitch(_hbPosted, end, lat, 0.0, true));
-                _hitchCycles.Add(PerfNative.Cycles(_uiHandle) - _hbCycPost);
-                _hitchTimes.Add(PerfNative.Times(_uiHandle) - _hbTimesPost);
+                _hitchCycles.Add(OperatingSystem.IsWindows() ? PerfNative.Cycles(_uiHandle) - _hbCycPost : 0UL);
+                _hitchTimes.Add(PerfNative.ThreadTimes100ns(UiThreadId, _uiHandle) - _hbTimesPost);
                 UiLatencies.Add((float)lat); // a probe that is still unanswered is only counted once it is a stall (a young one says nothing)
             }
         }
@@ -719,8 +854,8 @@ internal sealed class RecordingSession
     {
         if (_stop)
             return;
-        _hbTimesRan = PerfNative.Times(_uiHandle);
-        _hbCycRan = PerfNative.Cycles(_uiHandle);
+        _hbTimesRan = PerfNative.ThreadTimes100ns(UiThreadId, _uiHandle);
+        _hbCycRan = OperatingSystem.IsWindows() ? PerfNative.Cycles(_uiHandle) : 0UL;
         _hbRan = Stopwatch.GetTimestamp();
         Volatile.Write(ref _hbState, 2);
     }
@@ -766,8 +901,8 @@ internal sealed class RecordingSession
         }
         if (s == 0 && post && !_stop)
         {
-            _hbTimesPost = PerfNative.Times(_uiHandle);
-            _hbCycPost = PerfNative.Cycles(_uiHandle);
+            _hbTimesPost = PerfNative.ThreadTimes100ns(UiThreadId, _uiHandle);
+            _hbCycPost = OperatingSystem.IsWindows() ? PerfNative.Cycles(_uiHandle) : 0UL;
             long now = Stopwatch.GetTimestamp();
             if (_lastRan != 0)
                 lock (_hbLock)
@@ -787,6 +922,11 @@ internal sealed class RecordingSession
     /// </summary>
     private void Discover(bool initial, bool sampleWait)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            DiscoverLinux(initial);
+            return;
+        }
         try
         {
             _proc!.Refresh();
@@ -850,8 +990,56 @@ internal sealed class RecordingSession
         }
     }
 
+    private void DiscoverLinux(bool initial)
+    {
+        try
+        {
+            foreach (string dir in System.IO.Directory.EnumerateDirectories("/proc/self/task"))
+            {
+                if (!int.TryParse(System.IO.Path.GetFileName(dir), out int id))
+                    continue;
+                if (!Threads.TryGetValue(id, out ThreadAcc? a))
+                {
+                    if (!PerfNative.TryReadLinuxThreadStat(id, out long t100ns, out string name))
+                        continue;
+                    a = new ThreadAcc
+                    {
+                        Id = id,
+                        Name = name,
+                        FirstTimes = initial ? t100ns : 0L,
+                        LastTimes = t100ns,
+                    };
+                    a.Series.Usable = false;
+                    Threads[id] = a;
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
+
     private void PollThreads()
     {
+        if (OperatingSystem.IsLinux())
+        {
+            foreach (ThreadAcc a in Threads.Values)
+            {
+                if (a.Ended)
+                    continue;
+                if (PerfNative.TryReadLinuxThreadStat(a.Id, out long t100ns, out string name))
+                {
+                    a.LastTimes = t100ns;
+                    if (a.Name.Length == 0 && name.Length > 0)
+                        a.Name = name;
+                }
+                else
+                {
+                    a.Ended = true;
+                }
+            }
+            return;
+        }
         foreach (ThreadAcc a in Threads.Values)
         {
             if (a.Ended || a.Handle == IntPtr.Zero)
@@ -969,7 +1157,7 @@ internal sealed class RecordingSession
         foreach (ThreadAcc a in Threads.Values)
         {
             if (a.Name.Length == 0)
-                a.Name = PerfNative.ThreadName(a.Handle);
+                a.Name = PerfNative.ThreadNameFor(a.Id, a.Handle);
             a.Own = PerfRecorder.IsOwnThread(a.Id) || a.Name.StartsWith("PerfRecorder", StringComparison.Ordinal);
         }
 

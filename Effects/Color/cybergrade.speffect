@@ -1,0 +1,36 @@
+{
+  "id": "cybergrade",
+  "name": "Neon Cyber Grade",
+  "description": "Splits shadows into electric indigo and highlights into hot neon magenta and cyan.",
+  "category": "Color",
+  "shader": "cybergrade.hlsl",
+  "params": [
+    {
+      "name": "Intensity",
+      "default": 85,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 125,
+      "min": 60,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Neon Pop",
+      "default": 75,
+      "min": 0,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

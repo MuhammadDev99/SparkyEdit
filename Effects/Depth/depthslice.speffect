@@ -1,0 +1,16 @@
+{
+  "id": "depthslice",
+  "name": "Depth Z-Slice",
+  "description": "Isolates a selectable depth band (foreground, midground, or background) into clean alpha using Depth Pro 2 depth maps. Ideal for one-click text-behind-subject compositing or glowing depth cutouts. Generate depth in the Depth panel first.",
+  "category": "Depth",
+  "shader": "depthslice.hlsl",
+  "params": [
+    { "name": "Glow Color", "type": "color", "default": [0.25, 0.85, 1.0, 1.0] },
+    { "name": "Near",       "default": 0,   "min": 0,   "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Far",        "default": 45,  "min": 0,   "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Feather",    "default": 8,   "min": 0.5, "max": 50,  "step": 0.5, "unit": "%", "decimals": 1 },
+    { "name": "Edge Glow",  "default": 0,   "min": 0,   "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Invert",     "type": "checkbox", "default": 0 },
+    { "name": "Show Matte", "type": "checkbox", "default": 0 }
+  ]
+}

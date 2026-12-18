@@ -280,19 +280,19 @@ void main() {
 
     bool isFullH = f_display.y > 0.5;
     vec2 pSDF = p;
-    if (itemType >= 10 && !isFullH) {
+    if (itemType >= 20 && !isFullH) {
         pSDF.y = max(p.y, -halfSize.y + 1.0);
     }
 
     float rad = 0.0;
-    if (itemType < 10) {
+    if (itemType < 20) {
         rad = 3.0 * u_dpiScale;
-    } else if (itemType == 11) {
+    } else if (itemType == 21) {
         if (p.x < 0.0) {
             if (p.y > 0.0) rad = 3.0 * u_dpiScale;
             else if (isFullH) rad = 3.0 * u_dpiScale;
         }
-    } else if (itemType == 12) {
+    } else if (itemType == 22) {
         if (p.x > 0.0) {
             if (p.y > 0.0) rad = 3.0 * u_dpiScale;
             else if (isFullH) rad = 3.0 * u_dpiScale;
@@ -317,13 +317,16 @@ void main() {
     bool isContinuous  = (flags & 512) != 0;
     bool is8x8Grid     = (flags & 1024) != 0;
     bool isViewLocked  = (flags & (1 << 22)) != 0;
+    bool isTimeWarp    = (flags & (1 << 23)) != 0;
     int baseTile       = (flags >> 11) & 63;
-    int mediaSlot      = (flags >> 17) & 31;
+    // Layer of the thumbnail array holding this clip's sheet. It is a float of its own (Media.y, only read by the thumbnail branch: a clip is a
+    // waveform OR a thumbnail, never both), so the number of layers is not limited by the flag bits (bits 17..21 are free).
+    int mediaSlot      = int(f_media.y + 0.5);
 
     int rowH = int(floor(32.0 * u_dpiScale));
 
-    // 10. Clips (ItemType 0..7)
-    if (itemType < 10) {
+    // 10. Clips (ItemType 0..19)
+    if (itemType < 20) {
         float headerH = floor(18.0 * u_dpiScale);
         bool isHeader = f_localCoord.y < headerH;
 
@@ -343,7 +346,8 @@ void main() {
 
             if (curPixelX >= cursorX && curPixelX < cursorX + iconW) {
                 int localX = curPixelX - cursorX;
-                int ty = (itemType * 2 * rowH) + curPixelY;
+                int iconRow = (itemType == 10) ? 22 : (itemType == 9 ? 12 : itemType * 2);
+                int ty = (iconRow * rowH) + curPixelY;
                 float iconA = fetchAtlasA(ivec2(localX, ty));
                 finalColor = mix(finalColor, vec4(1.0), iconA * 0.95);
             }
@@ -395,6 +399,16 @@ void main() {
                     int ty = (21 * rowH) + curPixelY;
                     float lockA = fetchAtlasA(ivec2(localX, ty));
                     finalColor = mix(finalColor, vec4(1.0), lockA * 0.95);
+                }
+                cursorX += iconStep;
+            }
+
+            if (isTimeWarp) {
+                if (curPixelX >= cursorX && curPixelX < cursorX + iconW) {
+                    int localX = (curPixelX - cursorX) + (5 * iconW);
+                    int ty = (21 * rowH) + curPixelY;
+                    float warpA = fetchAtlasA(ivec2(localX, ty));
+                    finalColor = mix(finalColor, vec4(1.0), warpA * 0.95);
                 }
                 cursorX += iconStep;
             }
@@ -712,7 +726,7 @@ void main() {
         bool isSelected = (statusMode & 1) != 0;
         bool isHotspot  = (statusMode & 2) != 0;
 
-        if (itemType == 11) {
+        if (itemType == 21) {
             float len = length(f_size);
             float d = (f_localCoord.y * f_size.x - f_localCoord.x * f_size.y) / max(1.0, len);
 
@@ -721,7 +735,7 @@ void main() {
 
             float lineAlpha = clamp(1.0 - abs(d) / (1.0 * u_dpiScale), 0.0, 1.0);
             finalColor.rgb = mix(finalColor.rgb, vec3(1.0), lineAlpha * 0.40);
-        } else if (itemType == 12) {
+        } else if (itemType == 22) {
             float len = length(f_size);
             float d = (f_localCoord.x * f_size.y + f_localCoord.y * f_size.x - f_size.x * f_size.y) / max(1.0, len);
 

@@ -40,5 +40,8 @@ public class AssetsResult
     public IReadOnlyList<PrimitiveAsset> Primitives { get; init; } = [];
     public IReadOnlyList<TextAsset> Texts { get; init; } = [];
     public IReadOnlyList<AdjustmentAsset> Adjustments { get; init; } = [];
+    public IReadOnlyList<CustomAsset> Customs { get; init; } = [];
     public IReadOnlyList<ModelAsset> Models { get; init; } = [];
+    public IReadOnlyList<SharedTransformAsset> SharedTransforms { get; init; } = [];
+    public IReadOnlyList<MaterialAsset> Materials { get; init; } = [];
 }

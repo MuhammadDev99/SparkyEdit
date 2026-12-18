@@ -50,7 +50,8 @@ public readonly record struct ClipData(
     int? GroupId,
     Asset? Asset, // changes only when a sequence clip is made unique (see ClipOperations.MakeSequencesUnique)
     ClipEffects? Effects, // immutable, held by reference; compared structurally
-    bool IsViewLocked = false
+    bool IsViewLocked = false,
+    SharedTransformAsset? SharedTransform = null // the shared transform the clip moves with (held by reference)
 ); // deliberately no SelectType
 
 public readonly record struct TransitionData(
@@ -79,6 +80,9 @@ public readonly record struct TextContentChange(
     IReadOnlyList<TextSpan> AfterSpans
 );
 
+/// <summary>The Transform parameters of a <see cref="SharedTransformAsset"/> before / after an edit: the asset is edited in place, so the change is recorded by value here (ClipEffects is immutable).</summary>
+public readonly record struct SharedTransformChange(SharedTransformAsset Asset, ClipEffects? Before, ClipEffects? After, SharedPivotMode PivotBefore = SharedPivotMode.Median, SharedPivotMode PivotAfter = SharedPivotMode.Median);
+
 public readonly record struct TrackData(
     bool IsEnabled,
     bool IsLocked,
@@ -88,6 +92,8 @@ public readonly record struct TrackData(
 
 public readonly record struct TimelineData(
     FrameRate FrameRate,
+    int Width,
+    int Height,
     string Name,
     int? WorkAreaIn,
     int? WorkAreaOut
@@ -131,6 +137,7 @@ public sealed class HistoryEntry
     public IReadOnlyList<TrackChange> Tracks { get; init; } = [];
     public IReadOnlyList<TextSpansChange> SpanEdits { get; init; } = [];
     public IReadOnlyList<TextContentChange> TextEdits { get; init; } = [];
+    public IReadOnlyList<SharedTransformChange> SharedTransformEdits { get; init; } = [];
 
     public TimelineData? TimelineBefore { get; init; }
     public TimelineData? TimelineAfter { get; init; }
@@ -145,6 +152,7 @@ public sealed class HistoryEntry
         && Tracks.Count == 0
         && SpanEdits.Count == 0
         && TextEdits.Count == 0
+        && SharedTransformEdits.Count == 0
         && TimelineBefore is null;
 }
 

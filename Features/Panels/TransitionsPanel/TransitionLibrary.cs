@@ -70,14 +70,17 @@ public enum TransitionMode
 /// </summary>
 public sealed class TransitionDefinition
 {
-    /// <summary>The most parameters a LAYER transition has (they reach the shader as <c>t.values</c>).</summary>
+    /// <summary>The base constant-buffer parameters of a LAYER transition (<c>t.values</c>) and the limit for AUDIO transitions.</summary>
     public const int MaxParams = 4;
 
-    /// <summary>The most parameters a PAIR transition has (<c>t.values</c>, <c>values2</c>, <c>values3</c>, <c>values4</c>; <c>values4.w</c> is reserved).</summary>
-    public const int MaxPairParams = 15;
+    /// <summary>Floats one picture transition (layer, pair, or scene) can take IN TOTAL: 128. Keep in step with <c>kFxTotalFloats</c> (<c>SR_TransitionFloatLimit</c>).</summary>
+    public const int TotalFloats = 128;
 
-    /// <summary>The parameter limit of a mode: 4 for a layer transition, 15 for a pair or scene transition.</summary>
-    public static int ParamLimit(TransitionMode mode) => mode is TransitionMode.Pair or TransitionMode.Scene ? MaxPairParams : MaxParams;
+    /// <summary>The most parameters a picture transition can declare (all 128 slots).</summary>
+    public const int MaxPairParams = TotalFloats;
+
+    /// <summary>The parameter limit of a picture mode: 128 for layer, pair, and scene transitions.</summary>
+    public static int ParamLimit(TransitionMode mode) => TotalFloats;
 
     /// <summary>Stable and unique: what a project saves to say which transition a clip uses. Never change it once projects exist.</summary>
     public required string Id { get; init; }
@@ -639,7 +642,7 @@ public static class TransitionLibrary
                 ps.Add(ParseParam(t, ps.Count));
         }
 
-        float[] values = new float[limit];
+        float[] values = new float[Math.Max(ps.Count, TransitionDefinition.MaxParams)];
         for (int i = 0; i < ps.Count; i++)
             values[i] = ps[i].Default;
 

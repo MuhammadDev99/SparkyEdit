@@ -1,0 +1,14 @@
+{
+  "id": "polarcoords",
+  "name": "Polar Coordinates",
+  "description": "Maps between rectangular and polar coordinates for circular tunnels, shockwaves, and tiny-planet warps.",
+  "category": "Distort",
+  "shader": "polarcoords.hlsl",
+  "params": [
+    { "name": "Interpolation", "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mode", "type": "dropdown", "choices": ["Rect to Polar", "Polar to Rect"], "default": 0 },
+    { "name": "Rotation", "default": 0, "min": -360, "max": 360, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Zoom", "default": 100, "min": 20, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Centre", "type": "point", "default": [0.5, 0.5], "min": 0.0, "max": 1.0, "step": 0.01, "decimals": 2 }
+  ]
+}

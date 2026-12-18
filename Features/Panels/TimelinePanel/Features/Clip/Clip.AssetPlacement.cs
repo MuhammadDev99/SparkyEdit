@@ -113,7 +113,7 @@ public static class AssetPlacement
         // Without a hovered track (shortcut): T1 audio / T2 video for the usual single audio track.
         // With one (drop): video and stills go on the hovered track, their audio directly below it; audio-only assets go
         // on the hovered track when nothing else is dropped, otherwise right under the video lane.
-        bool hasVisual = assets.Any(a => a is EditedClipAsset ec ? ec.NeedsVideoLane : a is VideoAsset or ImageAsset or SequenceAsset or PrimitiveAsset or ModelAsset or TextAsset or AdjustmentAsset);
+        bool hasVisual = assets.Any(a => a is EditedClipAsset ec ? ec.NeedsVideoLane : a is VideoAsset or ImageAsset or SequenceAsset or PrimitiveAsset or ModelAsset or TextAsset or AdjustmentAsset or CustomAsset);
 
         // The drop is one block of adjacent tracks: the top track (video lane, or the audio-only track) and, when there
         // is something visual, the audio lanes directly under it
@@ -274,6 +274,13 @@ public static class AssetPlacement
                     break;
                 }
 
+                case CustomAsset cu:
+                {
+                    frames = Math.Max(1, (int)Math.Round(fps * cu.DefaultDuration.TotalSeconds));
+                    plan.Add(new PlannedClip(videoTrack, ClipType.Custom, cursor, frames, cu, -1));
+                    break;
+                }
+
                 default:
                     skipped++;
                     continue;
@@ -327,11 +334,7 @@ public static class AssetPlacement
                         Speed = saved.Speed,
                         IsReversed = saved.IsReversed,
                         SourceIn = saved.SourceIn,
-                        Color = saved.Color,
-                        IsEnabled = saved.IsEnabled,
-                        IsViewLocked = saved.IsViewLocked,
-                        FxEnabled = saved.FxEnabled,
-                        Effects = saved.Effects,
+                        Look = saved.Look,
                         LinkId = linkId,
                         GroupId = groupId,
                     };
@@ -350,6 +353,7 @@ public static class AssetPlacement
                     LinkId = linkId,
                     Effects = p.Asset is TextAsset styledText ? TextStyling.Seed(styledText, null) // the look of a text is its Text effect
                         : p.Type == ClipType.Particles && p.Asset is ImageAsset emitter ? ParticleStyling.SeedNew(emitter) // so is the look of a particle emitter: its Particles effect
+                        : p.Type == ClipType.Custom && p.Asset is CustomAsset world ? CustomWorldStyling.SeedNew(world) // a world with real 3D content starts in the 3D scene (Transform > 3D on)
                         : null,
                 });
             }
@@ -360,6 +364,7 @@ public static class AssetPlacement
                 using var _ = ChangeTracker.Track(label: "Add Assets");
                 TimelineEditor.Clips.Add(clips);
                 PlaceSavedTransitions(made);
+                EnsureCameraForWorlds(clips); // same undo step
             }
 
             if (skipped > 0)
@@ -383,6 +388,36 @@ public static class AssetPlacement
     /// The transitions of the edited clips that were just placed: every transition of the snapshot whose clips all went onto the timeline is made again between
     /// their copies (see <paramref name="made"/>). Part of the undo step of the drop.
     /// </summary>
+    /// <summary>
+    /// A custom world with real 3D content lives in the 3D scene, and the Viewer only shows the 3D scene through a Camera clip (the Scene Viewer has its own free camera). So when such a world was just placed and no Camera clip
+    /// overlaps it, a default Camera clip covering it goes on a new track above everything, so the person sees the world in the Viewer straight away. An existing Camera clip is never touched or duplicated.
+    /// </summary>
+    private static void EnsureCameraForWorlds(List<TlClip> placed)
+    {
+        var worlds = placed.Where(c => c.Type == ClipType.Custom && c.Asset is CustomAsset { Manifest.ProvidesWorld: true }).ToList();
+        if (worlds.Count == 0)
+            return;
+
+        int from = worlds.Min(c => c.Start), to = worlds.Max(c => c.End);
+        var all = TimelineEditor.Clips.GetAll();
+        if (all.Any(c => c.Asset is PrimitiveAsset { Shape: PrimitiveShape.Camera } && c.Start < to && c.End > from))
+            return;
+
+        var used = AssetCore.Instance.GetProjectItems().Primitives.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string name = "Camera";
+        for (int i = 2; used.Contains(name); i++)
+            name = $"Camera {i}";
+        var asset = new PrimitiveAsset { Name = name, Shape = PrimitiveShape.Camera };
+
+        int top = 0;
+        foreach (TlClip c in all)
+            top = Math.Max(top, c.TrackIndex + 1);
+        top = Math.Min(Math.Max(1, top), CoreLimits.TrackCount - 1);
+
+        AssetCore.Instance.Add(asset);
+        TimelineEditor.Clips.Add([new TlClip { TrackIndex = top, Type = ClipType.ThreeD, Start = from, Duration = Math.Max(1, to - from), Asset = asset }]);
+    }
+
     private static void PlaceSavedTransitions(Dictionary<TlClip, TlClip> made)
     {
         if (made.Count == 0)

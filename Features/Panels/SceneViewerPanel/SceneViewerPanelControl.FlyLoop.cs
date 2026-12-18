@@ -80,23 +80,30 @@ public sealed partial class SceneViewerPanelControl
         int gen = (int)state!;
         int slowFlushes = 0;
         long lastPost = 0;
+        long nextPost = 0;
         while (_running && _flyLoop && gen == _flyGen)
         {
             long flushStart = Stopwatch.GetTimestamp();
-            if (SceneSettings.UncappedFrameRate)
+            if (SceneSettings.UncappedFrameRate || OperatingSystem.IsLinux())
             {
+                nextPost = 0;
                 _uiTurn.Reset();
                 if (_frameDone.WaitOne(20)) // uncapped: the last frame is done ...
                     _uiTurn.Wait(3);        // ... and now give the UI thread its turn for layout / input before the next one (see FlyTick); 3 ms at most
             }
-            else
+            else if (OperatingSystem.IsWindows() && DwmFlush() == 0)
             {
-                if (DwmFlush() != 0)
-                    Thread.Sleep(4); // no desktop compositor to wait for: a plain short wait, so the loop never spins
+                nextPost = 0;
                 CapToRefresh(ref lastPost);
             }
+            else
+            {
+                PaceToRefresh(ref nextPost);
+                if (OperatingSystem.IsLinux() && lastPost != 0)
+                    _uiTurn.Wait(2);
+            }
             double flushMs = Stopwatch.GetElapsedTime(flushStart).TotalMilliseconds;
-            if (flushMs > 14 && slowFlushes++ < 40)
+            if (OperatingSystem.IsWindows() && flushMs > 14 && slowFlushes++ < 40)
                 SparkyLogger.Log($"DwmFlush (waiting for the desktop compositor's next frame) took {flushMs:0.0} ms, a refresh is about 6-7 ms: the compositor, not our drawing, delivered the next frame late", "pacer", DbgGroup);
             if (!_flyLoop || gen != _flyGen)
                 break;
@@ -104,6 +111,8 @@ public sealed partial class SceneViewerPanelControl
             {
                 _postedAt = Stopwatch.GetTimestamp();
                 lastPost = _postedAt;
+                if (OperatingSystem.IsLinux() && !SceneSettings.UncappedFrameRate)
+                    _uiTurn.Reset();
                 Dispatcher.UIThread.Post(FlyTick, DispatcherPriority.Normal);
             }
             else
@@ -130,6 +139,35 @@ public sealed partial class SceneViewerPanelControl
             if (elapsedMs >= periodMs)
                 return;
             double leftMs = periodMs - elapsedMs;
+            if (leftMs > 2.0)
+                Thread.Sleep(1);
+            else
+                Thread.SpinWait(200);
+        }
+    }
+
+    /// <summary>Deadline-based pacer for Linux (or when DwmFlush is unavailable) targeting the monitor's refresh rate.</summary>
+    private void PaceToRefresh(ref long nextPost)
+    {
+        double hz = DisplayRefresh.Hz(_surface.WindowHandle);
+        if (hz <= 1)
+        {
+            Thread.Sleep(16);
+            nextPost = 0;
+            return;
+        }
+        long periodTicks = (long)Math.Round(Stopwatch.Frequency / hz);
+        long now = Stopwatch.GetTimestamp();
+        if (nextPost == 0 || now - nextPost > periodTicks * 2)
+            nextPost = now + periodTicks;
+        else
+            nextPost += periodTicks;
+        while (_running && _flyLoop)
+        {
+            long leftTicks = nextPost - Stopwatch.GetTimestamp();
+            if (leftTicks <= 0)
+                return;
+            double leftMs = leftTicks * 1000.0 / Stopwatch.Frequency;
             if (leftMs > 2.0)
                 Thread.Sleep(1);
             else
@@ -166,7 +204,7 @@ public sealed partial class SceneViewerPanelControl
         finally
         {
             Volatile.Write(ref _tickPending, 0);
-            if (SceneSettings.UncappedFrameRate)
+            if (SceneSettings.UncappedFrameRate || OperatingSystem.IsLinux())
             {
                 // Uncapped: do NOT let the pacer post the next frame right away. Frames are posted at Normal priority, above Avalonia's Render / Input / Loaded jobs, so
                 // back-to-back frames (130+ per second) keep the UI thread permanently busy and starve layout, input and the UI composition: the counter says 130 fps

@@ -1,0 +1,15 @@
+{
+  "id": "spiderverse",
+  "name": "Spider-Verse Pop Print",
+  "description": "Stylized comic-film print with highlight halftone dots, shadow cross-hatching, CMYK chromatic split, and bold ink outlines.",
+  "category": "Stylize",
+  "shader": "spiderverse.hlsl",
+  "params": [
+    { "name": "Dot Scale",      "default": 55,  "min": 16, "max": 140, "step": 1, "decimals": 0 },
+    { "name": "Hatch Strength", "default": 65,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "CMYK Split",     "default": 45,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Outline",        "default": 85,  "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Saturation",     "default": 135, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",            "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "tiltshift",
+  "name": "Tilt-Shift",
+  "description": "Rotatable linear miniature depth-of-field blur with bokeh falloff and vibrant color pop.",
+  "category": "Blur",
+  "shader": "tiltshift.hlsl",
+  "params": [
+    { "name": "Blur Amount", "default": 55, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Focus Position", "default": 50, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Focus Band", "default": 22, "min": 2, "max": 80, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Angle", "default": 0, "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Falloff", "default": 45, "min": 5, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Saturation Pop", "default": 25, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast Pop", "default": 15, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

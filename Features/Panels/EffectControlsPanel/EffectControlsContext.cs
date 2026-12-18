@@ -1,10 +1,13 @@
 namespace SparkyEdit.EffectControlsPanel;
 
+using SparkyEdit.AssetPanel;
+using SparkyEdit.EffectsPanel;
 using SparkyEdit.Helpers;
 using SparkyEdit.TimelinePanel;
 using SparkyEdit.TimelinePanel.Core;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SparkyEdit.PlaybackPipeline.SceneComposition;
 
 // EFFECT CONTROLS PANEL: what the view shows.
@@ -38,10 +41,11 @@ public sealed record RowModel(
     bool HasDormantKeys = false, // at least one target keeps keys that are switched off (ignored, shown dimmed)
     bool AllAnimated = false, // EVERY clip that takes part has keyframing on (Animated is true when ANY has): the stopwatch switches all off, else all on
     bool Applies = true, // at least one clip that takes part has this parameter (the corner pin has 4 points on flat clips, 8 on clips with depth); false: the row is hidden
-    Components Shown = Components.All // the components of the row that are shown and editable: a 2D clip's Transform is 2D (position / anchor / scale X Y, rotation Z); the Z data stays stored
+    Components Shown = Components.All, // the components of the row that are shown and editable: a 2D clip's Transform is 2D (position / anchor / scale X Y, rotation Z); the Z data stays stored
+    Components Linked = Components.None // components a Link drives: Value shows the linked value and their fields are read-only
 );
 
-public sealed record SectionModel(EffectDef Def, EffectRef Ref, ToggleState Enabled, bool IsModified, IReadOnlyList<RowModel> Rows, bool HasKeys = false); // HasKeys: any target stores keys (active or dormant) in this effect
+public sealed record SectionModel(EffectDef Def, EffectRef Ref, ToggleState Enabled, bool IsModified, IReadOnlyList<RowModel> Rows, bool HasKeys = false, IReadOnlyList<RowModel>? ControlRows = null); // HasKeys: any target stores keys (active or dormant) in this effect
 
 public sealed record PanelModel(
     PanelMode Mode,
@@ -82,6 +86,9 @@ public sealed class EffectControlsContext : ISingleton<EffectControlsContext>
     /// <summary>Heights the user dragged value-graph tracks to (see <see cref="GraphKey"/>). UI state only: never saved, never in History.</summary>
     public Dictionary<string, double> GraphHeights { get; } = [];
 
+    /// <summary>When false (default), Effect Controls keeps the base clip duration and maps playhead clicks to base frames.</summary>
+    public bool FollowRampLength { get; set; }
+
     public double GetGraphHeight(EffectRef fx, string paramKey) =>
         GraphHeights.TryGetValue(GraphKey(fx, paramKey), out double h) ? h : DefaultGraphHeight;
 
@@ -115,7 +122,7 @@ public sealed class EffectControlsContext : ISingleton<EffectControlsContext>
 
 public static class ModelBuilder
 {
-    public static PanelModel Build(IReadOnlyList<Clip> targets, int playhead, EffectScrubSession? scrub, bool hasProject)
+    public static PanelModel Build(IReadOnlyList<Clip> targets, int playhead, EffectScrubSession? scrub, bool hasProject, bool followRampLength = false)
     {
         if (!hasProject)
             return Empty(PanelMode.NoProject, "No project open");
@@ -144,7 +151,17 @@ public static class ModelBuilder
             for (int i = 0; i < targets.Count && !any; i++)
                 any = def.AppliesToClip(targets[i]);
             if (any)
-                defs.Add(def);
+            {
+                if (ReferenceEquals(def, EffectRegistry.Custom))
+                {
+                    CustomAsset? ca = targets.Select(c => c.Asset as CustomAsset).FirstOrDefault(a => a?.Manifest != null);
+                    defs.Add(ca?.Manifest != null ? ca.Manifest.ToEffectDef() : def);
+                }
+                else
+                {
+                    defs.Add(def);
+                }
+            }
         }
 
         // The effects of the Effects panel the clips carry (after the built-in ones, in the library's order)
@@ -158,11 +175,18 @@ public static class ModelBuilder
         // ONE local time for everything: the playhead measured against the reference clip
         Clip reference = KeyAggregation.Reference(targets, playhead)!;
         int t = playhead - reference.Start;
+        int baseT = SpeedRamp.ResolvedBaseFrameAt(reference, t);
+        int laneT = followRampLength ? t : baseT;
 
         var sections = new List<SectionModel>(defs.Count);
         foreach (EffectDef def in defs)
         {
             EffectRef fx = def.Ref;
+            bool isRamp = string.Equals(fx.DefId, SpeedRamp.DefId, StringComparison.Ordinal);
+            int fxT = isRamp ? baseT : t;
+            Clip? rampRef = isRamp && SpeedRamp.TryGetActive(reference, out _) ? reference : null;
+            int? rampTimelinePlayhead = rampRef != null ? t : null;
+            Clip? projectClip = followRampLength ? rampRef : null;
 
             // Only the clips that support the effect take part in the section (the others are neither counted nor in conflict)
             List<Clip> voters = KeyAggregation.Voters(targets, fx, out bool canEdit);
@@ -189,13 +213,45 @@ public static class ModelBuilder
                     continue;
                 if (boneNames != null && p < boneNames.Length && !string.IsNullOrWhiteSpace(boneNames[p]))
                     param = param with { Label = boneNames[p] };
-                rows.Add(BuildRow(param, fx, voters, canEdit && !readOnly, t, scrub, scrubbed));
+                rows.Add(BuildRow(param, fx, voters, canEdit && !readOnly, fxT, scrub, scrubbed, projectClip, rampRef, rampTimelinePlayhead));
             }
 
-            sections.Add(new SectionModel(def, fx, enabled, modified, rows, hasKeys));
+            List<RowModel>? controlRows = null;
+            if (def.Library is { Controls.Count: > 0 } lib)
+            {
+                foreach (EffectControl control in lib.Controls)
+                {
+                    if (control.IsCurve)
+                    {
+                        if (def.FindParam(EffectData.ControlKey(control)) is not { } anchorParam)
+                            continue;
+                        RowModel rm = BuildRow(anchorParam with { Label = control.Label }, fx, voters, canEdit && !readOnly, fxT, scrub, scrubbed, projectClip, rampRef, rampTimelinePlayhead);
+                        bool anyOverridden = rm.IsOverridden;
+                        if (!anyOverridden)
+                        {
+                            IReadOnlyList<string> allKeys = EffectData.AllKeys(control);
+                            foreach (Clip clip in voters)
+                            {
+                                for (int k = 0; k < allKeys.Count && !anyOverridden; k++)
+                                    anyOverridden |= ClipEffects.IsOverridden(clip.Effects, fx, allKeys[k]);
+                            }
+                        }
+                        controlRows ??= new List<RowModel>(lib.Controls.Count);
+                        controlRows.Add(rm with { IsOverridden = anyOverridden });
+                    }
+                    else if (control.Type == EffectControl.Lut && control.Param.Length > 0 && def.FindParam(control.Param) is { } lutParam)
+                    {
+                        RowModel rm = BuildRow(lutParam with { Label = control.Label }, fx, voters, canEdit && !readOnly, fxT, scrub, scrubbed, projectClip, rampRef, rampTimelinePlayhead);
+                        controlRows ??= new List<RowModel>(lib.Controls.Count);
+                        controlRows.Add(rm);
+                    }
+                }
+            }
+
+            sections.Add(new SectionModel(def, fx, enabled, modified, rows, hasKeys, controlRows));
         }
 
-        return new PanelModel(PanelMode.Ready, title, subtitle, master, readOnly, sections, Math.Max(1, KeyAggregation.LongestDuration(targets)), t, reference.Start);
+        return new PanelModel(PanelMode.Ready, title, subtitle, master, readOnly, sections, Math.Max(1, KeyAggregation.LongestDuration(targets, followRampLength)), laneT, reference.Start);
     }
 
     private static RowModel BuildRow(
@@ -205,7 +261,10 @@ public static class ModelBuilder
         bool editable,
         int playhead, // LOCAL time
         EffectScrubSession? scrub,
-        HashSet<Clip>? scrubbed
+        HashSet<Clip>? scrubbed,
+        Clip? projectRampClip = null,
+        Clip? rampRef = null,
+        int? rampTimelinePlayhead = null
     )
     {
         Components used = ComponentsInfo.MaskOf(param.Kind);
@@ -235,12 +294,24 @@ public static class ModelBuilder
 
         ParamValue first = default;
         Components mixed = Components.None;
+        Components linked = Components.None;
         for (int i = 0; i < readers.Count; i++)
         {
             Clip clip = readers[i];
             ParamValue v = ClipEffects.Get(clip.Effects, fx, param.Key, LocalFrame(clip, playhead));
             if (scrubsThisRow && scrubbed!.Contains(clip))
                 v = param.Clamp(v.With(scrub!.Preview, scrub.Mask));
+            if (clip.Effects is { HasLinks: true })
+            {
+                // a Link reads in timeline time (the ramp's rows are otherwise on its base frames)
+                int linkFrame = LocalFrame(clip, rampTimelinePlayhead ?? playhead);
+                Components here = LinkResolver.LinkedComponents(clip, fx, param.Key, linkFrame, scrub);
+                if (here != Components.None)
+                {
+                    linked |= here;
+                    v = LinkResolver.Apply(clip, fx, param.Key, linkFrame, v, scrub);
+                }
+            }
 
             if (i == 0)
             {
@@ -271,9 +342,25 @@ public static class ModelBuilder
         {
             foreach (Keyframe k in keys)
             {
-                hasPrev |= k.Frame < playhead;
-                hasNext |= k.Frame > playhead;
+                if (rampRef != null && rampTimelinePlayhead is { } tlPlayhead)
+                {
+                    int tf = (int)Math.Round(SpeedRamp.BaseToTimelineFrame(rampRef, k.Frame));
+                    hasPrev |= tf < tlPlayhead;
+                    hasNext |= tf > tlPlayhead;
+                }
+                else
+                {
+                    hasPrev |= k.Frame < playhead;
+                    hasNext |= k.Frame > playhead;
+                }
             }
+        }
+        if (projectRampClip != null && keys.Count > 0)
+        {
+            var projected = new Keyframe[keys.Count];
+            for (int i = 0; i < keys.Count; i++)
+                projected[i] = keys[i] with { Frame = (int)Math.Round(SpeedRamp.BaseToTimelineFrame(projectRampClip, keys[i].Frame)) };
+            keys = projected;
         }
 
         bool rowEnabled = editable;
@@ -287,9 +374,9 @@ public static class ModelBuilder
 
         bool applies = voters.Count == 0;
         foreach (Clip clip in voters)
-            applies |= param.AppliesToClip(clip) && param.IsShownFor(clip);
+            applies |= param.AppliesToClip(clip) && param.IsShownFor(clip, LocalFrame(clip, playhead)) && SpeedRamp.ParamAppliesTo(fx, param.Key, clip);
 
-        return new RowModel(param, first, mixed, overridden, rowEnabled, anyAnimated, keyHere, hasPrev, hasNext, keys, dormant, allAnimated, applies, ShownComponents(param, fx, voters, used));
+        return new RowModel(param, first, mixed, overridden, rowEnabled, anyAnimated, keyHere, hasPrev, hasNext, keys, dormant, allAnimated, applies, ShownComponents(param, fx, voters, used), linked);
     }
 
     /// <summary>
@@ -340,7 +427,7 @@ public static class ModelBuilder
     }
 
     /// <summary>Local time t, held inside the clip (a clip shorter than t shows its last frame).</summary>
-    private static int LocalFrame(Clip clip, int t) => Math.Clamp(t, 0, Math.Max(0, clip.Duration - 1));
+    private static int LocalFrame(Clip clip, int t) => Math.Clamp(t, 0, Math.Max(0, SpeedRamp.KeyDurationOf(clip) - 1));
 
     private static PanelModel Empty(PanelMode mode, string message) => new(mode, string.Empty, message, ToggleState.On, true, []);
 

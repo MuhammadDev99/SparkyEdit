@@ -1,0 +1,70 @@
+{
+  "id": "velvetglow",
+  "name": "Velvet Glamour Soften",
+  "description": "Classic Hollywood portrait softening that blooms highlights smoothly while keeping fine edges crisp.",
+  "category": "Light",
+  "shader": "velvetglow.hlsl",
+  "passes": [
+    {
+      "name": "soft",
+      "entry": "Soft",
+      "scale": 0.5,
+      "input": "source",
+      "format": "r11g11b10f"
+    },
+    {
+      "name": "blur",
+      "entry": "Blur",
+      "scale": 0.25,
+      "input": "soft",
+      "format": "r11g11b10f"
+    },
+    {
+      "name": "final",
+      "entry": "Final",
+      "scale": 1.0,
+      "input": "source",
+      "extra": [
+        "blur"
+      ]
+    }
+  ],
+  "params": [
+    {
+      "name": "Glow",
+      "default": 75,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Spread",
+      "default": 120,
+      "min": 25,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Warmth",
+      "default": 20,
+      "min": -50,
+      "max": 50,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

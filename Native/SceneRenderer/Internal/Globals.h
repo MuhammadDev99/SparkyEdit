@@ -16,24 +16,28 @@ struct D12Global
     bool                                  Ready = false;
     RefCntAutoPtr<IRenderDevice>          Device;
     RefCntAutoPtr<IDeviceContext>         Ctx;
+#ifdef _WIN32
     RefCntAutoPtr<IRenderDeviceD3D12>     Dev12;
     Microsoft::WRL::ComPtr<ID3D12Fence>   Producer;        // the decoder's fence (opened from its shared handle): signalled after every converted picture
     Microsoft::WRL::ComPtr<ID3D12Fence>   Consumer;        // ours (shared): signalled after every frame that read decoder pictures
     HANDLE                                ConsumerHandle = nullptr;
+#endif
     uint64_t                              ConsumerValue  = 0;   // last value signalled on Consumer
     std::atomic<uint64_t>                 LastSignalled{0};     // the same, readable from any thread (SR_LastConsumerValue)
 
     void Reset()
     {
         Ready = false;
+#ifdef _WIN32
         Dev12.Release();
-        Ctx.Release();
-        Device.Release();
         Producer.Reset();
         Consumer.Reset();
         if (ConsumerHandle)
             CloseHandle(ConsumerHandle);
         ConsumerHandle = nullptr;
+#endif
+        Ctx.Release();
+        Device.Release();
         ConsumerValue  = 0;
         LastSignalled.store(0);
     }
@@ -47,5 +51,7 @@ extern std::atomic<int> g_bsHighQuality; // -1 (default) = follow the RTX shadow
 extern std::atomic<int> g_bsFoliage;   // 1 = leaves and grass cast bulb shadows
 extern std::atomic<int> g_bsRays;         // rays per pixel and bulb (1..4): more = smoother soft shadows
 extern std::atomic<int> g_contactHardening; // 1 = the sun's shadow edge stays sharp where it touches its caster (see kMaskUpCS); SR_SetContactHardeningShadows
+extern std::atomic<int> g_sunShadowType;    // 0 = RaytracedShadows, 1 = NormalShadows (SR_SetShadowTypes)
+extern std::atomic<int> g_lightShadowType;  // 0 = RaytracedShadows, 1 = NormalShadows (SR_SetShadowTypes)
 extern std::atomic<uint64_t> g_lastSceneViewActiveNs; // timestamp (SparkyPerf::NowNs) of the last dynamic Scene Viewer frame, so a secondary preview window can step down while interacting
 

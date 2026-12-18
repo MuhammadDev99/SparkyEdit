@@ -364,12 +364,27 @@ public partial class ClipOperations : IClipOperations
                 if (effectiveDelta < 0)
                     hasExpansion = true;
 
-                clip.Start += effectiveDelta;
-                clip.Duration -= effectiveDelta;
-                clip.SourceIn = Math.Max(
-                    0,
-                    clip.SourceIn + (int)Math.Round(effectiveDelta * clip.Speed)
-                );
+                if (SpeedRamp.TryGetActive(clip, out EffectInstance rampInst))
+                {
+                    int oldSpan = SpeedRamp.GetStoredSourceSpan(rampInst);
+                    double baseDelta = SpeedRamp.TimelineToBaseFrame(rampInst, effectiveDelta);
+                    int consumed = (int)Math.Round(SpeedRamp.SourceOffsetAt(clip, rampInst, effectiveDelta));
+                    clip.Start += effectiveDelta;
+                    clip.Duration -= effectiveDelta;
+                    clip.SourceIn = Math.Max(0, clip.SourceIn + consumed);
+                    int newSpan = Math.Max(1, (oldSpan > 0 ? oldSpan : clip.SourceDuration) - consumed);
+                    SpeedRampTimeline.SetSourceSpan(clip, rampInst.Ref, newSpan);
+                    SpeedRampTimeline.ShiftSpeedKeys(clip, rampInst.Ref, -(int)Math.Round(baseDelta));
+                }
+                else
+                {
+                    clip.Start += effectiveDelta;
+                    clip.Duration -= effectiveDelta;
+                    clip.SourceIn = Math.Max(
+                        0,
+                        clip.SourceIn + (int)Math.Round(effectiveDelta * clip.Speed)
+                    );
+                }
             }
             else
             {
@@ -390,6 +405,11 @@ public partial class ClipOperations : IClipOperations
                     hasExpansion = true;
 
                 clip.Duration += effectiveDelta;
+                if (SpeedRamp.TryGetActive(clip, out EffectInstance rampInst))
+                {
+                    int newSpan = Math.Max(1, (int)Math.Round(SpeedRamp.SourceOffsetAt(clip, rampInst, clip.Duration)));
+                    SpeedRampTimeline.SetSourceSpan(clip, rampInst.Ref, newSpan);
+                }
             }
         }
 

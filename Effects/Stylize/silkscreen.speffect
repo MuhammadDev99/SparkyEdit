@@ -1,0 +1,57 @@
+{
+  "id": "silkscreen",
+  "name": "Warhol Pop Silkscreen",
+  "description": "Bold 4-tone pop-art silkscreen with vibrant customizable screen inks.",
+  "category": "Stylize",
+  "shader": "silkscreen.hlsl",
+  "params": [
+    {
+      "name": "Color 1",
+      "type": "color",
+      "default": [
+        0.1,
+        0.08,
+        0.25,
+        1.0
+      ]
+    },
+    {
+      "name": "Color 2",
+      "type": "color",
+      "default": [
+        0.95,
+        0.15,
+        0.55,
+        1.0
+      ]
+    },
+    {
+      "name": "Color 3",
+      "type": "color",
+      "default": [
+        0.12,
+        0.88,
+        0.92,
+        1.0
+      ]
+    },
+    {
+      "name": "Contrast",
+      "default": 120,
+      "min": 50,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

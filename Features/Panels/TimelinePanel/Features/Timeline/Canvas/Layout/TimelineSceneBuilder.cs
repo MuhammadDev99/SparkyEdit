@@ -14,7 +14,7 @@ public struct GpuItemInstance
     public Vector4 HeaderColor; // R, G, B, A
     public Vector4 ItemState;   // x: SelectMode, y: EdgeHover + framesPerTile*10, z: ItemType, w: SpeedPct
     public Vector4 Display;     // x: Opacity, y: TitleWidth, z: TitleSlot, w: Flags
-    public Vector4 Media;       // x: ThumbnailAspect (w/h), yzw reserved (Columns, Rows, ...)
+    public Vector4 Media;       // thumbnail clip: x = tile aspect (w/h), y = texture array layer of its sheet (exact as a float, so there is no 32-layer ceiling); waveform clip: x = lane mode, y = row, z = first column, w = column count
 }
 
 /// <summary>
@@ -592,6 +592,7 @@ public static class TimelineSceneBuilder
             if (!trackEnabled) flags |= 16;
             if (trackLocked) flags |= 32;
             if (!c.FxEnabled) flags |= 64;
+            if (SparkyEdit.TimelinePanel.Core.SpeedRamp.TryGetWarp(c, out _)) flags |= 1 << 23; // an adjustment layer with a Speed Ramp (time warp badge)
             if (c.IsViewLocked) flags |= 1 << 22; // (bits 11..21 hold the filmstrip tile and the media slot, added below)
 
             bool canShowVisuals = clipPixelWidth >= (28.0f * dpi);
@@ -643,8 +644,8 @@ public static class TimelineSceneBuilder
             bool laneOnScreen = viewportHeightPx <= 0.0f
                 || (clipTopPx + clipHeightPx > rulerHeightPx && clipTopPx < viewportHeightPx);
 
-            int mediaSlot = 0;
             float tileAspect = 0f; // 0 => shader falls back to 16:9
+            // Media.y: the waveform row of an audio clip, or the texture array layer of a thumbnail clip's sheet (a clip is never both)
             float waveRow = 0f, waveFirstCol = 0f, waveCols = 0f;
             string? wavePath = c.Type is ClipType.Audio or ClipType.Sequence ? WavePathOf(cv, sequenceWavePaths) : null;
             if (wavePath != null)
@@ -726,13 +727,12 @@ public static class TimelineSceneBuilder
                         flags |= 512;
                     if (useFilmstripSheet)
                         flags |= 1024;
-                    mediaSlot = tSlot;
+                    waveRow = tSlot;
                     tileAspect = resolveThumbAspect?.Invoke(visualPath) ?? 0f;
                 }
             }
 
-            flags |= ((tileIndex & 63) << 11);
-            flags |= ((mediaSlot & 31) << 17);
+            flags |= ((tileIndex & 63) << 11); // bits 17..21 are free again: the sheet layer travels in Media.y now
 
             // Pack framesPerTile (IntervalSeconds * fps) into edgeVal (base 10)
             int framesPerTile = (int)Math.Max(1, Math.Round((cv.Filmstrip?.IntervalSeconds ?? 2.0f) * fps));
@@ -976,9 +976,9 @@ public static class TimelineSceneBuilder
 
             float itemType = tr.Type switch
             {
-                TransitionType.Head => 11.0f,
-                TransitionType.Tail => 12.0f,
-                _ => 10.0f,
+                TransitionType.Head => 21.0f,
+                TransitionType.Tail => 22.0f,
+                _ => 20.0f,
             };
 
             float statusVal =
@@ -1569,6 +1569,7 @@ public static class TimelineSceneBuilder
                 ClipType.Project => LabelColor.Indigo,
                 ClipType.Vector => LabelColor.Lime,
                 ClipType.Particles => LabelColor.Emerald,
+                ClipType.Custom => LabelColor.Magenta,
                 _ => LabelColor.Blue,
             };
 

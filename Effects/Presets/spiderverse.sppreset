@@ -1,0 +1,28 @@
+{
+  "id": "spiderverse",
+  "name": "Spider-Verse 12fps",
+  "description": "Stylized 12 fps animated comic look: Posterize Time (12 fps) + Cartoon + Halftone.",
+  "effects": [
+    {
+      "id": "fx.posterizetime",
+      "params": [
+        { "key": "fps", "value": 12 },
+        { "key": "phase", "value": 0 }
+      ]
+    },
+    {
+      "id": "fx.cartoon",
+      "params": [
+        { "key": "levels", "value": 6 },
+        { "key": "edgestrength", "value": 65 }
+      ]
+    },
+    {
+      "id": "fx.halftone",
+      "params": [
+        { "key": "size", "value": 14 },
+        { "key": "strength", "value": 25 }
+      ]
+    }
+  ]
+}

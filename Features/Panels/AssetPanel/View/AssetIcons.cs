@@ -171,6 +171,16 @@ internal static class AssetIcons
         g.DrawEllipse(c, null, new Point(8, 17), 2.2, 2.2);
     }
 
+    /// <summary>Two squares joined by a pivot dot: a shared transform (clips that move as one).</summary>
+    public static void SharedTransform(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.8);
+        g.DrawRectangle(null, p, new Rect(3, 3.5, 8, 8), 1.5, 1.5);
+        g.DrawRectangle(null, p, new Rect(13, 12.5, 8, 8), 1.5, 1.5);
+        L(g, p, 11, 11.5, 13, 12.5);
+        g.DrawEllipse(c, null, new Point(12, 12), 1.8, 1.8);
+    }
+
     /// <summary>Two staggered bars of a timeline: sequences.</summary>
     public static void Sequence(DrawingContext g, IBrush c)
     {
@@ -325,6 +335,8 @@ internal static class AssetIcons
         AssetType.Transition => Sequence,
         AssetType.Project => Sequence,
         AssetType.EditedClip => EditedClip,
+        AssetType.SharedTransform => SharedTransform,
+        AssetType.Material => Sphere,
         _ => All,
     };
 }

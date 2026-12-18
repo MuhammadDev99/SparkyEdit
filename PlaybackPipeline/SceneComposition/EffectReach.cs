@@ -80,6 +80,16 @@ public static class EffectReach
         ["outline"]    = (v, a) => { int pos = (int)(v[5] + 0.5f); double w = Math.Max(v[4], 0f) / 100.0; double r = pos == 0 ? w : pos == 2 ? 0.5 * w : 0.0; return (r, r * a); },
         // Radius (0), Repeat Edges (1): with Repeat Edges ON the picture keeps its own edge (blur.hlsl returns nothing in the room), with it OFF the blur fades out past the picture
         ["blur"]       = (v, a) => v[1] > 0.5f ? (0.0, 0.0) : (Math.Max(v[0], 0f) / 100.0, Math.Max(v[0], 0f) / 100.0 * a),
+        // Threshold (0), Radius (1), Intensity (2), Falloff (3), Anamorphic (4), Saturation (5), Chromatic (6): wide atmospheric pyramid + anamorphic horizontal stretch
+        ["glow"]       = (v, a) => { double r = Math.Max(v[1], 0f) / 100.0; if (r < 0.001) return (0.0, 0.0); double falloff = Math.Clamp(v[3] / 100.0, 0.0, 1.0); double anam = Math.Clamp(v[4] / 100.0, 0.0, 1.0); double tail = 2.2 + 1.4 * falloff; return (r * tail * (1.0 + 1.8 * anam), r * tail * (1.0 - 0.55 * anam) * a); },
+        // Intensity (0), Length (1), Threshold (2), Falloff (3), Source (4..5), Warmth (6): rays shoot out past the picture by a fraction of Length
+        ["godrays"]    = (v, a) => { double len = Math.Clamp(v[1], 0f, 100f) / 100.0 * 0.45; return len < 0.002 ? (0.0, 0.0) : (len, len * a); },
+        // Amount (0), Angle (1), Bias (2), Repeat Edges (3): when Repeat Edges is OFF, spills along the blur direction
+        ["directionalblur"] = (v, a) => { if (v[3] > 0.5f) return (0.0, 0.0); double amt = Math.Max(v[0], 0f) / 100.0; double rad = v[1] * Math.PI / 180.0; return (amt * Math.Abs(Math.Cos(rad)), amt * Math.Abs(Math.Sin(rad)) * a); },
+        // Amount (0), Scale (1), Complexity (2), Speed (3), Edge Mode (4): animated curl/fBm displacement
+        ["turbulentdisplace"] = (v, a) => { double amt = Math.Max(v[0], 0f) / 100.0 * 0.15; return amt < 0.001 ? (0.0, 0.0) : (amt, amt * a); },
+        // Glow Radius (0), Thickness (1), Intensity (2), Turbulence (3), Speed (4), Hue (5), Core Heat (6): plasma edge glow
+        ["energyoutline"] = (v, a) => { double r = Math.Max(v[0], 0f) / 100.0 * 2.5; return r < 0.002 ? (0.0, 0.0) : (r, r * a); },
     };
 
     /// <summary>Room for a copy of the picture shifted <paramref name="distance"/> (picture widths) along <paramref name="degrees"/> (0 = up, clockwise) and softened by <paramref name="soft"/> (picture widths).</summary>

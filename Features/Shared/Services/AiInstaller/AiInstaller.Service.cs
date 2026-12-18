@@ -5,6 +5,7 @@ using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -24,7 +25,10 @@ public sealed class AiInstallService : ISingleton<AiInstallService>
 {
     public static AiInstallService Instance { get; } = new();
 
-    private const string UvDownloadUrl = "https://github.com/astral-sh/uv/releases/download/0.8.18/uv-x86_64-pc-windows-msvc.zip";
+    private static string UvDownloadUrl => OperatingSystem.IsWindows()
+        ? "https://github.com/astral-sh/uv/releases/download/0.8.18/uv-x86_64-pc-windows-msvc.zip"
+        : "https://github.com/astral-sh/uv/releases/download/0.8.18/uv-x86_64-unknown-linux-gnu.tar.gz";
+    private const string VcRedistUrl = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
     private const string ReceiptFileName = "installed.json";
 
     private static readonly JsonSerializerSettings ReceiptJson = new()
@@ -195,7 +199,7 @@ public sealed class AiInstallService : ISingleton<AiInstallService>
 
         string toolDir = ToolDir(root, id);
         string receiptPath = Path.Combine(toolDir, ReceiptFileName);
-        string py = Path.Combine(toolDir, ".venv", "Scripts", "python.exe");
+        string py = SparkyPaths.VenvPythonPath(Path.Combine(toolDir, ".venv"));
         string repo = spec.UsesRepoDir ? Path.Combine(toolDir, "repo") : toolDir;
 
         if (!File.Exists(receiptPath) || !File.Exists(py) || !Directory.Exists(repo))
@@ -250,10 +254,13 @@ public sealed class AiInstallService : ISingleton<AiInstallService>
         psi.Environment["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1";
         psi.Environment["CUDA_MODULE_LOADING"] = "LAZY";
         psi.Environment["HF_HOME"] = hfCache;
+        ApplyHfTokenFallback(psi, hfCache);
         psi.Environment["TORCH_HOME"] = torchCache;
         psi.Environment["MODELSCOPE_CACHE"] = msCache;
         psi.Environment["TMP"] = tmpDir;
         psi.Environment["TEMP"] = tmpDir;
+
+        GpuCatalog.ApplyAiGpu(psi); // Settings > Graphics > AI GPU
     }
 
     public void StartInstall(string id, bool isRepair = false)
@@ -660,13 +667,16 @@ public sealed class AiInstallService : ISingleton<AiInstallService>
 
             string toolDir = ToolDir(root, id);
             string venvDir = Path.Combine(toolDir, ".venv");
-            string venvPython = Path.Combine(venvDir, "Scripts", "python.exe");
+            string venvPython = SparkyPaths.VenvPythonPath(venvDir);
             string repoDir = spec.UsesRepoDir ? Path.Combine(toolDir, "repo") : toolDir;
             tempRoot = Path.Combine(toolDir, ".sparky_tmp");
             Directory.CreateDirectory(toolDir);
             Directory.CreateDirectory(tempRoot);
 
             log.WriteLine($"Hardware: status={hw.Status}, gpu='{hw.GpuName}', vram={hw.VramGb:0.0}GB, profile={hw.Profile}");
+
+            // Step 0: Ensure Microsoft Visual C++ Runtime on Windows (no-op on Linux)
+            await EnsureVcRuntimeAsync(root, id, log, ct).ConfigureAwait(false);
 
             // Step 1: Ensure uv.exe (0% -> 8%)
             string uvExe = await EnsureUvAsync(root, id, log, ct).ConfigureAwait(false);
@@ -908,9 +918,95 @@ public sealed class AiInstallService : ISingleton<AiInstallService>
         }
     }
 
+    private async Task EnsureVcRuntimeAsync(string root, string id, StreamWriter log, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows() || AiHardwareProbe.IsVcRuntimeInstalled())
+            return;
+
+        string bundledRedist = Path.Combine(AppContext.BaseDirectory, "redist", "vc_redist.x64.exe");
+        string bundledRoot = Path.Combine(AppContext.BaseDirectory, "vc_redist.x64.exe");
+        string installerPath;
+
+        if (File.Exists(bundledRedist))
+        {
+            installerPath = bundledRedist;
+            log.WriteLine($"Using bundled VC++ Redistributable: {installerPath}");
+        }
+        else if (File.Exists(bundledRoot))
+        {
+            installerPath = bundledRoot;
+            log.WriteLine($"Using bundled VC++ Redistributable: {installerPath}");
+        }
+        else
+        {
+            string redistCacheDir = Path.Combine(root, "cache", "redist");
+            Directory.CreateDirectory(redistCacheDir);
+            installerPath = Path.Combine(redistCacheDir, "vc_redist.x64.exe");
+
+            bool needsDownload = !File.Exists(installerPath) || new FileInfo(installerPath).Length < 1_000_000;
+            if (needsDownload)
+            {
+                UpdateProgress(id, 0.01, "Downloading Microsoft Visual C++ Runtime...");
+                log.WriteLine($"Downloading VC++ Redistributable from {VcRedistUrl}...");
+                await DownloadFileAsync(
+                    VcRedistUrl,
+                    installerPath,
+                    p => UpdateProgress(id, 0.01 + (0.02 * p), "Downloading Microsoft Visual C++ Runtime..."),
+                    ct).ConfigureAwait(false);
+            }
+            else
+            {
+                log.WriteLine($"Using cached VC++ Redistributable: {installerPath}");
+            }
+        }
+
+        UpdateProgress(id, 0.03, "Installing Microsoft Visual C++ Runtime...");
+        const string args = "/install /quiet /norestart";
+        log.WriteLine($"> \"{installerPath}\" {args}");
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = installerPath,
+            Arguments = args,
+            UseShellExecute = true,
+            Verb = "runas",
+            CreateNoWindow = true,
+        };
+
+        Process? proc;
+        try
+        {
+            proc = Process.Start(psi);
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            throw new InvalidOperationException(
+                "Administrator permission is required to install the Microsoft Visual C++ Runtime. Click Install again and approve the prompt.",
+                ex);
+        }
+
+        if (proc == null)
+            throw new InvalidOperationException("Failed to launch Microsoft Visual C++ Runtime installer.");
+
+        using (proc)
+        {
+            lock (_gate)
+                _activeProc = proc;
+
+            using CancellationTokenRegistration reg = ct.Register(() => KillProcessTree(proc));
+            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+
+            log.WriteLine($"VC++ Redistributable installer exited with code {proc.ExitCode}.");
+            if (proc.ExitCode is not (0 or 1638 or 3010) && !AiHardwareProbe.IsVcRuntimeInstalled())
+                throw new InvalidOperationException($"Microsoft Visual C++ Runtime installer exited with code {proc.ExitCode}. Open the log for details.");
+        }
+    }
+
     private async Task<string> EnsureUvAsync(string root, string id, StreamWriter log, CancellationToken ct)
     {
-        string bundled = Path.Combine(AppContext.BaseDirectory, "uv", "uv.exe");
+        string exeName = OperatingSystem.IsWindows() ? "uv.exe" : "uv";
+        string bundled = Path.Combine(AppContext.BaseDirectory, "uv", exeName);
         if (File.Exists(bundled))
         {
             log.WriteLine($"Using bundled uv: {bundled}");
@@ -919,37 +1015,94 @@ public sealed class AiInstallService : ISingleton<AiInstallService>
 
         string binDir = Path.Combine(root, "bin");
         Directory.CreateDirectory(binDir);
-        string localUv = Path.Combine(binDir, "uv.exe");
+        string localUv = Path.Combine(binDir, exeName);
         if (File.Exists(localUv))
         {
             log.WriteLine($"Using cached uv: {localUv}");
             return localUv;
         }
 
-        UpdateProgress(id, 0.02, "Downloading package manager (uv)...");
-        string zipPath = Path.Combine(binDir, $"uv_{Guid.NewGuid():N}.zip");
-        string tmpExe = Path.Combine(binDir, $"uv_{Guid.NewGuid():N}.exe.tmp");
+        if (!OperatingSystem.IsWindows())
+        {
+            string? pathEnv = Environment.GetEnvironmentVariable("PATH");
+            if (!string.IsNullOrEmpty(pathEnv))
+            {
+                foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string candidate = Path.Combine(dir.Trim('"'), exeName);
+                    if (File.Exists(candidate))
+                    {
+                        log.WriteLine($"Using system uv: {candidate}");
+                        return candidate;
+                    }
+                }
+            }
+        }
 
+        UpdateProgress(id, 0.02, "Downloading package manager (uv)...");
+        if (OperatingSystem.IsWindows())
+        {
+            string zipPath = Path.Combine(binDir, $"uv_{Guid.NewGuid():N}.zip");
+            string tmpExe = Path.Combine(binDir, $"uv_{Guid.NewGuid():N}.exe.tmp");
+
+            try
+            {
+                await DownloadFileAsync(UvDownloadUrl, zipPath, p =>
+                    UpdateProgress(id, 0.02 + (0.05 * p), "Downloading package manager (uv)..."), ct).ConfigureAwait(false);
+
+                using ZipArchive archive = ZipFile.OpenRead(zipPath);
+                ZipArchiveEntry? entry = archive.Entries.FirstOrDefault(e =>
+                    string.Equals(Path.GetFileName(e.FullName), "uv.exe", StringComparison.OrdinalIgnoreCase));
+                if (entry == null)
+                    throw new InvalidDataException("Downloaded uv archive did not contain uv.exe.");
+
+                entry.ExtractToFile(tmpExe, overwrite: true);
+                File.Move(tmpExe, localUv, overwrite: true);
+                log.WriteLine($"Downloaded uv to: {localUv}");
+                return localUv;
+            }
+            finally
+            {
+                try { if (File.Exists(zipPath)) File.Delete(zipPath); } catch { }
+                try { if (File.Exists(tmpExe)) File.Delete(tmpExe); } catch { }
+            }
+        }
+
+        string tarPath = Path.Combine(binDir, $"uv_{Guid.NewGuid():N}.tar.gz");
         try
         {
-            await DownloadFileAsync(UvDownloadUrl, zipPath, p =>
+            await DownloadFileAsync(UvDownloadUrl, tarPath, p =>
                 UpdateProgress(id, 0.02 + (0.05 * p), "Downloading package manager (uv)..."), ct).ConfigureAwait(false);
 
-            using ZipArchive archive = ZipFile.OpenRead(zipPath);
-            ZipArchiveEntry? entry = archive.Entries.FirstOrDefault(e =>
-                string.Equals(Path.GetFileName(e.FullName), "uv.exe", StringComparison.OrdinalIgnoreCase));
-            if (entry == null)
-                throw new InvalidDataException("Downloaded uv archive did not contain uv.exe.");
+            var psi = new ProcessStartInfo("tar")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            psi.ArgumentList.Add("-xzf");
+            psi.ArgumentList.Add(tarPath);
+            psi.ArgumentList.Add("-C");
+            psi.ArgumentList.Add(binDir);
+            psi.ArgumentList.Add("--strip-components=1");
+            psi.ArgumentList.Add("--wildcards");
+            psi.ArgumentList.Add("*/uv");
+            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Could not run tar to extract uv.");
+            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+            if (proc.ExitCode != 0 || !File.Exists(localUv))
+                throw new InvalidDataException("Downloaded uv archive did not contain uv.");
 
-            entry.ExtractToFile(tmpExe, overwrite: true);
-            File.Move(tmpExe, localUv, overwrite: true);
+            File.SetUnixFileMode(localUv,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
             log.WriteLine($"Downloaded uv to: {localUv}");
             return localUv;
         }
         finally
         {
-            try { if (File.Exists(zipPath)) File.Delete(zipPath); } catch { }
-            try { if (File.Exists(tmpExe)) File.Delete(tmpExe); } catch { }
+            try { if (File.Exists(tarPath)) File.Delete(tarPath); } catch { }
         }
     }
 
@@ -1175,10 +1328,27 @@ public sealed class AiInstallService : ISingleton<AiInstallService>
         psi.Environment["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1";
         psi.Environment["CUDA_MODULE_LOADING"] = "LAZY";
         psi.Environment["HF_HOME"] = hfCache;
+        ApplyHfTokenFallback(psi, hfCache);
         psi.Environment["TORCH_HOME"] = torchCache;
         psi.Environment["MODELSCOPE_CACHE"] = msCache;
         psi.Environment["TMP"] = tmpDir;
         psi.Environment["TEMP"] = tmpDir;
+    }
+
+    private static void ApplyHfTokenFallback(ProcessStartInfo psi, string hfCache)
+    {
+        bool hasToken = psi.Environment.TryGetValue("HF_TOKEN", out string? t) && !string.IsNullOrWhiteSpace(t);
+        bool hasTokenPath = psi.Environment.TryGetValue("HF_TOKEN_PATH", out string? tp) && !string.IsNullOrWhiteSpace(tp);
+        if (hasToken || hasTokenPath || File.Exists(Path.Combine(hfCache, "token")))
+            return;
+
+        string defaultTokenPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".cache",
+            "huggingface",
+            "token");
+        if (File.Exists(defaultTokenPath))
+            psi.Environment["HF_TOKEN_PATH"] = defaultTokenPath;
     }
 
     private static async Task PumpTextStreamAsync(StreamReader reader, StreamWriter log, Action<string>? onLine)
@@ -1307,6 +1477,7 @@ public sealed class AiInstallService : ISingleton<AiInstallService>
             ["repo_dir"] = spec.UsesRepoDir ? repoDir : toolDir,
             ["sys_paths"] = sysPaths,
             ["required_files"] = reqFiles,
+            ["setup_code"] = spec.PostInstallCode ?? string.Empty,
             ["code"] = spec.SmokeTestCode,
             ["expect_cuda"] = expectCuda,
         };
@@ -1476,7 +1647,7 @@ public sealed class AiInstallService : ISingleton<AiInstallService>
             return null;
         string toolDir = ToolDir(root, spec.Id);
         string receiptPath = Path.Combine(toolDir, ReceiptFileName);
-        string py = Path.Combine(toolDir, ".venv", "Scripts", "python.exe");
+        string py = SparkyPaths.VenvPythonPath(Path.Combine(toolDir, ".venv"));
         string workDir = spec.UsesRepoDir ? Path.Combine(toolDir, "repo") : toolDir;
 
         if (!File.Exists(receiptPath) || !File.Exists(py) || !Directory.Exists(workDir))
@@ -1638,7 +1809,7 @@ public sealed class AiInstallService : ISingleton<AiInstallService>
     private static string FormatBytes(long bytes)
     {
         if (bytes >= 1024L * 1024 * 1024)
-            return $"{bytes / (1024.0 * 1024.0 * 1024.0):0.2} GB";
+            return $"{bytes / (1024.0 * 1024.0 * 1024.0):0.00} GB";
         if (bytes >= 1024L * 1024)
             return $"{bytes / (1024.0 * 1024.0):0.0} MB";
         if (bytes >= 1024L)

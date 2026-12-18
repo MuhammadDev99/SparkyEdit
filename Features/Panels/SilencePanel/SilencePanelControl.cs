@@ -28,7 +28,7 @@ using TlClip = SparkyEdit.TimelinePanel.Core.Clip;
 using TlTimeline = SparkyEdit.TimelinePanel.Core.Timeline;
 
 /// <summary>
-/// The Silence panel (a tab of <c>LeftPanelHost</c>): select audio clips on the timeline, drag the sliders (threshold, shortest silence, padding,
+/// The Silence panel (a tab of <c>ToolPanels</c>): select audio clips on the timeline, drag the sliders (threshold, shortest silence, padding,
 /// shortest sound) and press Trim. The graph shows what would be removed while you drag. Trimming cuts every selected clip (and the video linked to it)
 /// at the silences and deletes them, optionally closing the gaps, as one undo step.
 /// </summary>

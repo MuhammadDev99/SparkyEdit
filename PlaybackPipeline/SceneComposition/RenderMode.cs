@@ -9,9 +9,9 @@ using System;
 ///     decided ONLY by the distance from the camera (far first), never by the track it sits on.
 ///   - 2D: the clip has nothing to do with the 3D scene. It is drawn flat (orthographic, every Z value is ignored although it stays stored) on top of
 ///     everything 3D, and the track decides who is drawn over whom (a higher track is on top).
-/// Video, image and text clips choose with the Transform effect's "3D" switch (default: 2D). Built-in 3D objects are always 3D. A SEQUENCE clip is always 3D
-/// too (and has no switch): its Transform carries the full 3D controls and is applied in full to everything inside it, so it can hold 2D and 3D clips alike,
-/// whereas a 2D sequence could not move 3D clips in depth. Vector is a flat 2D layer.
+/// Video, image, text, project and sequence clips choose with the Transform effect's "3D" switch (default: 2D). Built-in 3D objects are always 3D.
+/// A 2D sequence renders into one flat picture (like a video / project) so transitions and effects treat it as one piece; switched to 3D,
+/// its Transform is applied in full to everything inside it in the outer 3D scene (and it cannot take transitions). Vector is a flat 2D layer.
 /// An AUDIO clip has the same switch, but it is never part of the picture (<see cref="IsThreeD(Clip, int)"/> stays false for it): switched on, it is a speaker
 /// standing in the 3D room at the Transform's Position, facing its Rotation, and its sound is ray traced (see <see cref="IsThreeDSound(Clip, int)"/>).
 /// </summary>
@@ -25,10 +25,10 @@ public static class RenderMode
     /// <summary>Whether the clip is 3D at this clip-local frame.</summary>
     public static bool IsThreeD(Clip clip, int localFrame)
     {
-        if (clip.Type is ClipType.ThreeD or ClipType.Sequence)
+        if (clip.Type == ClipType.ThreeD)
             return true;
 
-        if (clip.Type is not (ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Text or ClipType.Particles))
+        if (clip.Type is not (ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Custom))
             return false;
 
         return ClipEffects.Get(clip.Effects, EffectRegistry.Transform.Ref, ParamKey, Math.Max(0, localFrame)).AsBool;
@@ -42,7 +42,7 @@ public static class RenderMode
     /// </summary>
     public static bool IsTrackOrdered(Clip clip, int localFrame)
     {
-        if (clip.Type is not (ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Text or ClipType.Particles or ClipType.ThreeD))
+        if (clip.Type is not (ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.ThreeD))
             return false;
 
         return ClipEffects.Get(clip.Effects, EffectRegistry.Transform.Ref, TrackOrderKey, Math.Max(0, localFrame)).AsBool;

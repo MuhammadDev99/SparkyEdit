@@ -1037,6 +1037,8 @@ void SRRenderer::PrepareChainPasses()
                         f.Pod(d.FxIds[fx]);
                         f.Pod((uint8_t)(res[pi].Kept.test(k) ? 1 : 0));
                         f.Bytes(d.FxParams[fx], sizeof(float) * (size_t)kFxFloats);
+                        if (d.FxExt)
+                            f.Bytes(d.FxExt->V[fx], sizeof(float) * (size_t)kFxExtFloats); // extended parameters: a new value is a new picture
                         if (d.FxMasks)
                             f.Bytes(d.FxMasks->M[fx], sizeof(float) * (size_t)kMaskFloats);
                         animated |= FxClassOf(d.FxIds[fx]).Animated;
@@ -1131,7 +1133,7 @@ void SRRenderer::PrepareChainPasses()
             {
                 MultiPassResult mr;
                 ITexture*       inT = (inLayout < -0.5f && inPool >= 0) ? TexPool[(size_t)inPool].Tex.RawPtr() : nullptr;
-                if (!RunMultiPassNode(d, pass.Fx.empty() ? -1 : pass.Fx[0], inSrb, inT, s.Cb.RawPtr(), inLayout, inHd, d.Alpha, curW, curH, inRoomX, inRoomY, mr))
+                if (!RunMultiPassNode(d, pass.Fx.empty() ? -1 : pass.Fx[0], inSrb, inT, s.Cb.RawPtr(), inLayout, inHd, d.Alpha, W, H, inRoomX, inRoomY, c.PadX, c.PadY, mr))
                 {
                     failed  = true;
                     failWhy = mr.Why && mr.Why[0] ? mr.Why : "the multi pass effect could not run";
@@ -1151,6 +1153,8 @@ void SRRenderer::PrepareChainPasses()
                 inHd     = 0.f;
                 curW     = mr.W;
                 curH     = mr.H;
+                inRoomX  = c.PadX;
+                inRoomY  = c.PadY;
                 ++mp.MultiRan;
                 mp.MultiSub += mr.Ran;
                 ++mp.PassesRan;
@@ -1182,6 +1186,8 @@ void SRRenderer::PrepareChainPasses()
             vp.Width    = (float)W;
             vp.Height   = (float)H;
             Ctx->SetViewports(1, &vp, (Uint32)W, (Uint32)H);
+            int fxExtIdx[kMaxFx]; // chain index of the effect in each shader slot (extended parameters, see UploadFxExt)
+            int fxExtN = 0;
             {
                 MapHelper<Consts> cb(Ctx, s.Cb, MAP_WRITE, MAP_FLAG_DISCARD);
                 std::memset(cb.operator->(), 0, sizeof(Consts));
@@ -1209,7 +1215,9 @@ void SRRenderer::PrepareChainPasses()
                         continue;
                     for (int f = 0; f < kFxFloats; ++f)
                         cb->FxP[slot][f] = d.FxParams[pass.Fx[k]][f];
+                    fxExtIdx[slot] = pass.Fx[k];
                     ++slot;
+                    fxExtN = slot;
                 }
                 cb->FxIn[0] = d.FxTime;
                 cb->FxIn[1] = d.FxAspect;
@@ -1229,6 +1237,7 @@ void SRRenderer::PrepareChainPasses()
             }
             Ctx->SetPipelineState(pso);
             BindDrawAux(inSrb, d); // Stage 05: this draw's depth / matte picture (no-op without)
+            UploadFxExt(d, fxExtIdx, fxExtN);
             Ctx->CommitShaderResources(inSrb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
             DrawAttribs da;
             da.NumVertices = 6;

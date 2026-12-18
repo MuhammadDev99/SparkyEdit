@@ -1,0 +1,36 @@
+{
+  "id": "palscan",
+  "name": "PAL Broadcast",
+  "description": "European PAL CRT broadcast scanlines with subtle YUV chroma crawl and phosphor glow.",
+  "category": "Stylize",
+  "shader": "palscan.hlsl",
+  "params": [
+    {
+      "name": "Scanline Depth",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Chroma Crawl",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Line Count",
+      "default": 288,
+      "min": 120,
+      "max": 576,
+      "step": 12,
+      "unit": "",
+      "decimals": 0
+    }
+  ]
+}

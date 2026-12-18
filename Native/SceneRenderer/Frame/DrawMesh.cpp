@@ -28,7 +28,8 @@ bool SRRenderer::DrawMesh(const DrawCmd& d, const Mat4& camera)
         return false;
 
     // Reads the shadow mask of the current depth buffer: an opaque draw (the ones the depth pre pass drew), never the pre pass itself and never a see through surface
-    const bool useMask = MaskLive && MaskTex && !PrepassNow && d.Opacity >= 0.999f && !(isModel && m.Blend && ModelBlendPso);
+    const bool pbrTransparent = d.HasPbr && (d.PbrOpacity < 0.999f || d.PbrTex[6] > 0 || d.PbrTex[0] > 0);
+    const bool useMask = MaskLive && MaskTex && !PrepassNow && d.Opacity >= 0.999f && !pbrTransparent && !(isModel && m.Blend && ModelBlendPso);
 
     {
         MapHelper<MeshConsts> cb(Ctx, MeshCb, MAP_WRITE, MAP_FLAG_DISCARD);
@@ -71,6 +72,25 @@ bool SRRenderer::DrawMesh(const DrawCmd& d, const Mat4& camera)
         cb->Flags[3] = 0.f;
         for (int k = 0; k < 4; ++k)
             cb->Crop[k] = d.Cropped ? d.Crop[k] : 0.f; // Crop on a 3D object: the GPU clips the geometry at these planes (see CropDistances in the mesh shaders)
+        cb->Pbr[0] = d.HasPbr ? 1.f : 0.f;
+        cb->Pbr[1] = d.PbrMetallic;
+        cb->Pbr[2] = d.PbrRoughness;
+        cb->Pbr[3] = d.PbrNormalStr;
+        cb->PbrColor[0] = d.PbrBase[0];
+        cb->PbrColor[1] = d.PbrBase[1];
+        cb->PbrColor[2] = d.PbrBase[2];
+        cb->PbrColor[3] = d.PbrUvTiling;
+        cb->PbrEmissive[0] = d.PbrEmissive[0];
+        cb->PbrEmissive[1] = d.PbrEmissive[1];
+        cb->PbrEmissive[2] = d.PbrEmissive[2];
+        cb->PbrEmissive[3] = d.PbrAoStr;
+        cb->PbrMaps[0] = (d.HasPbr && d.PbrTex[0] > 0) ? 1.f : 0.f;
+        cb->PbrMaps[1] = (d.HasPbr && d.PbrTex[1] > 0) ? 1.f : 0.f;
+        cb->PbrMaps[2] = (d.HasPbr && d.PbrTex[2] > 0) ? 1.f : 0.f;
+        const int maskBits = (d.HasPbr && d.PbrTex[3] > 0 ? 1 : 0) | (d.HasPbr && d.PbrTex[4] > 0 ? 2 : 0) | (d.HasPbr && d.PbrTex[5] > 0 ? 4 : 0) | (d.HasPbr && d.PbrTex[6] > 0 ? 8 : 0);
+        cb->PbrMaps[3] = (float)maskBits;
+        cb->PbrExtra[0] = d.HasPbr ? d.PbrOpacity : 1.f;
+        cb->PbrExtra[1] = cb->PbrExtra[2] = cb->PbrExtra[3] = 0.f;
         cb->WarpOn[0] = d.Warped ? 1.f : 0.f;
         cb->WarpOn[1] = cb->WarpOn[2] = cb->WarpOn[3] = 0.f;
         if (isModel)
@@ -148,6 +168,30 @@ bool SRRenderer::DrawMesh(const DrawCmd& d, const Mat4& camera)
             if (t)
                 v->Set(t->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
         }
+    if (!depthOnly)
+    {
+        if (IShaderResourceVariable* sv = meshSrb->GetVariableByName(SHADER_TYPE_PIXEL, "g_SunShadowMap"))
+        {
+            ITextureView* srv = (SmSunLight >= 0 && SunSmSrv) ? SunSmSrv.RawPtr() : SunSmDummySrv.RawPtr();
+            if (srv)
+                sv->Set(srv);
+        }
+        static const char* kPbrVarNames[7] = {"g_PbrAlbedo", "g_PbrMetallic", "g_PbrRoughness", "g_PbrNormal", "g_PbrAo", "g_PbrEmissiveTex", "g_PbrOpacityTex"};
+        for (int slot = 0; slot < 7; ++slot)
+        {
+            if (IShaderResourceVariable* pv = meshSrb->GetVariableByName(SHADER_TYPE_PIXEL, kPbrVarNames[slot]))
+            {
+                ITexture* tex = nullptr;
+                const int h = d.HasPbr ? d.PbrTex[slot] : 0;
+                if (h > 0 && (size_t)h <= PbrTextures.size() && PbrTextures[(size_t)(h - 1)])
+                    tex = PbrTextures[(size_t)(h - 1)].RawPtr();
+                else
+                    tex = (slot == 3 && FlatNormalTex) ? FlatNormalTex.RawPtr() : WhiteTex.RawPtr();
+                if (tex)
+                    pv->Set(tex->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
+            }
+        }
+    }
     perf.To(pb + 3); // Commit
     Ctx->CommitShaderResources(meshSrb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     perf.To(pb + 4); // Buffers

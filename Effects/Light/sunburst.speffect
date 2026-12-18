@@ -1,0 +1,16 @@
+{
+  "id": "sunburst",
+  "name": "Golden Sunburst",
+  "description": "Animated warm radial sunburst rays and soft lens wash radiating from a movable light source point.",
+  "category": "Light",
+  "shader": "sunburst.hlsl",
+  "params": [
+    { "name": "Color",     "type": "color", "default": [1.0, 0.78, 0.38, 1.0] },
+    { "name": "Source",    "type": "point", "default": [0.82, 0.16] },
+    { "name": "Intensity", "default": 75, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Rays",      "default": 14, "min": 4,  "max": 36,  "step": 1, "decimals": 0 },
+    { "name": "Spread",    "default": 65, "min": 15, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",     "default": 35, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Warm Wash", "default": 45, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

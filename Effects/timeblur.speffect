@@ -1,0 +1,27 @@
+{
+  "id": "timeblur",
+  "name": "Temporal Echo Blur",
+  "description": "Blends trailing past video frames into silky temporal motion trails.",
+  "category": "Time",
+  "shader": "timeblur.hlsl",
+  "params": [
+    {
+      "name": "Trail Mix",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Decay",
+      "default": 65,
+      "min": 10,
+      "max": 95,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "biolum",
+  "name": "Bioluminescent Pandora Glow",
+  "description": "Shifts shadows into moody twilight indigo while making highlights erupt in electric cyan-violet bioluminescence and drifting micro-spores.",
+  "category": "Light",
+  "shader": "biolum.hlsl",
+  "passes": [
+    { "name": "extract", "entry": "Extract", "scale": 0.5,  "input": "source", "format": "r11g11b10f" },
+    { "name": "bloom",   "entry": "Bloom",   "scale": 0.25, "input": "extract","format": "r11g11b10f" },
+    { "name": "final",   "entry": "Final",   "scale": 1.0,  "input": "source", "extra": ["bloom", "extract"] }
+  ],
+  "params": [
+    { "name": "Glow Color 1", "type": "color", "default": [0.05, 0.95, 1.0, 1.0] },
+    { "name": "Glow Color 2", "type": "color", "default": [0.65, 0.15, 1.0, 1.0] },
+    { "name": "Intensity",    "default": 120, "min": 0, "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Twilight",     "default": 65,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Spores",       "default": 70,  "min": 0, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Threshold",    "default": 35,  "min": 0, "max": 90,  "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

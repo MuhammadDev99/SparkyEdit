@@ -65,9 +65,11 @@ set(SCENE_RENDERER_SOURCES
     Shadows/MaskPipelines.cpp
     Shadows/RtBinding.cpp
     Shadows/RtFrame.cpp
+    Shadows/ShadowMap.cpp
     Diagnostics/CrashLog.cpp
     Diagnostics/GpuTiming.cpp
     Api/D3D12Api.cpp
+    Api/DevFrames.cpp
     Api/FrameApi.cpp
     Api/Layers.cpp
     Api/Lifecycle.cpp
@@ -75,6 +77,7 @@ set(SCENE_RENDERER_SOURCES
     Api/ReadbackApi.cpp
     Api/SceneSettings.cpp
     Api/ViewApi.cpp
+    Api/VkAdapterLookup.cpp
 )
 
 add_library(SceneRenderer SHARED ${SCENE_RENDERER_SOURCES})
@@ -82,13 +85,25 @@ add_library(SceneRenderer SHARED ${SCENE_RENDERER_SOURCES})
 # Folders in the IDE follow the folders on disk (Internal, Shaders, Pipelines, Frame, Shadows, Diagnostics, Api).
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${SCENE_RENDERER_SOURCES})
 
-target_include_directories(SceneRenderer PRIVATE "${DILIGENT_CORE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(SceneRenderer PRIVATE
+    "${DILIGENT_CORE_DIR}"
+    "${DILIGENT_CORE_DIR}/ThirdParty/Vulkan-Headers/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+)
 
 set_target_properties(SceneRenderer PROPERTIES
     CXX_STANDARD 17
     CXX_STANDARD_REQUIRED ON
     FOLDER SparkyEdit
 )
+if(NOT WIN32)
+    set_target_properties(SceneRenderer PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+        BUILD_WITH_INSTALL_RPATH ON
+        INSTALL_RPATH "$ORIGIN"
+    )
+endif()
 
 target_link_libraries(SceneRenderer PRIVATE Diligent-BuildSettings)
 
@@ -98,5 +113,13 @@ endif()
 if(D3D12_SUPPORTED)
     target_link_libraries(SceneRenderer PRIVATE Diligent-GraphicsEngineD3D12-shared)
 endif()
+if(NOT WIN32)
+    target_link_libraries(SceneRenderer PRIVATE Diligent-GraphicsEngineVk-shared)
+endif()
+if(NOT WIN32)
+    target_link_libraries(SceneRenderer PRIVATE dl pthread)
+endif()
 
-copy_required_dlls(SceneRenderer)
+if(WIN32)
+    copy_required_dlls(SceneRenderer)
+endif()

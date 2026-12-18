@@ -1,0 +1,16 @@
+{
+  "id": "aurora",
+  "name": "Aurora Borealis Curtains",
+  "description": "Flowing domain-warped northern lights curtains in emerald and violet waving softly over night scenes or titles.",
+  "category": "Light",
+  "shader": "aurora.hlsl",
+  "params": [
+    { "name": "Color 1",      "type": "color", "default": [0.10, 0.95, 0.55, 1.0] },
+    { "name": "Color 2",      "type": "color", "default": [0.55, 0.18, 1.0, 1.0] },
+    { "name": "Intensity",    "default": 85,  "min": 0,   "max": 200,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Speed",        "default": 60,  "min": 0,   "max": 250,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Scale",        "default": 3.2, "min": 1.0, "max": 10.0, "step": 0.2, "decimals": 1 },
+    { "name": "Height",       "default": 65,  "min": 10,  "max": 100,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Vertical Pos", "default": 32,  "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

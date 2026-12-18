@@ -28,6 +28,9 @@ public sealed class ShortcutsWindow : ISingleton<ShortcutsWindow>
 
     public bool IsOpen => _view != null;
 
+    /// <summary>Raised when the window opens or closes (the top bar button follows it to show whether the window is on).</summary>
+    public event Action? OpenChanged;
+
     /// <summary>Opens the window, or brings the open one to the front. <paramref name="scopeId"/> (timeline / effects / viewer) picks the tab; null = the tab it had last.</summary>
     public void Show(string? scopeId = null)
     {
@@ -49,7 +52,10 @@ public sealed class ShortcutsWindow : ISingleton<ShortcutsWindow>
             _lastScope = view.ScopeIndex;
             view.Detach();
             if (ReferenceEquals(_view, view))
+            {
                 _view = null;
+                OpenChanged?.Invoke();
+            }
         };
 
         // Owned by the editor window: the editor's own shortcut handler leaves the keys of an owned window alone, which the key capture below relies on
@@ -58,9 +64,19 @@ public sealed class ShortcutsWindow : ISingleton<ShortcutsWindow>
             view.Window.Show(owner);
         else
             view.Window.Show();
+        OpenChanged?.Invoke();
     }
 
     public void Close() => _view?.Window.Close();
+
+    /// <summary>Opens the window, or closes it when it is open (the top bar button and Ctrl+Shift+K).</summary>
+    public void Toggle()
+    {
+        if (_view != null)
+            Close();
+        else
+            Show();
+    }
 }
 
 internal sealed class ShortcutsView

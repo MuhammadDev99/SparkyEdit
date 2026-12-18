@@ -1,0 +1,15 @@
+{
+  "id": "hexmosaic",
+  "name": "Hexagon Mosaic",
+  "description": "True hexagonal honeycomb mosaic sampling each cell center with crisp borders and 3D bevels.",
+  "category": "Stylize",
+  "shader": "hexmosaic.hlsl",
+  "params": [
+    { "name": "Border Color", "type": "color", "default": [0.06, 0.08, 0.12, 1.0] },
+    { "name": "Cell Size",    "default": 28,  "min": 6, "max": 120, "step": 1, "decimals": 0 },
+    { "name": "Border Width", "default": 12,  "min": 0, "max": 45,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Bevel",        "default": 40,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Saturation",   "default": 115, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",          "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

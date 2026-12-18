@@ -12,7 +12,11 @@
 extern thread_local const char* volatile g_stage;
 extern char                 g_ctxBuf[2048]; // the last RtDiag, copied so the crash handler never touches a std::string
 extern thread_local int     g_nativeDepth;
+#ifdef _WIN32
 extern volatile LONG        g_crashLogs;
+#else
+extern volatile long        g_crashLogs;
+#endif
 extern volatile bool        g_deviceLost; // set when any renderer saw the GPU device removed: calls that create GPU objects then do nothing
 
 // Every renderer of the process shares ONE Diligent immediate context (g_d12.Ctx), which is not thread safe: creating a renderer, destroying one, a frame, a texture upload
@@ -40,7 +44,9 @@ void DiagCompileEnd(int slot);
 void DiagHeapCheck(const char* where, bool force);
 bool DiagHeapFrameDue(); // true about once a second when SPARKYEDIT_HEAPCHECK >= 2
 void InstallCrashDiagnostics();
+#ifdef _WIN32
 void DumpDred(ID3D12Device* dev);
+#endif
 
 // Runs f; a C++ exception must never leave the DLL (the .NET runtime cannot unwind it and the process dies with a bogus access violation in coreclr)
 template <class F>
@@ -66,6 +72,7 @@ void GuardedCall(const char* what, F&& f)
 template <class SwapPtr>
 inline bool SafePresent(SwapPtr* sc, Uint32 interval)
 {
+#ifdef _WIN32
     __try
     {
         sc->Present(interval);
@@ -75,6 +82,17 @@ inline bool SafePresent(SwapPtr* sc, Uint32 interval)
     {
         return false;
     }
+#else
+    try
+    {
+        sc->Present(interval);
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+#endif
 }
 
 // Marks a native entry point: faults inside it are logged, and the stage names say how far a frame got.

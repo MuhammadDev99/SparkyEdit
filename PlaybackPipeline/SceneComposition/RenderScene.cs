@@ -28,12 +28,18 @@ public sealed record RenderLayer(
     Matrix4x4? ParticleWorld = null,
     Matrix4x4? PadModel = null,
     int BlendMode = 0,
+    int MatteRole = -1,
+    int MatteMode = 0,
     Matrix4x4? TextWorld = null,
     ModelPose? Pose = null,
     float ObjectAspect = 0f,
     float[]? ObjectCrop = null,
-    DepthMeshSettings? DepthMesh = null)
+    DepthMeshSettings? DepthMesh = null,
+    Matrix4x4? CustomWorld = null,
+    RenderPbrMaterial? PbrMaterial = null)
 {
+    // CustomWorld: only for a custom world clip (contract output "geometry") that is a 3D layer. Moves the world's space (1 unit = one canvas height, origin at the centre of its picture, +Y up, +Z toward the viewer) into the scene:
+    // unit scale = the layer's height, then the clip's whole Transform, any sequences it sits in and the camera clip's view, exactly like ParticleWorld (the camera itself is the renderer's).
     // DepthMesh (Stage 10): only for a video / image clip of the 3D scene whose Transform has Depth Mesh on: the renderer draws its picture on a grid pushed out by the footage's depth (DepthMeshSource, SR_SetLastDrawDepthGrid). Null = the flat quad.
     // ObjectCrop: only for a built-in 3D object / imported model whose Crop effect is cut in 3D: left, top, right, bottom as fractions 0..1 of the object's box (its own width / height, +Y up). The renderer clips
     // the geometry at those planes (SR_SetLastDrawCrop), so the cut-away part has no pixels and no depth. The Crop effect is taken out of ShaderEffects then. Null = no 3D crop.
@@ -101,6 +107,29 @@ public sealed class RenderScene
     public SceneEnvironment Environment { get; init; } = SceneEnvironment.Default(ViewportProjection.Orthographic);
 }
 
+public sealed record RenderPbrMaterial(
+    float BaseR,
+    float BaseG,
+    float BaseB,
+    float Metallic,
+    float Roughness,
+    float Opacity,
+    float NormalStrength,
+    float AoStrength,
+    float EmissiveR,
+    float EmissiveG,
+    float EmissiveB,
+    float UvTiling,
+    string? AlbedoMapPath,
+    string? MetallicMapPath,
+    string? RoughnessMapPath,
+    string? OpacityMapPath,
+    string? NormalMapPath,
+    string? AoMapPath,
+    string? EmissiveMapPath,
+    int Version);
+
 /// <summary>One effect of the Effects panel on a layer: its definition and its four parameter floats (what the shader sees as <c>e.values</c>) at this frame.</summary>
-public readonly record struct LayerEffect(SparkyEdit.EffectsPanel.ShaderEffectDefinition Def, float[] Values, float[]? Mask = null, float[]? MaskPoints = null);
+public readonly record struct LayerEffect(SparkyEdit.EffectsPanel.ShaderEffectDefinition Def, float[] Values, float[]? Mask = null, float[]? MaskPoints = null, float[]? Data = null);
+// LayerEffect.Data: the effect's custom control data as EffectData.Pack made it (x, y pairs: block table, then the points), null when the effect has no controls. It goes into the same pool as MaskPoints.
 // LayerEffect.Mask: the effect's mask as EffectMask.Pack made it (16 floats), null when it has none (the effect shows over the whole picture). MaskPoints: the vertices of a Custom mask (x, y pairs, picture units), null for the other shapes.

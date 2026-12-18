@@ -244,6 +244,8 @@ public partial class TimelinePanelControl
         {
             MinWidth = 90,
             MaxWidth = 200,
+            Height = 30,
+            VerticalAlignment = VerticalAlignment.Bottom, // sits on the canvas edge; the row is taller for the timecode card
             Padding = new Avalonia.Thickness(10, 0, 6, 0),
             Background = normal,
             CornerRadius = new Avalonia.CornerRadius(3, 3, 0, 0),

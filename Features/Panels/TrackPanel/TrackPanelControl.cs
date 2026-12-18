@@ -59,7 +59,7 @@ internal static class TrackIcons
 }
 
 /// <summary>
-/// The Track panel (a tab of the top-left cell, see <c>LeftPanelHost</c>): follow a point of a video clip (a logo, a face, a corner) and keep the result as a track.
+/// The Track panel (a tab of the top-left cell, see <c>ToolPanels</c>): follow a point of a video clip (a logo, a face, a corner) and keep the result as a track.
 /// While the tab is open, a click on the picture in the viewer adds a tracking marker (as many as wanted) and a click on an existing one selects it.
 /// The drop down chooses which marker Track follows. The 1-point marker / 2-point marker buttons drop a new one in the middle of the picture (a click on the picture adds the kind that was added last).
 /// A 1-point marker is one point and follows position; a 2-point marker is two points that live in the same marker (no pairing of separate points) and also follows rotation and scale.

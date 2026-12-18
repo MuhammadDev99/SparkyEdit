@@ -1,0 +1,46 @@
+{
+  "id": "scratchboard",
+  "name": "Etched Scratchboard",
+  "description": "Crisp white or gold etched contour lines scratched out of a pitch-black clayboard surface.",
+  "category": "Stylize",
+  "shader": "scratchboard.hlsl",
+  "params": [
+    {
+      "name": "Etch Color",
+      "type": "color",
+      "default": [
+        0.96,
+        0.92,
+        0.8,
+        1.0
+      ]
+    },
+    {
+      "name": "Line Strength",
+      "default": 95,
+      "min": 10,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Hatch",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

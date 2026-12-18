@@ -1,0 +1,8 @@
+@title: script.cs
+@badge: ✓  ran OK  ·  1 undo step
+var words = new[] { "CUT", "KEY", "SHADE" };
+var clips = words.Select((w, i) =>
+    Sparky.Timeline.AddText(w, 0.0, 2.5, 15 + i,
+        size: 100, bold: true)).ToList();
+Sparky.Motion.Stagger(clips, 1.2, 0.15,
+    (c, t) => Sparky.Motion.PopIn(c, t, 0.4));

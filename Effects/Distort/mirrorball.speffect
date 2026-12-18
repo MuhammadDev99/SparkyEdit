@@ -1,0 +1,44 @@
+{
+  "id": "mirrorball",
+  "name": "Disco Mirror Ball",
+  "description": "Maps the frame onto a spinning faceted disco sphere with sparkling tile glints.",
+  "category": "Distort",
+  "shader": "mirrorball.hlsl",
+  "params": [
+    {
+      "name": "Tiles",
+      "default": 18,
+      "min": 6,
+      "max": 48,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Spin Speed",
+      "default": 45,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "\u00b0",
+      "decimals": 0
+    },
+    {
+      "name": "Sparkle",
+      "default": 85,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

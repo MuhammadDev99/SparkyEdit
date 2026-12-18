@@ -1,0 +1,36 @@
+{
+  "id": "vintage70s",
+  "name": "Vintage 70s",
+  "description": "Faded 1970s Kodachrome print with warm mustard highlights and teal-brown shadows.",
+  "category": "Color",
+  "shader": "vintage70s.hlsl",
+  "params": [
+    {
+      "name": "Paper Fade",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mustard Warmth",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Saturation",
+      "default": 75,
+      "min": 0,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

@@ -164,7 +164,7 @@ public sealed partial class EffectHandle
                 if (ClipEffects.HasEffect(clip.Effects, _def.Id))
                     return;
                 if (!EffectOperations.CanApply(clip, EffectLibrary.Find(_def.Id)))
-                    throw new InvalidOperationException($"The '{_def.Name}' effect cannot go on a {clip.Type} clip: " + (EffectLibrary.Find(_def.Id) is { IsAudio: true } ? "audio effects work on Audio clips and Adjustment layers." : EffectLibrary.Find(_def.Id) is { IsPhysics: true } ? "Physics works on Video, Image and Text clips, 3D cubes, spheres and models." : "shader effects work on Video, Image, Text and Adjustment clips."));
+                    throw new InvalidOperationException($"The '{_def.Name}' effect cannot go on a {clip.Type} clip: " + (EffectLibrary.Find(_def.Id) is { IsAudio: true } ? "audio effects work on Audio clips and Adjustment layers." : EffectLibrary.Find(_def.Id) is { IsReverse: true } ? "Reverse Playback works on Video, Audio and Sequence clips." : EffectLibrary.Find(_def.Id) is { IsSpeedRamp: true } ? "Speed Ramp works on Video, Audio and Sequence clips." : EffectLibrary.Find(_def.Id) is { IsSmoothFrames: true } ? "Smooth Frames works on Video, Sequence and Adjustment clips." : EffectLibrary.Find(_def.Id) is { IsPosterizeTime: true } ? "Posterize Time works on Video, Sequence and Adjustment clips." : EffectLibrary.Find(_def.Id) is { IsLink: true } ? "Link works on Video, Image, Text, Particles, Sequence and Adjustment clips, 3D cubes, spheres and models." : EffectLibrary.Find(_def.Id) is { IsPhysics: true } ? "Physics works on Video, Image and Text clips, 3D cubes, spheres and models." : "shader effects work on Video, Image, Text and Adjustment clips."));
                 int added = TimelineEditor.Effects.AddEffect([clip], Ref);
                 if (added == 0)
                     throw new InvalidOperationException($"The '{_def.Name}' effect could not be added to clip #{clip.Id} (track locked, or the clip already has the maximum of {(EffectLibrary.Find(_def.Id) is { IsAudio: true } ? ShaderEffectDefinition.MaxAudioChain + " audio" : ShaderEffectDefinition.MaxChain + " shader")} effects).");
@@ -183,6 +183,8 @@ public sealed partial class EffectHandle
     internal static EffectDef Resolve(string name, TlClip clip)
     {
         string n = ApiUtil.Norm(name);
+        if (n == "custom") // the merged definition carries the parameters of every loaded .spcustom manifest; the static one in All has none
+            return EffectRegistry.Find("custom")!;
         foreach (EffectDef d in EffectRegistry.All)
         {
             if (ApiUtil.Norm(d.Id) == n || ApiUtil.Norm(d.Name) == n)

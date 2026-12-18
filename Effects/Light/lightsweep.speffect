@@ -1,0 +1,16 @@
+{
+  "id": "lightsweep",
+  "name": "Light Sweep",
+  "description": "Glossy metallic specular sheen sweeping across text, logos, or footage in linear HDR with optional auto-sweep animation.",
+  "category": "Light",
+  "shader": "lightsweep.hlsl",
+  "params": [
+    { "name": "Position", "default": 50, "min": -50, "max": 150, "step": 0.5, "unit": "%", "decimals": 1 },
+    { "name": "Auto Speed", "default": 0, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Angle", "default": 30, "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Width", "default": 18, "min": 2, "max": 80, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity", "default": 120, "min": 0, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Softness", "default": 50, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Color", "type": "color", "default": [1.0, 0.96, 0.88, 1.0] }
+  ]
+}

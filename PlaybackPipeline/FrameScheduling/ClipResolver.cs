@@ -1,11 +1,14 @@
 namespace SparkyEdit.PlaybackPipeline.FrameScheduling;
 
 using SparkyEdit.AssetPanel;
+using SparkyEdit.TimelinePanel;
+using SparkyEdit.PlaybackPipeline.SceneComposition;
 using SparkyEdit.TimelinePanel.Core;
 using SparkyEdit.TransitionControlsPanel;
 using SparkyEdit.TransitionsPanel;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 /// <summary>
 /// Where a clip is inside a transition at one frame. <paramref name="Progress"/> runs 0..1 over the transition. <paramref name="Incoming"/>: the clip is the one
@@ -25,13 +28,29 @@ public readonly record struct TransitionPhase(TransitionKind Kind, double Progre
 /// <paramref name="Phase"/>: the transition this clip is in at this frame (null = none). A clip that is only here to be the other half of a transition
 /// (the partner, shown from media beyond its own edge) is a layer too, and has a phase.
 /// </remarks>
-public readonly record struct ResolvedLayer(Clip Clip, Asset Asset, double SourceSeconds, IReadOnlyList<ParentClip>? Parents = null, TransitionPhase? Phase = null, double Fps = 0.0);
+public readonly record struct ResolvedLayer(Clip Clip, Asset Asset, double SourceSeconds, IReadOnlyList<ParentClip>? Parents = null, TransitionPhase? Phase = null, double Fps = 0.0)
+{
+    public CustomClipRequest? Custom { get; init; }
+    public IReadOnlyList<NestedAdjustment>? Adjustments { get; init; }
+
+    /// <summary>A Speed Ramp adjustment layer above this layer re-times its media at this frame (see <see cref="ClipResolver.MediaTime"/>).</summary>
+    public bool TimeWarped { get; init; }
+
+    /// <summary>How many frames of media this layer advances per timeline frame because of the Speed Ramp adjustment layers above it (1 = real time). Scales what a temporal effect sees as "one frame earlier / later".</summary>
+    public double TimeRate { get; init; } = 1.0;
+
+    /// <summary>An adjustment layer above this layer carries an active Smooth Frames effect: the layer samples the AI-interpolated media like a clip with the effect on it would.</summary>
+    public bool SmoothFramesFromAdjustment { get; init; }
+}
 
 /// <summary>
 /// A sequence clip that contains a resolved layer, and the frame (in the timeline that holds the sequence clip) it was evaluated at.
 /// <paramref name="Phase"/>: the transition of the sequence clip itself at that frame (null = none); it moves and fades everything inside the sequence together.
 /// </summary>
 public readonly record struct ParentClip(Clip Clip, int Frame, TransitionPhase? Phase = null);
+
+/// <summary>An adjustment layer on a higher track inside a nested sequence that covers a resolved layer below it, with the sequence frame it was evaluated at.</summary>
+public readonly record struct NestedAdjustment(Clip Clip, int Frame);
 
 /// <summary>What the resolver found at one frame.</summary>
 public sealed class ResolveResult
@@ -159,6 +178,16 @@ public static class ClipResolver
     }
 
     /// <summary>
+    /// <see cref="SourceFrameAt"/> for a moment that can fall between two frames (a Speed Ramp adjustment layer above the clip reads it at warped times).
+    /// <paramref name="extend"/>: a moment outside the clip keeps counting past its edges (the media beyond SourceIn / SourceOut) instead of showing the first / last picture.
+    /// </summary>
+    public static double SourceFrameAtTime(Clip clip, double frame, bool extend = false)
+    {
+        double offset = frame - clip.Start;
+        return SourceFrameOfOffset(clip, extend ? offset : Math.Clamp(offset, 0.0, Math.Max(0, clip.Duration - 1)));
+    }
+
+    /// <summary>
     /// Same as <see cref="SourceFrameAt"/> but a frame outside the clip keeps counting: before the clip it reaches back past SourceIn, after it past SourceOut.
     /// That is the media a transition shows of the clip on the other side of the cut (the "handle"). Inside the clip both give the same value.
     /// </summary>
@@ -167,8 +196,16 @@ public static class ClipResolver
         return SourceFrameOfOffset(clip, frame - clip.Start);
     }
 
-    private static double SourceFrameOfOffset(Clip clip, int offset)
+    private static double SourceFrameOfOffset(Clip clip, double offset)
     {
+        if (SpeedRamp.TryGetActive(clip, out EffectInstance rampInst))
+        {
+            double consumed = SpeedRamp.SourceOffsetAt(clip, rampInst, offset);
+            return clip.IsReversed
+                ? clip.SourceIn + Math.Max(0, clip.SourceDuration - 1) - consumed
+                : clip.SourceIn + consumed;
+        }
+
         double speed = clip.Speed > 0.0 ? clip.Speed : 1.0;
 
         return clip.IsReversed
@@ -181,11 +218,24 @@ public static class ClipResolver
     /// <paramref name="beyond"/>: the frame may lie outside the clip (the partner of a transition), see <see cref="SourceFrameBeyond"/>.
     /// </summary>
     public static double SourceSecondsAt(Clip clip, int frame, double timelineFps, TimeSpan assetDuration, bool beyond = false)
+        => SourceSecondsAtTime(clip, frame, timelineFps, assetDuration, beyond);
+
+    /// <summary>
+    /// <see cref="SourceSecondsAt"/> for a moment that can fall between two frames. <paramref name="extend"/>: read past the clip's edges like <paramref name="beyond"/> does (media beyond SourceIn / SourceOut),
+    /// but the clip's own Posterize Time still applies. Used when a Speed Ramp adjustment layer above the clip makes the clip play faster than its length has room for.
+    /// </summary>
+    public static double SourceSecondsAtTime(Clip clip, double frame, double timelineFps, TimeSpan assetDuration, bool beyond = false, bool extend = false)
     {
         if (timelineFps <= 0.0)
             timelineFps = 30.0;
 
-        double sourceFrame = beyond ? SourceFrameBeyond(clip, frame) : SourceFrameAt(clip, frame);
+        if (!beyond && ClipEffects.TryGetPosterizeTime(clip, Math.Max(0, (int)Math.Floor(frame) - clip.Start), out double targetFps, out int phase) && targetFps > 0.0 && targetFps < timelineFps)
+        {
+            int step = Math.Max(1, (int)Math.Round(timelineFps / targetFps));
+            frame = clip.Start + (Math.Floor((frame - clip.Start - phase) / step) * step) + phase;
+        }
+
+        double sourceFrame = SourceFrameAtTime(clip, frame, extend: beyond || extend);
         double seconds = Math.Max(0.0, sourceFrame / timelineFps);
 
         if (assetDuration > TimeSpan.Zero)
@@ -209,6 +259,13 @@ public static class ClipResolver
     {
         if (timelineFps <= 0.0)
             timelineFps = 30.0;
+        if (SpeedRamp.TryGetActive(clip, out _))
+        {
+            double firstRamp = clip.SourceIn;
+            double lastRamp = clip.SourceIn + Math.Max(0, clip.SourceDuration - 1);
+            double avgSpeed = clip.Duration > 0 ? (double)clip.SourceDuration / clip.Duration : 1.0;
+            return ((clip.IsReversed ? -avgSpeed : avgSpeed) / timelineFps, firstRamp / timelineFps, lastRamp / timelineFps);
+        }
         double speed = clip.Speed > 0.0 ? clip.Speed : 1.0;
         double first = clip.SourceIn;
         double last = clip.SourceIn + Math.Max(0, clip.Duration - 1) * speed;
@@ -228,12 +285,34 @@ public static class ClipResolver
     {
         ResolveResult result = new() { Fps = timeline.FrameRate.ToFps() };
         ResolveInto(result, timeline, frame, 0, null);
+        AttachWorldCameras(result, timeline, frame);
         return result;
     }
 
-    private static void ResolveInto(ResolveResult result, Timeline timeline, int frame, int depth, List<ParentClip>? parents)
+    /// <summary>
+    /// Hands the application camera to every custom world that declared the "camera" input (see docs/ai/subsystems/custom-clip-contract.md). Only worlds directly on the timeline
+    /// get it (a nested sequence has no camera of its own); a world without a camera clip, or one that did not ask, keeps rendering exactly as before.
+    /// </summary>
+    private static void AttachWorldCameras(ResolveResult result, Timeline timeline, int frame)
+    {
+        for (int i = 0; i < result.Layers.Count; i++)
+        {
+            ResolvedLayer layer = result.Layers[i];
+            if (layer.Custom is not { } req || !req.Manifest.AcceptsInput("camera") || layer.Parents is { Count: > 0 })
+                continue;
+
+            CustomCameraPose? pose = SceneBuilder.WorldCameraOf(result, layer.Clip, layer.Asset, frame, timeline.Width, timeline.Height, req.Width, req.Height);
+            if (pose != null)
+                result.Layers[i] = layer with { Custom = req with { Camera = pose } };
+        }
+    }
+
+    private static void ResolveInto(ResolveResult result, Timeline timeline, int frame, int depth, List<ParentClip>? parents, List<NestedAdjustment>? outerAdjustments = null, List<Clip>? outerTimeFx = null)
     {
         double fps = timeline.FrameRate.ToFps();
+        List<NestedAdjustment>? adjustments = outerAdjustments;
+        // Adjustment layers (higher tracks, met first) with a Posterize Time / Smooth Frames effect: they change WHEN the layers below them look at their media
+        List<Clip>? timeFx = outerTimeFx;
 
         // Top track first: the first clip found is what the viewer shows
         for (int t = timeline.Tracks.Count - 1; t >= 0; t--)
@@ -256,20 +335,20 @@ public static class ClipResolver
                 {
                     if (phase.Incoming)
                     {
-                        Emit(result, timeline, fps, clip, frame, depth, parents, phase, ghost: false);
+                        Emit(result, timeline, fps, clip, frame, depth, parents, phase, ghost: false, ref adjustments, ref timeFx);
                         if (partner != null)
-                            Emit(result, timeline, fps, partner, frame, depth, parents, partnerPhase, ghost: true);
+                            Emit(result, timeline, fps, partner, frame, depth, parents, partnerPhase, ghost: true, ref adjustments, ref timeFx);
                     }
                     else
                     {
                         if (partner != null)
-                            Emit(result, timeline, fps, partner, frame, depth, parents, partnerPhase, ghost: true);
-                        Emit(result, timeline, fps, clip, frame, depth, parents, phase, ghost: false);
+                            Emit(result, timeline, fps, partner, frame, depth, parents, partnerPhase, ghost: true, ref adjustments, ref timeFx);
+                        Emit(result, timeline, fps, clip, frame, depth, parents, phase, ghost: false, ref adjustments, ref timeFx);
                     }
                     continue;
                 }
 
-                Emit(result, timeline, fps, clip, frame, depth, parents, null, ghost: false);
+                Emit(result, timeline, fps, clip, frame, depth, parents, null, ghost: false, ref adjustments, ref timeFx);
             }
         }
     }
@@ -340,29 +419,119 @@ public static class ClipResolver
     /// Adds what <paramref name="clip"/> contributes at <paramref name="frame"/> to the result. <paramref name="ghost"/>: the clip is not on the timeline at this frame, it is
     /// only the other half of a transition, so it is drawn from the media beyond its edge and never reported as unsupported.
     /// </summary>
-    private static void Emit(ResolveResult result, Timeline timeline, double fps, Clip clip, int frame, int depth, List<ParentClip>? parents, TransitionPhase? phase, bool ghost)
+    /// <summary>
+    /// The (possibly fractional) timeline frame a layer reads its media at, once the time effects of the adjustment layers above it are applied, topmost layer first. Only the media moves in time:
+    /// the layer's own start, length, transform and effects keep running on the real frame.
+    /// <para>Posterize Time: the frame is held for whole steps counted from the start of the adjustment layer, the same rule as a Posterize Time on the clip itself (see <see cref="SourceSecondsAtTime"/>).</para>
+    /// <para>Speed Ramp: the frame is replaced by <c>layer.Start + warp(frame - layer.Start)</c> (see <see cref="SpeedRamp.WarpLocalFrame"/>). Non-destructive: nothing on the clips below is changed, and with the layer gone the frame is untouched.</para>
+    /// </summary>
+    private static double MediaTime(List<Clip>? timeFx, int frame, double timelineFps)
     {
+        double time = frame;
+        if (timeFx == null || timelineFps <= 0.0)
+            return time;
+
+        for (int i = 0; i < timeFx.Count; i++)
+        {
+            Clip adj = timeFx[i];
+            if (ClipEffects.TryGetPosterizeTime(adj, Math.Max(0, (int)Math.Floor(time) - adj.Start), out double targetFps, out int phase) && targetFps > 0.0 && targetFps < timelineFps)
+            {
+                int step = Math.Max(1, (int)Math.Round(timelineFps / targetFps));
+                time = adj.Start + (Math.Floor((time - adj.Start - phase) / step) * step) + phase;
+            }
+
+            if (SpeedRamp.TryGetWarp(adj, out EffectInstance ramp))
+                time = adj.Start + SpeedRamp.WarpLocalFrame(adj, ramp, time - adj.Start);
+        }
+
+        return time;
+    }
+
+    private static bool AnyWarp(List<Clip>? timeFx)
+    {
+        if (timeFx == null)
+            return false;
+        for (int i = 0; i < timeFx.Count; i++)
+        {
+            if (SpeedRamp.TryGetWarp(timeFx[i], out _))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool AnySmoothFrames(List<Clip>? timeFx)
+    {
+        if (timeFx == null)
+            return false;
+        for (int i = 0; i < timeFx.Count; i++)
+        {
+            if (ClipEffects.HasActiveSmoothFrames(timeFx[i]))
+                return true;
+        }
+        return false;
+    }
+
+    private static void Emit(ResolveResult result, Timeline timeline, double fps, Clip clip, int frame, int depth, List<ParentClip>? parents, TransitionPhase? phase, bool ghost, ref List<NestedAdjustment>? adjustments, ref List<Clip>? timeFx)
+    {
+        // The media of a layer under a Posterize Time / Smooth Frames adjustment layer (a transition partner is shown from beyond its edge and is left alone, like with the clip's own Posterize Time)
+        double mediaTime = ghost ? frame : MediaTime(timeFx, frame, fps);
+        // A Speed Ramp adjustment layer above can make a clip play faster than its length has room for: it then reads the media past its edges (the handles) instead of freezing
+        bool ramped = !ghost && AnyWarp(timeFx);
+        bool smoothFromAdjustment = !ghost && AnySmoothFrames(timeFx);
+
         if (clip.Type == ClipType.Video && clip.Asset is VideoAsset video)
         {
             TimeSpan duration = video.Metadata?.Duration ?? TimeSpan.Zero;
-            result.Layers.Add(new ResolvedLayer(clip, video, SourceSecondsAt(clip, frame, fps, duration, beyond: ghost), parents, phase, fps));
+            result.Layers.Add(new ResolvedLayer(clip, video, SourceSecondsAtTime(clip, mediaTime, fps, duration, beyond: ghost, extend: ramped), parents, phase, fps) { SmoothFramesFromAdjustment = smoothFromAdjustment, TimeWarped = ramped, TimeRate = ramped ? MediaTime(timeFx, frame + 1, fps) - mediaTime : 1.0 });
+            if (adjustments != null)
+                result.Layers[^1] = result.Layers[^1] with { Adjustments = adjustments };
         }
         else if (clip.Type == ClipType.Image && clip.Asset is ImageAsset image)
         {
-            result.Layers.Add(new ResolvedLayer(clip, image, 0.0, parents, phase));
+            result.Layers.Add(new ResolvedLayer(clip, image, 0.0, parents, phase) { Adjustments = adjustments });
         }
         else if (clip.Type == ClipType.Particles && clip.Asset is ImageAsset { ParticleJson: not null } emitter)
         {
             // A particle emitter lives in time: it is drawn for the moment of the clip it is at. Its look is the clip's Particles effect (keyframable): a copy of the
             // emitter asset with those values, or the asset itself when they are the ones it carries
-            double seconds = SourceSecondsAt(clip, frame, fps, TimeSpan.Zero, beyond: ghost);
-            result.Layers.Add(new ResolvedLayer(clip, ParticleStyling.Resolve(emitter, clip, frame - clip.Start), seconds, parents, phase));
+            double seconds = SourceSecondsAtTime(clip, mediaTime, fps, TimeSpan.Zero, beyond: ghost, extend: ramped);
+            result.Layers.Add(new ResolvedLayer(clip, ParticleStyling.Resolve(emitter, clip, frame - clip.Start), seconds, parents, phase) { Adjustments = adjustments });
+        }
+        else if (clip.Type == ClipType.Custom && clip.Asset is CustomAsset custom && custom.Manifest != null)
+        {
+            double seconds = SourceSecondsAtTime(clip, mediaTime, fps, TimeSpan.Zero, beyond: ghost, extend: ramped);
+            int localFrame = Math.Max(0, (int)Math.Round(seconds * custom.Manifest.Fps));
+            var paramsObj = new Newtonsoft.Json.Linq.JObject();
+            EffectDef def = custom.Manifest.ToEffectDef();
+            int localTimelineFrame = Math.Max(0, frame - clip.Start);
+            // A drag in Effect Controls writes nothing to the clip until it ends: show its live value so the picture follows the mouse
+            EffectScrubSession? scrub = SessionManager.Instance.Current is EffectScrubSession es && es.Mask != Components.None && es.Effect == def.Ref && es.Clips.Any(c => c.Id == clip.Id) ? es : null;
+            foreach (ParamDef p in def.Params)
+            {
+                ParamValue v = ClipEffects.Get(clip.Effects, def.Ref, p.Key, localTimelineFrame, p.Default);
+                if (scrub != null && scrub.ParamKey == p.Key)
+                {
+                    ParamValue live = scrub.Preview;
+                    if (scrub.PerClip == null || scrub.PerClip.TryGetValue(clip.Id, out live))
+                        v = p.Clamp(v.With(live, scrub.Mask));
+                }
+                paramsObj[p.Key] = p.Kind switch
+                {
+                    ParamKind.Color => new Newtonsoft.Json.Linq.JArray(v.X, v.Y, v.Z, v.W),
+                    ParamKind.Vector2 => new Newtonsoft.Json.Linq.JArray(v.X, v.Y),
+                    ParamKind.Bool => v.AsBool,
+                    ParamKind.Choice => (int)Math.Round(v.X),
+                    _ => v.X,
+                };
+            }
+            var req = new CustomClipRequest(custom.Manifest, localFrame, seconds, custom.Manifest.Fps, custom.Manifest.Width, custom.Manifest.Height, paramsObj);
+            result.Layers.Add(new ResolvedLayer(clip, custom, seconds, parents, phase, fps) { Adjustments = adjustments, Custom = req });
         }
         else if (clip.Type == ClipType.Text && clip.Asset is TextAsset text)
         {
             // Text is a still picture (see TextRasterizer): a layer like an image, with nothing to decode over time
             // The look of the text at this frame (its Text effect, keyframable): a copy of the asset with those values, or the asset itself when the clip has no Text effect
-            result.Layers.Add(new ResolvedLayer(clip, TextStyling.Resolve(text, clip, frame - clip.Start), 0.0, parents, phase));
+            result.Layers.Add(new ResolvedLayer(clip, TextStyling.Resolve(text, clip, frame - clip.Start), 0.0, parents, phase) { Adjustments = adjustments });
         }
         else if (clip.Type == ClipType.Project && clip.Asset is ProjectAsset project)
         {
@@ -377,15 +546,23 @@ public static class ClipResolver
             }
 
             TimeSpan length = project.Duration;
-            result.Layers.Add(new ResolvedLayer(clip, project, SourceSecondsAt(clip, frame, fps, length, beyond: ghost), parents, phase));
+            result.Layers.Add(new ResolvedLayer(clip, project, SourceSecondsAtTime(clip, mediaTime, fps, length, beyond: ghost, extend: ramped), parents, phase) { Adjustments = adjustments, SmoothFramesFromAdjustment = smoothFromAdjustment });
         }
         else if (clip.Type == ClipType.Adjustment && clip.Asset is AdjustmentAsset adjustment)
         {
-            // An adjustment layer has no picture: its effects are applied to everything drawn under it (see AdjustmentAsset). It is a layer like the others, so the
-            // renderer meets it in track order among the 2D layers. Only on the timeline being resolved: inside a nested sequence the layers are flattened into the outer
-            // picture, so an adjustment there could not be limited to its own sequence and is skipped (it is a fine clip, it just does nothing there).
-            if (!ghost && parents == null)
-                result.Layers.Add(new ResolvedLayer(clip, adjustment, 0.0, null, null));
+            // An adjustment layer has no picture: its effects are applied to everything drawn under it (see AdjustmentAsset). On the root timeline the renderer
+            // meets it in track order among the 2D layers (SR_AddAdjustment). Inside a nested sequence it is scoped to the layers below it within that sequence.
+            if (!ghost)
+            {
+                if (parents == null)
+                    result.Layers.Add(new ResolvedLayer(clip, adjustment, 0.0, null, null));
+                else
+                    adjustments = adjustments == null ? [new NestedAdjustment(clip, frame)] : [.. adjustments, new NestedAdjustment(clip, frame)];
+
+                // Posterize Time / Smooth Frames / Speed Ramp on the layer change the time of everything below it (the layers met after this one)
+                if (clip.FxEnabled && clip.Effects != null && (ClipEffects.TryGetPosterizeTime(clip, Math.Max(0, frame - clip.Start), out _, out _) || ClipEffects.HasActiveSmoothFrames(clip) || SpeedRamp.TryGetWarp(clip, out _)))
+                    timeFx = timeFx == null ? [clip] : [.. timeFx, clip];
+            }
         }
         else if (ghost && clip.Type != ClipType.Sequence)
         {
@@ -411,22 +588,29 @@ public static class ClipResolver
         }
         else if (clip.Type == ClipType.ThreeD && clip.Asset is PrimitiveAsset or ModelAsset)
         {
-            result.Layers.Add(new ResolvedLayer(clip, clip.Asset, 0.0, parents));
+            result.Layers.Add(new ResolvedLayer(clip, clip.Asset, 0.0, parents) { Adjustments = adjustments });
         }
         else if (clip.Type == ClipType.Sequence && clip.Asset is SequenceAsset sequence)
         {
-            if (depth >= MaxNesting || ReferenceEquals(sequence.Timeline, timeline))
+            if (depth >= MaxNesting || sequence.Contains(timeline))
             {
                 if (!ghost)
                     result.Unsupported.Add(clip);
                 return;
             }
 
-            // What the nested timeline shows at this moment (its own tracks, enabled flags and speed rules apply)
+            if (!RenderMode.IsThreeD(clip, Math.Max(0, frame - clip.Start)))
+            {
+                TimeSpan length = sequence.Duration;
+                result.Layers.Add(new ResolvedLayer(clip, sequence, SourceSecondsAtTime(clip, mediaTime, fps, length, beyond: ghost, extend: ramped), parents, phase) { Adjustments = adjustments, SmoothFramesFromAdjustment = smoothFromAdjustment });
+                return;
+            }
+
+            // 3D Sequence: flattened into the outer 3D scene so its Transform moves inner 2D/3D clips in depth (no transitions).
             int innerFrame = Math.Max(0, (int)Math.Floor(SourceFrameBeyond(clip, frame) + 1e-6));
             List<ParentClip> chain = parents == null ? [] : [.. parents];
-            chain.Add(new ParentClip(clip, frame, phase));
-            ResolveInto(result, sequence.Timeline, innerFrame, depth + 1, chain);
+            chain.Add(new ParentClip(clip, frame, null));
+            ResolveInto(result, sequence.Timeline, innerFrame, depth + 1, chain, adjustments, timeFx);
         }
         else
         {

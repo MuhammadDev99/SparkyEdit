@@ -56,8 +56,27 @@ init = rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "
 check("initialize", init.get("result", {}).get("serverInfo", {}).get("name") == "sparkyedit", json.dumps(init)[:200])
 tools = rpc("tools/list")["result"]["tools"]
 names = {t["name"] for t in tools}
-check("tools/list has the core tools", {"get_state", "run_script", "screenshot_frame", "describe_project"} <= names, sorted(names))
 check("unknown tool is an error", "error" in rpc("tools/call", {"name": "nope", "arguments": {}}))
+
+SIMPLE_SET = {"state", "import", "place", "preview", "listen", "create_visual", "create_audio", "script", "undo", "export"}
+if names == SIMPLE_SET:
+    check("tools/list has the 10 Simple mode tools", True)
+    err, text, _ = call("state")
+    check("state", not err and len(text) > 10, text[:200])
+    err, text, images = call("preview", kind="web", html='<canvas id="c" width="120" height="80"></canvas><script>const x=c.getContext("2d");window.renderFrame=({t})=>{x.fillStyle="#0af";x.fillRect(t*20,10,30,30);};</script>', duration=1.0, frames=3, width=120, height=80)
+    check("preview(kind=web) renders animated strip", not err and len(images) == 1, text[:200])
+    if '"projectOpen": true' in text or '"projectOpen":true' in text:
+        err, text, images = call("preview", time=0)
+        check("preview(time=0) returns PNG", not err and len(images) == 1, text[:200])
+        if args.edit:
+            err, text, images = call("place", ops=[{"op": "text", "text": "MCP Simple", "track": 2, "start": 0, "duration": 2}], preview_at=0.5)
+            check("place adds text (+ preview)", not err and len(images) == 1, text[:200])
+            err, text, _ = call("undo")
+            check("undo reverts place", not err, text[:200])
+    print("\n%d failure(s)" % failures)
+    sys.exit(1 if failures else 0)
+
+check("tools/list has the core tools", {"get_state", "run_script", "screenshot_frame", "describe_project"} <= names, sorted(names))
 
 err, text, _ = call("get_state")
 check("get_state", not err, text)

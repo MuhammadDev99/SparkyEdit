@@ -1,0 +1,15 @@
+{
+  "id": "pixelmelt",
+  "name": "Digital Pixel Melt",
+  "description": "Vertical barcode/waterfall pixel-column stretch smearing columns downward into crisp digital streaks.",
+  "category": "Distort",
+  "shader": "pixelmelt.hlsl",
+  "params": [
+    { "name": "Amount",       "default": 55, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Column Scale", "default": 90, "min": 16, "max": 240, "step": 1, "decimals": 0 },
+    { "name": "Threshold",    "default": 35, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",        "default": 45, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Seed",         "default": 1,  "min": 1,  "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Mix",          "default": 100,"min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -2,8 +2,6 @@ namespace SparkyEdit.PlaybackPipeline.SceneComposition;
 
 using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
 using SkiaSharp;
 
@@ -124,25 +122,7 @@ public static class ParticleSprites
         return sprite;
     }
 
-    private static ParticleSprite Load(string path)
-    {
-        // Skia first: it is what the rest of the app decodes images with (PNG, JPEG, WebP ...). GDI+ cannot read WebP, and many downloaded "PNG" files are WebP.
-        try
-        {
-            return LoadWithSkia(path);
-        }
-        catch (Exception skia)
-        {
-            try
-            {
-                return LoadWithGdi(path);
-            }
-            catch
-            {
-                throw skia;
-            }
-        }
-    }
+    private static ParticleSprite Load(string path) => LoadWithSkia(path);
 
     private static ParticleSprite LoadWithSkia(string path)
     {
@@ -181,52 +161,5 @@ public static class ParticleSprites
             }
         }
         return new ParticleSprite(level0, w, h);
-    }
-
-    private static ParticleSprite LoadWithGdi(string path)
-    {
-        using Bitmap source = new(path);
-        int w = source.Width, h = source.Height;
-        Bitmap? scaled = null;
-        Bitmap bmp = source;
-        if (Math.Max(w, h) > MaxSide)
-        {
-            double k = MaxSide / (double)Math.Max(w, h);
-            w = Math.Max(1, (int)(w * k));
-            h = Math.Max(1, (int)(h * k));
-            scaled = new Bitmap(source, w, h);
-            bmp = scaled;
-        }
-
-        try
-        {
-            BitmapData bits = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
-            float[] level0 = new float[w * h * 4];
-            try
-            {
-                byte[] row = new byte[w * 4];
-                for (int y = 0; y < h; y++)
-                {
-                    System.Runtime.InteropServices.Marshal.Copy(bits.Scan0 + (y * bits.Stride), row, 0, row.Length);
-                    for (int x = 0; x < w; x++)
-                    {
-                        int o = ((y * w) + x) * 4;
-                        level0[o] = row[x * 4 + 2] / 255f;     // premultiplied R
-                        level0[o + 1] = row[x * 4 + 1] / 255f;
-                        level0[o + 2] = row[x * 4] / 255f;
-                        level0[o + 3] = row[x * 4 + 3] / 255f;
-                    }
-                }
-            }
-            finally
-            {
-                bmp.UnlockBits(bits);
-            }
-            return new ParticleSprite(level0, w, h);
-        }
-        finally
-        {
-            scaled?.Dispose();
-        }
     }
 }

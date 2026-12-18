@@ -1,0 +1,36 @@
+{
+  "id": "kodachrome",
+  "name": "Kodachrome 64 Slide",
+  "description": "Rich warm slide-film curve with punchy reds and yellows and crisp shadow contrast.",
+  "category": "Color",
+  "shader": "kodachrome.hlsl",
+  "params": [
+    {
+      "name": "Intensity",
+      "default": 85,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Warmth",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 125,
+      "min": 60,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

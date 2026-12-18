@@ -13,3 +13,11 @@ installer/redist/
 __pycache__/
 *.Backup.tmp
 SceneRenderer_shaders/
+tools/vm/vm_config.local.json
+tools/vm/collected/
+
+# Dev harness output (screenshots, charts, reports)
+devout/
+
+Native/build-linux/
+sparkyedit-perf-*.txt

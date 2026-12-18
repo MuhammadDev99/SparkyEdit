@@ -190,11 +190,12 @@ SR_API int SR_AddLayerTexture(SRRenderer* r, int slotIndex, void* d3d11Texture2D
         return 0;
 
     const uint64_t key = (uint64_t)(uintptr_t)d3d11Texture2D;
-    if (r->D12)
+    if (r->D12 || r->Vk)
     {
         return AddExternalLayer(r, slotIndex, key, model, opacity, 0, false,
                                 [&] { return RefCntAutoPtr<ITexture>(static_cast<ITexture*>(d3d11Texture2D)); }); // AddRef()s it
     }
+#ifdef _WIN32
     if (!r->Shared || !r->Dev11)
     {
         g_lastError = "SR_AddLayerTexture needs a renderer created with SR_CreateShared or SR_CreateD3D12Shared";
@@ -205,6 +206,10 @@ SR_API int SR_AddLayerTexture(SRRenderer* r, int slotIndex, void* d3d11Texture2D
         r->Dev11->CreateTexture2DFromD3DResource(static_cast<ID3D11Texture2D*>(d3d11Texture2D), RESOURCE_STATE_UNDEFINED, &t); // AddRef()s the D3D texture
         return t;
     });
+#else
+    g_lastError = "SR_AddLayerTexture needs a Vulkan/D3D12 renderer";
+    return 0;
+#endif
 }
 
 // D3D12 only: queues a draw of a decoder picture, zero copy. sharedHandle = GpuVideoFrame.RgbSharedHandle, sharedId = RgbId (the cache key: a handle
@@ -212,6 +217,7 @@ SR_API int SR_AddLayerTexture(SRRenderer* r, int slotIndex, void* d3d11Texture2D
 // read). flags as SR_AddLayerTextureEx: 1 = straight alpha, 2 = a picture of the 3D scene (depth tested), 4 = soft edged picture (depth tested, never written).
 SR_API int SR_AddLayerSharedEx(SRRenderer* r, int slotIndex, void* sharedHandle, uint64_t sharedId, uint64_t fenceValue, const float* model, float opacity, int flags)
 {
+#ifdef _WIN32
     if (!r || !sharedHandle || sharedId == 0 || !model || slotIndex < 0 || slotIndex > 64)
         return 0;
     if (!r->D12 || !r->Dev12)
@@ -242,6 +248,11 @@ SR_API int SR_AddLayerSharedEx(SRRenderer* r, int slotIndex, void* sharedHandle,
             r->Draws.back().SoftDepth = true;
     }
     return ok;
+#else
+    (void)r; (void)slotIndex; (void)sharedHandle; (void)sharedId; (void)fenceValue; (void)model; (void)opacity; (void)flags;
+    g_lastError = "SR_AddLayerSharedEx is only supported on Windows D3D12";
+    return 0;
+#endif
 }
 
 // Same as SR_AddLayerTexture, but the picture's alpha channel (straight alpha, BGRA) shapes the layer: pixels with alpha 0 stay transparent.
@@ -327,6 +338,7 @@ SR_API void SR_SetLastDrawTransition(SRRenderer* r, int effect, float progress, 
     d.TransAspect   = aspect > 0.f ? aspect : 1.f;
     for (int k = 0; k < 4; ++k)
         d.TransParams[k] = params ? params[k] : 0.f;
+    d.TransExt.reset();
 }
 
 // Stage 03 pair transitions: marks the layer queued last as one clip of a PAIR transition (`"mode": "pair"`, see kPSPairDecl). It is NOT drawn onto the canvas: it is drawn alone into its own canvas sized
@@ -352,6 +364,29 @@ SR_API void SR_SetLastDrawPairTransition(SRRenderer* r, int effect, int role, in
     d.PairHasTo    = hasTo ? 1.f : 0.f;
     for (int k = 0; k < 16; ++k)
         d.PairParams[k] = params16 ? params16[k] : 0.f;
+    d.TransExt.reset();
+}
+
+SR_API int SR_TransitionFloatLimit()
+{
+    return kFxTotalFloats;
+}
+
+SR_API void SR_SetLastDrawTransitionExtras(SRRenderer* r, int count, const float* values)
+{
+    if (!r || r->Draws.empty() || r->Draws.back().Mesh >= 0)
+        return;
+
+    DrawCmd& d = r->Draws.back();
+    d.TransExt.reset();
+    if (!values || count <= 0)
+        return;
+
+    count = std::min(count, kFxTotalFloats);
+    auto data = std::make_shared<TransExtData>();
+    std::fill(data->V, data->V + kFxTotalFloats, 0.f);
+    std::copy(values, values + count, data->V);
+    d.TransExt = std::move(data);
 }
 
 // Stage 11 scene transitions: marks the flat layer queued last to render into the GPU role target (PairRT[role], 0 = From, 1 = To) with its full transform, opacity, and effect chain,
@@ -556,6 +591,14 @@ SR_API void SR_SetLastDrawBlend(SRRenderer* r, int mode)
     r->Draws.back().Blend = (mode > 0 && mode <= 22) ? mode : 0;
 }
 
+SR_API void SR_SetLastDrawTrackMatte(SRRenderer* r, int matteRole, int matteMode)
+{
+    if (!r || r->Draws.empty() || r->Draws.back().Mesh >= 0 || r->Draws.back().IsAdjust)
+        return;
+    r->Draws.back().MatteRole = matteRole == 1 ? 1 : -1;
+    r->Draws.back().MatteMode = (matteMode > 0 && matteMode <= 4) ? matteMode : 0;
+}
+
 // Marks the layer queued last (any SR_AddLayer*) as carrying a chain of shader effects: it is drawn with the pixel shader of the chain. Meshes are left alone.
 SR_API void SR_SetLastDrawEffects(SRRenderer* r, int count, const int* effects, const float* params, float time, float aspect)
 {
@@ -578,6 +621,32 @@ SR_API void SR_SetLastDrawEffects(SRRenderer* r, int count, const int* effects, 
     d.FxTime   = time;
     d.FxAspect = aspect > 0.f ? aspect : 1.f;
     d.FxMasks.reset(); // a new chain starts without masks: SR_SetLastDrawEffectMasks adds them
+    d.FxExt.reset();   // ... and without extended parameters: SR_SetLastDrawEffectExtras adds them
+}
+
+// Floats one effect can take in total (floats 0..kFxFloats-1 travel with SR_SetLastDrawEffects, the rest with SR_SetLastDrawEffectExtras). The host compares it with ShaderEffectDefinition.TotalFloats.
+SR_API int SR_EffectFloatLimit()
+{
+    return kFxTotalFloats;
+}
+
+// The EXTENDED parameters of the effects SR_SetLastDrawEffects just gave the layer (call it right after): extras = count x (kFxTotalFloats - kFxFloats) floats, floats kFxFloats .. kFxTotalFloats - 1 of every
+// effect. Pass null (or do not call it) for a chain whose effects all fit in kFxFloats floats: then nothing extra is stored, uploaded or bound.
+SR_API void SR_SetLastDrawEffectExtras(SRRenderer* r, int count, const float* extras)
+{
+    if (!r || r->Draws.empty() || r->Draws.back().Mesh >= 0)
+        return;
+
+    DrawCmd& d = r->Draws.back();
+    d.FxExt.reset();
+    if (!extras || count <= 0 || d.FxCount <= 0)
+        return;
+
+    count = std::min(std::min(count, d.FxCount), kMaxFx);
+    auto data = std::make_shared<FxExtData>();
+    std::fill(&data->V[0][0], &data->V[0][0] + (size_t)kMaxFx * kFxExtFloats, 0.f);
+    std::copy(extras, extras + (size_t)count * kFxExtFloats, &data->V[0][0]);
+    d.FxExt = std::move(data);
 }
 
 // ---- Stage 05: depth / matte pictures for the effects of a layer ----
@@ -599,7 +668,7 @@ static ITexture* ImportAuxTexture(SRRenderer* r, void* tex, void* shared, uint64
 
     SRRenderer::AuxExtTex* hit = nullptr;
     for (SRRenderer::AuxExtTex& e : r->AuxExt)
-        if (e.Key == key) { hit = &e; break; }
+        if (e.Key == key || (!viaShared && e.Tex.RawPtr() == tex)) { hit = &e; break; }
 
     if (!hit)
     {
@@ -623,6 +692,7 @@ static ITexture* ImportAuxTexture(SRRenderer* r, void* tex, void* shared, uint64
         e.Gen = ++r->SrcCounter;
         if (viaShared)
         {
+#ifdef _WIN32
             Microsoft::WRL::ComPtr<ID3D12Resource> res;
             const HRESULT hr = r->Dev12->GetD3D12Device()->OpenSharedHandle((HANDLE)shared, IID_PPV_ARGS(res.GetAddressOf()));
             if (FAILED(hr) || !res)
@@ -631,15 +701,21 @@ static ITexture* ImportAuxTexture(SRRenderer* r, void* tex, void* shared, uint64
                 return nullptr;
             }
             r->Dev12->CreateTextureFromD3DResource(res.Get(), RESOURCE_STATE_COMMON, &e.Tex);
+#else
+            (void)shared;
+            return nullptr;
+#endif
         }
-        else if (r->D12)
+        else if (r->D12 || r->Vk)
         {
             e.Tex = RefCntAutoPtr<ITexture>(static_cast<ITexture*>(tex)); // a still image's ITexture* (AddRef()s it)
         }
+#ifdef _WIN32
         else if (r->Shared && r->Dev11)
         {
             r->Dev11->CreateTexture2DFromD3DResource(static_cast<ID3D11Texture2D*>(tex), RESOURCE_STATE_UNDEFINED, &e.Tex);
         }
+#endif
         if (!e.Tex || !e.Tex->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE))
         {
             if (g_lastError.empty())
@@ -653,11 +729,145 @@ static ITexture* ImportAuxTexture(SRRenderer* r, void* tex, void* shared, uint64
 
     if (fence != 0)
         srcId = MixSrcId(hit->Gen, fence);
-    else if (r->D12 && !viaShared)
-        srcId = MixSrcId(hit->Gen, 0x5711ull); // a D3D12 still image is never written after it was made
+    else if ((r->D12 || r->Vk) && !viaShared)
+        srcId = MixSrcId(hit->Gen, 0x5711ull); // a D3D12 still image or uploaded Vulkan aux frame is never written after it was made
     if (viaShared)
         cross = hit->Tex.RawPtr();
     return hit->Tex.RawPtr();
+}
+
+SR_API void* SR_UploadAuxPixels(SRRenderer* r, const void* pixels, int width, int height, int layout, uint64_t frameId)
+{
+    if (!r || !r->Device || !r->Ctx || !pixels || width <= 0 || height <= 0 || layout < SR_BGRA || layout > SR_I420 || frameId == 0)
+        return nullptr;
+
+    const uint64_t key = frameId | (1ull << 62);
+    for (SRRenderer::AuxExtTex& e : r->AuxExt)
+    {
+        if (e.Key == key && e.Tex)
+        {
+            e.LastFrame = r->FrameId;
+            return e.Tex.RawPtr();
+        }
+    }
+
+    const uint8_t* srcBgra = nullptr;
+    if (layout == SR_BGRA)
+    {
+        srcBgra = static_cast<const uint8_t*>(pixels);
+    }
+    else
+    {
+        const size_t pixelCount = (size_t)width * (size_t)height;
+        r->AuxBgraScratch.resize(pixelCount * 4);
+        uint8_t* dst = r->AuxBgraScratch.data();
+
+        const int cw = (width + 1) / 2;
+        const int ch = (height + 1) / 2;
+        const uint8_t* yPlane = static_cast<const uint8_t*>(pixels);
+        const uint8_t* uPlane = yPlane + pixelCount;
+        const uint8_t* vPlane = (layout == SR_I420) ? (uPlane + (size_t)cw * (size_t)ch) : nullptr;
+        const bool hd = height >= 720 || width >= 1280;
+
+        for (int y = 0; y < height; ++y)
+        {
+            const uint8_t* yRow = yPlane + (size_t)y * (size_t)width;
+            const int cy = std::min(y >> 1, ch - 1);
+            const uint8_t* uRow = uPlane + (size_t)cy * (size_t)(layout == SR_NV12 ? cw * 2 : cw);
+            const uint8_t* vRow = vPlane ? (vPlane + (size_t)cy * (size_t)cw) : nullptr;
+            uint8_t* out = dst + (size_t)y * (size_t)width * 4;
+
+            for (int x = 0; x < width; ++x)
+            {
+                const int cx = std::min(x >> 1, cw - 1);
+                const int c = (int)yRow[x] - 16;
+                const int d = (int)(layout == SR_NV12 ? uRow[cx * 2] : uRow[cx]) - 128;
+                const int e = (int)(layout == SR_NV12 ? uRow[cx * 2 + 1] : vRow[cx]) - 128;
+
+                int rCol, gCol, bCol;
+                if (hd)
+                {
+                    rCol = (298 * c + 459 * e + 128) >> 8;
+                    gCol = (298 * c - 55 * d - 136 * e + 128) >> 8;
+                    bCol = (298 * c + 541 * d + 128) >> 8;
+                }
+                else
+                {
+                    rCol = (298 * c + 409 * e + 128) >> 8;
+                    gCol = (298 * c - 100 * d - 208 * e + 128) >> 8;
+                    bCol = (298 * c + 516 * d + 128) >> 8;
+                }
+
+                out[0] = (uint8_t)std::clamp(bCol, 0, 255);
+                out[1] = (uint8_t)std::clamp(gCol, 0, 255);
+                out[2] = (uint8_t)std::clamp(rCol, 0, 255);
+                out[3] = 255;
+                out += 4;
+            }
+        }
+        srcBgra = r->AuxBgraScratch.data();
+    }
+
+    RefCntAutoPtr<ITexture> tex;
+    constexpr size_t kMaxAux = 96;
+    if (r->AuxExt.size() >= kMaxAux)
+    {
+        size_t victim = r->AuxExt.size();
+        for (size_t i = 0; i < r->AuxExt.size(); ++i)
+        {
+            if (r->AuxExt[i].LastFrame != r->FrameId && (victim == r->AuxExt.size() || r->AuxExt[i].LastFrame < r->AuxExt[victim].LastFrame))
+                victim = i;
+        }
+        if (victim == r->AuxExt.size())
+        {
+            g_lastError = "Too many depth / matte pictures in one frame";
+            return nullptr;
+        }
+        if (r->AuxExt[victim].Tex)
+        {
+            const TextureDesc& vd = r->AuxExt[victim].Tex->GetDesc();
+            if (vd.Type == RESOURCE_DIM_TEX_2D && vd.Width == (Uint32)width && vd.Height == (Uint32)height && vd.Format == TEX_FORMAT_BGRA8_UNORM)
+                tex = std::move(r->AuxExt[victim].Tex);
+        }
+        r->AuxExt.erase(r->AuxExt.begin() + (ptrdiff_t)victim);
+    }
+
+    if (!tex)
+    {
+        TextureDesc td;
+        td.Name      = "Sparky aux pixels";
+        td.Type      = RESOURCE_DIM_TEX_2D;
+        td.Width     = (Uint32)width;
+        td.Height    = (Uint32)height;
+        td.MipLevels = 1;
+        td.Format    = TEX_FORMAT_BGRA8_UNORM;
+        td.BindFlags = BIND_SHADER_RESOURCE;
+        td.Usage     = USAGE_DEFAULT;
+        r->Device->CreateTexture(td, nullptr, &tex);
+        if (!tex || !tex->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE))
+        {
+            if (g_lastError.empty())
+                g_lastError = "Diligent could not create the aux pixel texture";
+            return nullptr;
+        }
+    }
+
+    {
+        CtxLock ctxLock;
+        Box box{0, (Uint32)width, 0, (Uint32)height};
+        TextureSubResData sub;
+        sub.pData  = srcBgra;
+        sub.Stride = (Uint64)width * 4;
+        r->Ctx->UpdateTexture(tex, 0, 0, box, sub, RESOURCE_STATE_TRANSITION_MODE_TRANSITION, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    }
+
+    SRRenderer::AuxExtTex entry;
+    entry.Key       = key;
+    entry.Gen       = ++r->SrcCounter;
+    entry.LastFrame = r->FrameId;
+    entry.Tex       = std::move(tex);
+    r->AuxExt.push_back(std::move(entry));
+    return r->AuxExt.back().Tex.RawPtr();
 }
 
 // Stage 05: gives the layer queued last the depth (and matte) picture of its SOURCE, for the effects of the layer that carry `sparky:depth` / `sparky:matte` (FetchDepth, FetchMatte, DepthNormal).
@@ -747,7 +957,7 @@ static int SetTemporalImpl(SRRenderer* r, int clipId, const int64_t* keys, int c
         }
         d.TmpTex[i]   = t;
         d.TmpCross[i] = cross;
-        d.TmpFence    = std::max(d.TmpFence, fences ? fences[i] : 0ull);
+        d.TmpFence    = std::max<uint64_t>(d.TmpFence, fences ? fences[i] : 0ull);
         if (keys)
             d.TmpKey[i] = keys[i];
     }

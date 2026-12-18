@@ -1,0 +1,22 @@
+{
+  "contract": 1,
+  "id": "element-balloon-pop",
+  "name": "Balloon Pop",
+  "description": "A 3D water balloon that bursts: the latex splits into curling shards and the water falls as droplets. Real 3D: orbit it in the Scene Viewer.",
+  "command": ["./balloon_pop"],
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "duration": 6.0,
+  "stateful": false,
+  "outputs": { "color": "required", "geometry": "optional" },
+  "params": [
+    { "key": "bpPop",     "name": "Pop Time (s)",   "type": "slider", "default": 1.6, "min": 0.2, "max": 20,  "step": 0.05 },
+    { "key": "bpSize",    "name": "Size",           "type": "slider", "default": 1.0, "min": 0.3, "max": 3.0, "step": 0.05 },
+    { "key": "bpColor",   "name": "Balloon Color",  "type": "color",  "default": [0.92, 0.18, 0.24, 1.0] },
+    { "key": "bpWater",   "name": "Water Amount",   "type": "slider", "default": 0.8, "min": 0.0, "max": 1.0, "step": 0.05 },
+    { "key": "bpGravity", "name": "Gravity",        "type": "slider", "default": 1.0, "min": 0.0, "max": 5.0, "step": 0.05 },
+    { "key": "bpSeed",    "name": "Seed",           "type": "slider", "default": 7,   "min": 1,   "max": 99,  "step": 1 },
+    { "key": "bpFloor",   "name": "Floor",          "type": "bool",   "default": true }
+  ]
+}

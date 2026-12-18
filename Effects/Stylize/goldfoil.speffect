@@ -1,0 +1,17 @@
+{
+  "id": "goldfoil",
+  "name": "Metallic Gold Foil",
+  "description": "Embossed stamped metallic foil (Gold, Rose Gold, Silver, or Custom) with brushed specular highlights and animated light sweep.",
+  "category": "Stylize",
+  "shader": "goldfoil.hlsl",
+  "params": [
+    { "name": "Custom Tint", "type": "color", "default": [1.0, 0.82, 0.35, 1.0] },
+    { "name": "Metal",       "type": "dropdown", "choices": ["Gold", "Rose Gold", "Silver", "Custom"], "default": 0 },
+    { "name": "Relief",      "default": 65,  "min": 0,    "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Shine",       "default": 85,  "min": 0,    "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Light Angle", "default": 35,  "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Sweep Speed", "default": 30,  "min": 0,    "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",    "default": 120, "min": 50,   "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0,    "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

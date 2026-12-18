@@ -1,0 +1,15 @@
+{
+  "id": "crossprocess",
+  "name": "Cross-Process Film",
+  "description": "Classic E-6-in-C-41 analog film cross-processing with cyan-green shadows, golden highlights, magenta midtones, and punchy contrast.",
+  "category": "Color",
+  "shader": "crossprocess.hlsl",
+  "params": [
+    { "name": "Intensity",         "default": 85,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",          "default": 125, "min": 50, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Cyan Shadows",      "default": 65,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Yellow Highlights", "default": 60,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Magenta Mids",      "default": 30,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Saturation",        "default": 115, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

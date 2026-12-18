@@ -1,0 +1,19 @@
+{
+  "id": "watercolor",
+  "name": "Wet Watercolor",
+  "description": "Multi-pass wet pigment diffusion with edge-darkening pigment pooling and cold-press paper texture.",
+  "category": "Stylize",
+  "shader": "watercolor.hlsl",
+  "passes": [
+    { "name": "bleed", "entry": "Bleed", "scale": 0.5, "input": "source" },
+    { "name": "final", "entry": "Final", "scale": 1.0, "input": "source", "extra": ["bleed"] }
+  ],
+  "params": [
+    { "name": "Bleed",       "default": 55,  "min": 0, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Edge Darken", "default": 65,  "min": 0, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Paper Grain", "default": 40,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Warp",        "default": 45,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Saturation",  "default": 120, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

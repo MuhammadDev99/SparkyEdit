@@ -1,6 +1,6 @@
 # Which panel owns what
 
-Main window (`MainWindow.cs`): left tab host `LeftPanelHost`, viewer on the right, timeline below. Floating windows: Scene Viewer, Export, Settings, Shortcuts, Sketchfab, Startup, Logger (Ctrl+Shift+L), Shortcuts (Ctrl+Shift+K).
+Main window (`MainWindow.cs`): a dock workspace (`DockWorkspaceManager`) under the `TopBar`. Viewer and Timeline are always there; every other panel, including each tool panel (`ToolPanels`, group `DockPresets.ToolsGroup`) and the Scene Viewer, is toggled from the top bar and any number can be open. Windows: Settings, Shortcuts (Ctrl+Shift+K) and Sketchfab toggle too; Export is modal; Startup and Logger (Ctrl+Shift+L) are separate.
 
 | Panel (`Features/Panels/...`) | Purpose |
 |---|---|
@@ -12,8 +12,10 @@ Main window (`MainWindow.cs`): left tab host `LeftPanelHost`, viewer on the righ
 | `TransitionsPanel` / `TransitionControlsPanel` | transition library; settings |
 | `TextEffectsPanel`, `FontsPanel` | text presets; Google Fonts install |
 | `ParticlePanel` | particle presets |
+| `CustomElementsPanel` | ready-made animated elements (time counter, procedural tree, fireworks): custom clips found in the `CustomElements/` folder, added through the asset import |
 | `ScriptPanel` | `Sparky` API, editor, in-app assistant (`Ai/`) |
-| `RotoPanel`, `TrackPanel`, `DepthPanel` | roto, tracking cards, depth |
+| `RotoPanel`, `TrackPanel`, `DepthPanel`, `SlowMoPanel` | roto, tracking cards, depth, AI RIFE slow-mo |
 | `TranscribePanel`, `TtsPanel`, `ImageGenPanel`, `RecordPanel`, `SilencePanel`, `VocalIsolatorPanel` | captions, speech, image gen, mic recording, silence cutting, vocal/noise splitting |
+| `ExportQueue` | background export queue |
 | `AiModels` | one-resident-model manager |
-Shared UI and services: `Features/Shared` (InputDispatcher, ContextMenu, Notification, SaveService, CacheService, cursors). Per file detail: `generated/files/Features_Panels_<Name>.md`.
+Shared UI and services: `Features/Shared` (Docking [`DockWorkspaceManager`, `DockHost`], Interchange [`OtioInterchange`], InputDispatcher, ContextMenu, Notification, SaveService, CacheService, ThemeService, Platform [`LinuxX11`, `VeldridSurfaceTarget`], GpuService [`GpuCatalog`], AiInstaller [`AiInstallService`, `AiHfAuth`], cursors). Per file detail: `generated/files/Features_Panels_<Name>.md`.

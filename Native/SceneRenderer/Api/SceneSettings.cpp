@@ -130,6 +130,12 @@ SR_API void SR_SetShadows(SRRenderer* r, int enabled, float strength)
     r->RtSet.Strength = std::isfinite(strength) ? std::clamp(strength, 0.f, 1.f) : 0.85f;
 }
 
+SR_API void SR_SetShadowTypes(SRRenderer* /*r*/, int sunType, int lightType)
+{
+    g_sunShadowType   = sunType != 0 ? 1 : 0;
+    g_lightShadowType = lightType != 0 ? 1 : 0;
+}
+
 SR_API void SR_SetFidelity(SRRenderer* r, float shadowSoftness, float shadowBias, float specular)
 {
     if (!r)

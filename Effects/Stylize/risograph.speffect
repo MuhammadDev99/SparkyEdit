@@ -1,0 +1,17 @@
+{
+  "id": "risograph",
+  "name": "Risograph Print",
+  "description": "Simulates 2-plate spot-ink Risograph printing with independent plate misregistration, stochastic ink grain, multiply overprinting, and warm paper stock.",
+  "category": "Stylize",
+  "shader": "risograph.hlsl",
+  "params": [
+    { "name": "Ink 1",         "type": "color", "default": [1.0, 0.22, 0.48, 1.0] },
+    { "name": "Ink 2",         "type": "color", "default": [0.0, 0.62, 0.72, 1.0] },
+    { "name": "Misalign",      "default": 35,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grain",         "default": 45,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",      "default": 120, "min": 50, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Paper Texture", "default": 30,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Ink Density",   "default": 90,  "min": 20, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",           "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

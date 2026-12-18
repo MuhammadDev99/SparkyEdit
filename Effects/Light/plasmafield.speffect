@@ -1,0 +1,16 @@
+{
+  "id": "plasmafield",
+  "name": "Plasma Energy Field",
+  "description": "Swirling multi-octave electric plasma filaments in two customizable neon colors blended over footage.",
+  "category": "Light",
+  "shader": "plasmafield.hlsl",
+  "params": [
+    { "name": "Color 1",   "type": "color", "default": [0.55, 0.12, 1.0, 1.0] },
+    { "name": "Color 2",   "type": "color", "default": [0.10, 0.92, 1.0, 1.0] },
+    { "name": "Intensity", "default": 85,  "min": 0,   "max": 200,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Scale",     "default": 3.5, "min": 1.0, "max": 12.0, "step": 0.2, "decimals": 1 },
+    { "name": "Speed",     "default": 75,  "min": 0,   "max": 250,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Warp",      "default": 65,  "min": 0,   "max": 150,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Sharpness", "default": 60,  "min": 10,  "max": 100,  "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

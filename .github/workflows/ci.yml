@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Check AI index & content
+        run: |
+          python tools/gen_ai_index.py --check
+          python tools/content_sweep.py
+
+      - name: Build SparkyEdit (Release)
+        run: dotnet build SparkyEdit.csproj -c Release
+
+      - name: Run fast test suite
+        run: python tools/run_tests.py --fast --no-build

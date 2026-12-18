@@ -1,0 +1,16 @@
+{
+  "id": "tunnel",
+  "name": "3D Hyper-Tunnel",
+  "description": "Maps the picture onto an infinite 3D cylindrical wormhole with animated forward flight, spiral twist, and center depth fog.",
+  "category": "Distort",
+  "shader": "tunnel.hlsl",
+  "params": [
+    { "name": "Fog Color", "type": "color", "default": [0.02, 0.03, 0.08, 1.0] },
+    { "name": "Speed",     "default": 60,  "min": -200, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Twist",     "default": 45,  "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Repeat",    "default": 2,   "min": 1,    "max": 6,   "step": 1, "decimals": 0 },
+    { "name": "Depth Fog", "default": 65,  "min": 0,    "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Zoom",      "default": 100, "min": 25,   "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",       "default": 100, "min": 0,    "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

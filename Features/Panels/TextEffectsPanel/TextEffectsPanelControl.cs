@@ -18,7 +18,7 @@ using System.Globalization;
 using System.Linq;
 
 /// <summary>
-/// The Text Effects panel (a tab of the top-left cell, see <c>LeftPanelHost</c>): one card per preset of the <see cref="TextEffectLibrary"/>, a tab per category above the cards
+/// The Text Effects panel (a tab of the top-left cell, see <c>ToolPanels</c>): one card per preset of the <see cref="TextEffectLibrary"/>, a tab per category above the cards
 /// (Styles, 3D, Word Sync, Letters In / Out / In &amp; Out, In, Out, In &amp; Out, Emphasis, plus "All"). Word Sync cards make a text react to each word at the moment it is spoken (see <see cref="WordSetup"/>). A style gives the selected text clips a look (colour, outline, shadow, font ...); an animation keys Opacity, Transform or
 /// the letter colour over the clip, counted from its start or end. Letters presets work letter by letter (typewriter, letters rising one after the other ...). Pick a card, select text clips on the timeline and press Apply (or double-click the card / press Enter).
 /// The panel only asks the timeline side to do the editing (<see cref="EffectCommands.ApplyTextPreset"/>); it never touches a clip itself, and what a preset leaves behind are ordinary

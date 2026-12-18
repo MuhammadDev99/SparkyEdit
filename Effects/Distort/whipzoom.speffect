@@ -1,0 +1,16 @@
+{
+  "id": "whipzoom",
+  "name": "Whip Zoom",
+  "description": "All-in-one Sapphire MoCurves-style edit transform: zoom, pan, rotation, mirrored edge tiling, radial/directional motion blur, and chromatic dispersion.",
+  "category": "Distort",
+  "shader": "whipzoom.hlsl",
+  "params": [
+    { "name": "Zoom", "default": 100, "min": 10, "max": 400, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Pan X", "default": 0, "min": -200, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Pan Y", "default": 0, "min": -200, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Rotation", "default": 0, "min": -360, "max": 360, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Motion Blur", "default": 35, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Chromatic", "default": 20, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Edge Mode", "type": "dropdown", "choices": ["Mirror", "Wrap", "Transparent"], "default": 0 }
+  ]
+}

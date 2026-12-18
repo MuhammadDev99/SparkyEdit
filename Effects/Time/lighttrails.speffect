@@ -1,0 +1,16 @@
+{
+  "id": "lighttrails",
+  "name": "Long-Exposure Light Trails",
+  "description": "Accumulates only bright highlights across recent frames into smooth long-exposure light streaks, while keeping darker areas sharp. Put it FIRST in the effect list so it reads decoded source frames.",
+  "category": "Time",
+  "shader": "lighttrails.hlsl",
+  "params": [
+    { "name": "Trail Tint",  "type": "color", "default": [1.0, 0.85, 0.65, 1.0] },
+    { "name": "Length",      "default": 8,   "min": 1,    "max": 12,  "step": 1, "decimals": 0 },
+    { "name": "Threshold",   "default": 65,  "min": 10,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Decay",       "default": 82,  "min": 20,   "max": 98,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity",   "default": 90,  "min": 0,    "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Hue Shift",   "default": 0,   "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Tint Amount", "default": 25,  "min": 0,    "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "anaglyph",
+  "name": "3D Anaglyph Stereoscopic",
+  "description": "Retro stereoscopic 3D glasses color-channel separation (Red/Cyan, Green/Magenta, or Amber/Blue) with retinal-rivalry desaturation.",
+  "category": "Stylize",
+  "shader": "anaglyph.hlsl",
+  "params": [
+    { "name": "Mode",           "type": "dropdown", "choices": ["Red / Cyan", "Green / Magenta", "Amber / Blue"], "default": 0 },
+    { "name": "Separation",     "default": 1.4, "min": -5.0, "max": 5.0, "step": 0.1, "unit": "%", "decimals": 1 },
+    { "name": "Vertical Shift", "default": 0.0, "min": -2.0, "max": 2.0, "step": 0.1, "unit": "%", "decimals": 1 },
+    { "name": "Desaturate",     "default": 35,  "min": 0,    "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Contrast",       "default": 110, "min": 50,   "max": 180, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Mix",            "default": 100, "min": 0,    "max": 100, "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

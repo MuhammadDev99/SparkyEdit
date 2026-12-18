@@ -34,14 +34,45 @@ internal static class AudioMixer
                 continue;
             }
 
+            float panL = 1f, panR = 1f;
+            if (MathF.Abs(s.Pan) > 0.001f)
+            {
+                float angle = (Math.Clamp(s.Pan, -1f, 1f) + 1f) * (MathF.PI * 0.25f);
+                const float sqrt2 = 1.41421356f;
+                panL = MathF.Cos(angle) * sqrt2;
+                panR = MathF.Sin(angle) * sqrt2;
+            }
+
+            float pkL = 0f, pkR = 0f;
             for (long n = a; n < b; n++)
             {
-                s.Source.ReadBandLimited(s.Pos0 + (s.Step * (n - s.N0)), s.Step, out float l, out float r);
+                double pos, step;
+                if (s.TimeMap != null)
+                    s.TimeMap.SampleAt(n, out pos, out step);
+                else
+                {
+                    pos = s.Pos0 + (s.Step * (n - s.N0));
+                    step = s.Step;
+                }
+                s.Source.ReadBandLimited(pos, step, out float l, out float r);
                 float g = GainAt(s, n);
                 int i = (int)(n - n0) * 2;
-                dst[i] += l * g;
-                dst[i + 1] += r * g;
+                float oL = l * g * panL;
+                float oR = r * g * panR;
+                dst[i] += oL;
+                dst[i + 1] += oR;
+                float aL = MathF.Abs(oL), aR = MathF.Abs(oR);
+                if (aL > pkL) pkL = aL;
+                if (aR > pkR) pkR = aR;
             }
+            if (!scrub)
+                AudioMeterHub.AccumulateTrack(s.TrackIndex, pkL, pkR);
+        }
+
+        if (!scrub && frames > 0 && dst.Length >= frames * 2)
+        {
+            AudioMeterHub.ReportMaster(dst.Slice(0, frames * 2));
+            AudioMeterHub.CommitTracks();
         }
     }
 
@@ -102,7 +133,15 @@ internal static class AudioMixer
             for (int i = 0; i < count; i++)
             {
                 long n = start + i;
-                s.Source.ReadBandLimited(s.Pos0 + (s.Step * (n - s.N0)), s.Step, out float sl, out float sr);
+                double pos, step;
+                if (s.TimeMap != null)
+                    s.TimeMap.SampleAt(n, out pos, out step);
+                else
+                {
+                    pos = s.Pos0 + (s.Step * (n - s.N0));
+                    step = s.Step;
+                }
+                s.Source.ReadBandLimited(pos, step, out float sl, out float sr);
                 l[i] = sl;
                 r[i] = sr;
             }
@@ -164,14 +203,22 @@ internal static class AudioMixer
             if (!write)
                 continue;
 
+            float pkL = 0f, pkR = 0f;
             for (int i = 0; i < count; i++)
             {
                 long n = start + i;
                 float g = GainAt(s, n);
                 int o = (int)(n - n0) * 2;
-                dst[o] += l[i] * g;
-                dst[o + 1] += r[i] * g;
+                float oL = l[i] * g;
+                float oR = r[i] * g;
+                dst[o] += oL;
+                dst[o + 1] += oR;
+                float aL = MathF.Abs(oL), aR = MathF.Abs(oR);
+                if (aL > pkL) pkL = aL;
+                if (aR > pkR) pkR = aR;
             }
+            if (!ReferenceEquals(state, s.ScrubState))
+                AudioMeterHub.AccumulateTrack(s.TrackIndex, pkL, pkR);
         }
     }
 }

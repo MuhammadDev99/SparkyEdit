@@ -1,0 +1,24 @@
+{
+  "id": "halation",
+  "name": "Film Halation",
+  "description": "Analog 35mm film halation: red-amber light scattering back from the film base around high-contrast bright edges. Threshold selects highlight brightness, Edge Bias focuses the halo on high-contrast borders, Spread controls the scatter radius, and Core Mix blends the tight inner rim with the wide base glow.",
+  "category": "Light",
+  "shader": "halation.hlsl",
+  "passes": [
+    { "name": "extract", "entry": "Extract", "scale": 0.5,   "input": "source" },
+    { "name": "down1",   "entry": "Down",    "scale": 0.25,  "input": "extract", "format": "r11g11b10f" },
+    { "name": "down2",   "entry": "Down",    "scale": 0.125, "input": "down1",   "format": "r11g11b10f" },
+    { "name": "up1",     "entry": "Up",      "scale": 0.25,  "input": "down2",   "extra": ["down1"],   "format": "r11g11b10f" },
+    { "name": "up0",     "entry": "Up",      "scale": 0.5,   "input": "up1",     "extra": ["extract"], "format": "r11g11b10f" },
+    { "name": "final",   "entry": "Final",   "scale": 1.0,   "input": "source",  "extra": ["up0", "extract"] }
+  ],
+  "params": [
+    { "name": "Threshold", "default": 65,  "min": 0,   "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity", "default": 75,  "min": 0,   "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Spread",    "default": 120, "min": 25,  "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Edge Bias", "default": 50,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Core Mix",  "default": 40,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Hue Shift", "default": 0,   "min": -30, "max": 30,  "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Red Tint",  "type": "color", "default": [1.0, 0.22, 0.04, 1.0] }
+  ]
+}

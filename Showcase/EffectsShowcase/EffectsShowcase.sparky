@@ -1,0 +1,1029 @@
+{
+  "format": "sparky",
+  "formatVersion": 12,
+  "writtenBy": "SparkyEdit Showcase Generator",
+  "savedAtUtc": "2026-12-02T17:34:30.0000000Z",
+  "project": {
+    "name": "EffectsShowcase",
+    "activeTimelineId": 1
+  },
+  "assets": [
+    {
+      "id": 1,
+      "kind": "Video",
+      "name": "neon_motion.mp4",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcase/media/neon_motion.mp4",
+        "relativePath": "media/neon_motion.mp4",
+        "sizeBytes": 185436
+      },
+      "video": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcase/media/neon_motion.mp4",
+        "fileName": "neon_motion.mp4",
+        "fileSizeBytes": 185436,
+        "width": 1280,
+        "height": 720,
+        "frameRate": 30,
+        "durationSeconds": 6.0
+      },
+      "inPool": true
+    },
+    {
+      "id": 2,
+      "kind": "Video",
+      "name": "grainy_motion.mp4",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcase/media/grainy_motion.mp4",
+        "relativePath": "media/grainy_motion.mp4",
+        "sizeBytes": 73938873
+      },
+      "video": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcase/media/grainy_motion.mp4",
+        "fileName": "grainy_motion.mp4",
+        "fileSizeBytes": 73938873,
+        "width": 1280,
+        "height": 720,
+        "frameRate": 30,
+        "durationSeconds": 6.0
+      },
+      "inPool": true
+    },
+    {
+      "id": 3,
+      "kind": "Image",
+      "name": "landscape_scene.png",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcase/media/landscape_scene.png",
+        "relativePath": "media/landscape_scene.png",
+        "sizeBytes": 66147
+      },
+      "image": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcase/media/landscape_scene.png",
+        "fileName": "landscape_scene.png",
+        "fileSizeBytes": 66147,
+        "width": 1280,
+        "height": 720
+      },
+      "inPool": true
+    },
+    {
+      "id": 4,
+      "kind": "Image",
+      "name": "glass_pane.png",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcase/media/glass_pane.png",
+        "relativePath": "media/glass_pane.png",
+        "sizeBytes": 5099
+      },
+      "image": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcase/media/glass_pane.png",
+        "fileName": "glass_pane.png",
+        "fileSizeBytes": 5099,
+        "width": 1280,
+        "height": 720
+      },
+      "inPool": true
+    },
+    {
+      "id": 5,
+      "kind": "Text",
+      "name": "BEHIND SUBJECT",
+      "inPool": true,
+      "text": {
+        "text": "BEHIND SUBJECT",
+        "fontFamily": "Segoe UI",
+        "fontSize": 110.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 4.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 6,
+      "kind": "Text",
+      "name": "01 - Film Halation",
+      "inPool": true,
+      "text": {
+        "text": "01 - Film Halation",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 7,
+      "kind": "Text",
+      "name": "02 - Depth Z-Slice (Gen Depth)",
+      "inPool": true,
+      "text": {
+        "text": "02 - Depth Z-Slice (Gen Depth)",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 8,
+      "kind": "Text",
+      "name": "03 - Depth LiDAR (Gen Depth)",
+      "inPool": true,
+      "text": {
+        "text": "03 - Depth LiDAR (Gen Depth)",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 9,
+      "kind": "Text",
+      "name": "04 - Fluted & Prism Glass",
+      "inPool": true,
+      "text": {
+        "text": "04 - Fluted & Prism Glass",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 10,
+      "kind": "Text",
+      "name": "05 - Light Trails",
+      "inPool": true,
+      "text": {
+        "text": "05 - Light Trails",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 11,
+      "kind": "Text",
+      "name": "06 - Temporal Denoise",
+      "inPool": true,
+      "text": {
+        "text": "06 - Temporal Denoise",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 12,
+      "kind": "Text",
+      "name": "07 - Anisotropic Kuwahara",
+      "inPool": true,
+      "text": {
+        "text": "07 - Anisotropic Kuwahara",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 13,
+      "kind": "Text",
+      "name": "08 - Rain on Lens",
+      "inPool": true,
+      "text": {
+        "text": "08 - Rain on Lens",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 14,
+      "kind": "Text",
+      "name": "09 - Risograph Print",
+      "inPool": true,
+      "text": {
+        "text": "09 - Risograph Print",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 15,
+      "kind": "Text",
+      "name": "10 - Kodak Aerochrome",
+      "inPool": true,
+      "text": {
+        "text": "10 - Kodak Aerochrome",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    }
+  ],
+  "timelines": [
+    {
+      "id": 1,
+      "name": "10 Effects Showcase",
+      "frameRate": "Fps30",
+      "width": 1280,
+      "height": 720,
+      "sampleRate": 48000,
+      "playheadPosition": 0,
+      "tracks": [
+        {
+          "index": 0,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 1,
+              "type": "Video",
+              "assetId": 1,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.halation",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "threshold",
+                      "value": [
+                        55
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        125
+                      ]
+                    },
+                    {
+                      "key": "spread",
+                      "value": [
+                        140
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 3,
+              "type": "Image",
+              "assetId": 3,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": null
+            },
+            {
+              "id": 7,
+              "type": "Image",
+              "assetId": 3,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.depthscan",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "speed",
+                      "value": [
+                        45
+                      ]
+                    },
+                    {
+                      "key": "contourlines",
+                      "value": [
+                        22
+                      ]
+                    },
+                    {
+                      "key": "lineglow",
+                      "value": [
+                        110
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 9,
+              "type": "Video",
+              "assetId": 1,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": null
+            },
+            {
+              "id": 12,
+              "type": "Video",
+              "assetId": 1,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.lighttrails",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "length",
+                      "value": [
+                        10
+                      ]
+                    },
+                    {
+                      "key": "threshold",
+                      "value": [
+                        55
+                      ]
+                    },
+                    {
+                      "key": "decay",
+                      "value": [
+                        86
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        120
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 14,
+              "type": "Video",
+              "assetId": 2,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.temporaldenoise",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "strength",
+                      "value": [
+                        85
+                      ]
+                    },
+                    {
+                      "key": "motionthreshold",
+                      "value": [
+                        14
+                      ]
+                    },
+                    {
+                      "key": "frames",
+                      "value": [
+                        3
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 16,
+              "type": "Image",
+              "assetId": 3,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.kuwahara",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "radius",
+                      "value": [
+                        6.0
+                      ]
+                    },
+                    {
+                      "key": "anisotropy",
+                      "value": [
+                        85
+                      ]
+                    },
+                    {
+                      "key": "inkedges",
+                      "value": [
+                        30
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 18,
+              "type": "Video",
+              "assetId": 1,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.rainlens",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "amount",
+                      "value": [
+                        75
+                      ]
+                    },
+                    {
+                      "key": "dropsize",
+                      "value": [
+                        55
+                      ]
+                    },
+                    {
+                      "key": "fog",
+                      "value": [
+                        40
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 20,
+              "type": "Image",
+              "assetId": 3,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.risograph",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "misalign",
+                      "value": [
+                        45
+                      ]
+                    },
+                    {
+                      "key": "grain",
+                      "value": [
+                        50
+                      ]
+                    },
+                    {
+                      "key": "contrast",
+                      "value": [
+                        125
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 22,
+              "type": "Image",
+              "assetId": 3,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.aerochrome",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "intensity",
+                      "value": [
+                        95
+                      ]
+                    },
+                    {
+                      "key": "crimsonshift",
+                      "value": [
+                        60
+                      ]
+                    },
+                    {
+                      "key": "skydepth",
+                      "value": [
+                        70
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "index": 1,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 4,
+              "type": "Text",
+              "assetId": 5,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        -5.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 10,
+              "type": "Image",
+              "assetId": 4,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.flutedglass",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "style",
+                      "value": [
+                        0
+                      ]
+                    },
+                    {
+                      "key": "ribcount",
+                      "value": [
+                        28
+                      ]
+                    },
+                    {
+                      "key": "refraction",
+                      "value": [
+                        65
+                      ]
+                    },
+                    {
+                      "key": "dispersion",
+                      "value": [
+                        45
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "index": 2,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 5,
+              "type": "Image",
+              "assetId": 3,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.depthslice",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "near",
+                      "value": [
+                        0
+                      ]
+                    },
+                    {
+                      "key": "far",
+                      "value": [
+                        45
+                      ]
+                    },
+                    {
+                      "key": "feather",
+                      "value": [
+                        6
+                      ]
+                    },
+                    {
+                      "key": "edgeglow",
+                      "value": [
+                        30
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "index": 3,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 2,
+              "type": "Text",
+              "assetId": 6,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 6,
+              "type": "Text",
+              "assetId": 7,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 8,
+              "type": "Text",
+              "assetId": 8,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 11,
+              "type": "Text",
+              "assetId": 9,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 13,
+              "type": "Text",
+              "assetId": 10,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 15,
+              "type": "Text",
+              "assetId": 11,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 17,
+              "type": "Text",
+              "assetId": 12,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 19,
+              "type": "Text",
+              "assetId": 13,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 21,
+              "type": "Text",
+              "assetId": 14,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 23,
+              "type": "Text",
+              "assetId": 15,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "markers": [
+        {
+          "frame": 0,
+          "name": "01 - Film Halation",
+          "color": "Cyan"
+        },
+        {
+          "frame": 90,
+          "name": "02 - Depth Z-Slice (Gen Depth)",
+          "color": "Cyan"
+        },
+        {
+          "frame": 180,
+          "name": "03 - Depth LiDAR (Gen Depth)",
+          "color": "Cyan"
+        },
+        {
+          "frame": 270,
+          "name": "04 - Fluted & Prism Glass",
+          "color": "Cyan"
+        },
+        {
+          "frame": 360,
+          "name": "05 - Light Trails",
+          "color": "Cyan"
+        },
+        {
+          "frame": 450,
+          "name": "06 - Temporal Denoise",
+          "color": "Cyan"
+        },
+        {
+          "frame": 540,
+          "name": "07 - Anisotropic Kuwahara",
+          "color": "Cyan"
+        },
+        {
+          "frame": 630,
+          "name": "08 - Rain on Lens",
+          "color": "Cyan"
+        },
+        {
+          "frame": 720,
+          "name": "09 - Risograph Print",
+          "color": "Cyan"
+        },
+        {
+          "frame": 810,
+          "name": "10 - Kodak Aerochrome",
+          "color": "Cyan"
+        }
+      ]
+    }
+  ]
+}

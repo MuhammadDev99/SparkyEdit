@@ -1,0 +1,15 @@
+{
+  "id": "voronoiprism",
+  "name": "Voronoi Crystal Prism",
+  "description": "Organic irregular Voronoi crystal lens facets with per-crystal directional refraction, RGB dispersion, and rim glints.",
+  "category": "Distort",
+  "shader": "voronoiprism.hlsl",
+  "params": [
+    { "name": "Scale",      "default": 12,  "min": 3, "max": 40,  "step": 1, "decimals": 0 },
+    { "name": "Refraction", "default": 65,  "min": 0, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Dispersion", "default": 60,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Edge Glint", "default": 65,  "min": 0, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Animate",    "default": 25,  "min": 0, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",        "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

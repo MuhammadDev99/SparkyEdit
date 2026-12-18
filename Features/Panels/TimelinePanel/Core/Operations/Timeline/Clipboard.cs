@@ -12,16 +12,12 @@ internal static class TimelineClipboard
         int Duration,
         ClipType Type,
         Asset? Asset,
-        LabelColor? Color,
         double Speed,
         bool IsReversed,
         int SourceIn,
-        bool IsEnabled,
         int? LinkId,
         int? GroupId,
-        bool FxEnabled,
-        ClipEffects? Effects,
-        bool IsViewLocked = false
+        ClipLook Look // colour, on/off switches, effects AND the shared transform: one value, so a copy can never forget one of them (see ClipLook)
     );
 
     internal readonly record struct TransitionEntry(
@@ -88,16 +84,12 @@ public partial class TimelineOperations
                 c.Duration,
                 c.Type,
                 c.Asset,
-                c.Color,
                 c.Speed,
                 c.IsReversed,
                 c.SourceIn,
-                c.IsEnabled,
                 c.LinkId,
                 c.GroupId,
-                c.FxEnabled,
-                c.Effects,
-                c.IsViewLocked
+                c.Look
             );
 
             indexOf[c] = i;
@@ -154,7 +146,7 @@ public partial class TimelineOperations
     /// <summary>
     /// "Paste Attributes": gives every selected clip the attributes of the copied clip (the clipboard is NOT consumed and no clip is created or moved).
     /// What is taken over: ALL effect values and keyframes (Transform, Opacity, Volume, the Effects-panel effects and their order, the text look ...),
-    /// the Effects on/off switch, the clip on/off switch, the label colour and the viewer lock.
+    /// the Effects on/off switch, the clip on/off switch, the label colour, the viewer lock and the shared transform (when the target can join one).
     /// What stays: position, length, track, source media, speed, links and groups (they define WHICH media plays WHEN, not how it looks).
     /// With several copied clips the first one of the same type as the target is the source (the first copied clip when none matches).
     /// A source of another type gives only what the target can have (an effect that does not apply to its type is left out). One undo step.
@@ -182,10 +174,14 @@ public partial class TimelineOperations
             if (!Equals(effects, clip.Effects))
                 clip.Effects = effects;
 
-            clip.FxEnabled = source.FxEnabled;
-            clip.IsEnabled = source.IsEnabled;
-            clip.Color = source.Color;
-            clip.IsViewLocked = source.IsViewLocked;
+            clip.FxEnabled = source.Look.FxEnabled;
+            clip.IsEnabled = source.Look.IsEnabled;
+            clip.Color = source.Look.Color;
+            clip.IsViewLocked = source.Look.IsViewLocked;
+
+            // The group the copied clip moves with comes along when the target can join one (audio and adjustment layers cannot). A copied clip WITHOUT a group never pulls the target out of its own.
+            if (source.Look.SharedTransform is { } group && SharedTransforms.CanJoin(clip) && !ReferenceEquals(clip.SharedTransform, group))
+                clip.SharedTransform = group;
         }
     }
 
@@ -202,7 +198,7 @@ public partial class TimelineOperations
     /// <summary>The effects the target gets from the source entry: all of them for a clip of the same type, otherwise only the ones that apply to the target.</summary>
     private static ClipEffects? AttributeEffects(TimelineClipboard.ClipEntry source, Clip target)
     {
-        ClipEffects? effects = source.Effects;
+        ClipEffects? effects = source.Look.Effects;
 
         // A text made before the Text effect existed carries its look in the asset: seed it, so the look travels with the effects (the words themselves stay with the target's asset)
         if (source.Type == ClipType.Text && target.Type == ClipType.Text && source.Asset is TextAsset textAsset)
@@ -257,8 +253,10 @@ public partial class TimelineOperations
             if (trackIndex < 0 || trackIndex >= Limits.TrackCount)
                 continue;
 
-            Track track = timeline.EnsureTrackExists(trackIndex);
-            if (track.IsLocked)
+            // The track must NOT be created here: this runs before the tracker scope below opens, so the tracker's "before" snapshot would
+            // already contain the new track, report no AddedTracks, and the UI would never learn about it (the pasted / duplicated clips
+            // on it would not show up). ClipOperations.Add creates it inside the scope. A track that does not exist yet cannot be locked.
+            if (trackIndex < timeline.Tracks.Count && timeline.Tracks[trackIndex].IsLocked)
                 continue;
 
             int start = origin + e.Offset;
@@ -274,16 +272,12 @@ public partial class TimelineOperations
                     Start = start,
                     Duration = e.Duration,
                     Asset = e.Asset,
-                    Color = e.Color,
                     Speed = e.Speed,
                     IsReversed = e.IsReversed,
                     SourceIn = e.SourceIn,
-                    IsEnabled = e.IsEnabled,
                     LinkId = Remap(linkMap, e.LinkId),
                     GroupId = Remap(groupMap, e.GroupId),
-                    FxEnabled = e.FxEnabled,
-                    Effects = e.Effects,
-                    IsViewLocked = e.IsViewLocked,
+                    Look = e.Look, // includes the shared transform: a pasted / duplicated clip stays in its group
                 }
             );
             optionToEntry.Add(i);

@@ -1,0 +1,36 @@
+{
+  "id": "gameboycam",
+  "name": "Pocket Camera Dither",
+  "description": "1998 Game Boy Camera 128x112 4-shade ordered dither look with retro border.",
+  "category": "Stylize",
+  "shader": "gameboycam.hlsl",
+  "params": [
+    {
+      "name": "Dither",
+      "default": 85,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 120,
+      "min": 50,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

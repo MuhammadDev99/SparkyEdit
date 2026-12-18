@@ -1,5 +1,6 @@
 // CrashLog.cpp: crash diagnostics: the vectored exception handler, the crash log and DRED. Split out of the former SceneRenderer.cpp; the code is unchanged.
 #include "Internal/RendererContext.h"
+#ifdef _WIN32
 #include <tlhelp32.h>
 
 // ---------------------------------------------------------------- crash diagnostics (SceneRenderer_crash.log in the working directory)
@@ -672,3 +673,26 @@ void DumpDred(ID3D12Device* dev)
         }
     }
 }
+#else
+thread_local const char* volatile g_stage = "idle";
+char                 g_ctxBuf[2048] = {};
+thread_local int     g_nativeDepth  = 0;
+volatile long        g_crashLogs    = 0;
+volatile bool        g_deviceLost   = false;
+
+void CrashLogf(const char* fmt, ...)
+{
+    char    line[1400];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    std::fprintf(stderr, "[SceneRenderer] %s\n", line);
+}
+
+int  DiagCompileBegin(const char* /*name*/, const char* /*source*/, bool /*dxc*/) { return 0; }
+void DiagCompileEnd(int /*slot*/) {}
+void DiagHeapCheck(const char* /*where*/, bool /*force*/) {}
+bool DiagHeapFrameDue() { return false; }
+void InstallCrashDiagnostics() {}
+#endif

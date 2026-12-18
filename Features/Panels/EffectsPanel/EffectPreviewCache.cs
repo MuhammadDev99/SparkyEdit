@@ -33,7 +33,8 @@ internal static class EffectPreviewCache
         string dll = "0";
         try
         {
-            string path = Path.Combine(AppContext.BaseDirectory, "SceneRenderer.dll");
+            string libName = OperatingSystem.IsWindows() ? "SceneRenderer.dll" : "libSceneRenderer.so";
+            string path = Path.Combine(AppContext.BaseDirectory, libName);
             if (File.Exists(path))
                 dll = File.GetLastWriteTimeUtc(path).Ticks.ToString();
         }

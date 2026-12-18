@@ -1,0 +1,36 @@
+{
+  "id": "portra",
+  "name": "Pastel Film Portrait",
+  "description": "Creamy skin tones, lifted pastel shadows, and soft highlight roll-off.",
+  "category": "Color",
+  "shader": "portra.hlsl",
+  "params": [
+    {
+      "name": "Intensity",
+      "default": 85,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Shadow Lift",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Warmth",
+      "default": 30,
+      "min": -50,
+      "max": 50,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

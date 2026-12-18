@@ -1,0 +1,45 @@
+{
+  "id": "vignetteblur",
+  "name": "Radial Edge Softener",
+  "description": "Smoothly blurs only the outer frame periphery while keeping the center tack-sharp.",
+  "category": "Blur",
+  "shader": "vignetteblur.hlsl",
+  "params": [
+    {
+      "name": "Blur",
+      "default": 65,
+      "min": 0,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Radius",
+      "default": 45,
+      "min": 10,
+      "max": 90,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Softness",
+      "default": 35,
+      "min": 5,
+      "max": 80,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

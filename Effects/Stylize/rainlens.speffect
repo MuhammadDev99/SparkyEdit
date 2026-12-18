@@ -1,0 +1,17 @@
+{
+  "id": "rainlens",
+  "name": "Rain on Lens",
+  "description": "Procedural water droplets clinging to and sliding down the camera lens, with inverted mini-refractions inside each drop, wiped-clear trails, and glass condensation.",
+  "category": "Stylize",
+  "shader": "rainlens.hlsl",
+  "params": [
+    { "name": "Amount",     "default": 65,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Drop Size",  "default": 50,  "min": 15, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",      "default": 100, "min": 0,  "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Refraction", "default": 60,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Fog",        "default": 35,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Trails",     "default": 70,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Specular",   "default": 55,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Seed",       "default": 1,   "min": 1,  "max": 100, "step": 1, "decimals": 0 }
+  ]
+}

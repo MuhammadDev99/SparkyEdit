@@ -1,0 +1,20 @@
+{
+  "id": "kuwahara",
+  "name": "Anisotropic Kuwahara",
+  "description": "Flow-guided painterly filter that computes local edge orientation via a structure tensor and aligns brush strokes along object contours for crisp hand-painted looks.",
+  "category": "Stylize",
+  "shader": "kuwahara.hlsl",
+  "passes": [
+    { "name": "tensor", "entry": "Tensor",       "scale": 0.5, "input": "source" },
+    { "name": "smooth", "entry": "SmoothTensor", "scale": 0.5, "input": "tensor" },
+    { "name": "final",  "entry": "Final",        "scale": 1.0, "input": "source", "extra": ["smooth"] }
+  ],
+  "params": [
+    { "name": "Radius",     "default": 5.0, "min": 2.0, "max": 10.0, "step": 0.5, "unit": "px", "decimals": 1 },
+    { "name": "Anisotropy", "default": 80,  "min": 0,   "max": 100,  "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Sharpness",  "default": 8.0, "min": 2.0, "max": 16.0, "step": 0.5, "decimals": 1 },
+    { "name": "Ink Edges",  "default": 25,  "min": 0,   "max": 100,  "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Saturation", "default": 115, "min": 0,   "max": 200,  "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Mix",        "default": 100, "min": 0,   "max": 100,  "step": 1,   "unit": "%",  "decimals": 0 }
+  ]
+}

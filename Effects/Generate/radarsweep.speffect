@@ -1,0 +1,16 @@
+{
+  "id": "radarsweep",
+  "name": "Tactical Radar Sweep",
+  "description": "Rotating military/sci-fi radar scope overlay with concentric range rings, crosshairs, sweeping beam, and target blips.",
+  "category": "Generate",
+  "shader": "radarsweep.hlsl",
+  "params": [
+    { "name": "Radar Color", "type": "color", "default": [0.12, 1.0, 0.42, 1.0] },
+    { "name": "Centre",      "type": "point", "default": [0.5, 0.5] },
+    { "name": "Speed",       "default": 65,  "min": 0, "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity",   "default": 95,  "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Rings",       "default": 4,   "min": 1, "max": 10,  "step": 1, "decimals": 0 },
+    { "name": "Blips",       "default": 75,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Background",  "default": 65,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -81,7 +81,7 @@ An effect whose `.speffect` lists `"passes"` is a **node** of the chain, like th
             { "name": "down1", "entry": "Down", "scale": 0.25, "input": "bright", "format": "r11g11b10f" },
             { "name": "final", "entry": "Final", "scale": 1.0, "input": "source", "extra": ["down1"] } ]
 ```
-* `scale` is relative to the node's input size (0.0625 .. 1, at least 16 px); `input` is `"source"` or an EARLIER pass; `extra` = up to 3 earlier passes read with `FetchPass(SPARKY_PASS_<NAME>, uv)` (2 when the effect has `sparky:matte`); `format` `rgba16f` (default) or `r11g11b10f` (opaque pyramids). At most 8 passes. No `sparky:pad`.
+* `scale` is relative to the node's input size (0.0625 .. 1, at least 16 px); `input` is `"source"` or an EARLIER pass; `extra` = up to 3 earlier passes read with `FetchPass(SPARKY_PASS_<NAME>, uv)` (2 when the effect has `sparky:matte`); `format` `rgba16f` (default) or `r11g11b10f` (opaque pyramids). At most 8 passes. Supports `sparky:pad` (floats 7, 8 = room per side).
 * Inside a pass: `Fetch(uv)` = its input (HDR kept), `FetchPremul(uv)`, `FetchPass`, `PassTexel()`, `PassSize()`. The LAST pass is the effect's output; the host's generated main mixes Strength and the mask into it (original = what the last pass reads as its input: let it read `source`).
 * Planner: the node is never fused with a neighbour; the plan line spells it out (`P ... plan=1|9#bright|9#down1|9#final|3`), the `M` line carries `multi=<nodes> multiSub=<sub-passes>`. A node ends a chain with a present pass, like a blur. It is all or nothing: while any sub-pass pipeline compiles (or failed) the picture goes on unchanged (`skipped` in the `M` line).
 * Memory: textures live in `SRRenderer::MultiWorks` (one per node of a frame, kept while the size is the same, freed after ~300 frames unused), counted in the pool budget and in `poolKB`. The static result cache (Stage 9) does not keep a layer that has a node.
@@ -140,7 +140,7 @@ A Particles clip can be BORN from a clip's pixels (`"shape": "Picture"` in the p
 
 ## Pair transitions (`"mode": "pair"`)
 A transition normally runs once per clip and can only change that clip's alpha. With `"mode": "pair"` in the `.sptrans` the shader runs once per canvas pixel, sees both clips (`FetchFrom(uv)` / `FetchTo(uv)`,
-canvas uv, straight alpha) and returns the final pixel: `float4 Transition(PairInput t)`. Up to 15 parameters (`t.values`, `values2`, `values3`, `values4`; `values4.w` reserved). At progress 0 return the leaving
+canvas uv, straight alpha) and returns the final pixel: `float4 Transition(PairInput t)`. Up to 128 parameters (`t.values`..`values4` for 0..15, `SparkyParam(t, i)` for 0..127). At progress 0 return the leaving
 clip, at 1 the arriving clip. Use `SpUnpremul(SpPremul(a) * (1 - r) + SpPremul(b) * r)` to mix. 2D clips only (3D clips cross dissolve). Full design: `docs/pair-transitions.md`. Kill switch: `SPARKYEDIT_FX_PAIR=off`.
 Built-ins: `Transitions/Pair/` (lumamatte, inkmix, refract, lightburn).
 

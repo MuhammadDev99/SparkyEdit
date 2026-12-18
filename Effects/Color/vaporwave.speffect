@@ -1,0 +1,15 @@
+{
+  "id": "vaporwave",
+  "name": "Vaporwave Dream",
+  "description": "90s Vaporwave / Mallsoft pastel pink-cyan-lavender aesthetic with soft chroma glow, scanlines, and sunset haze.",
+  "category": "Color",
+  "shader": "vaporwave.hlsl",
+  "params": [
+    { "name": "Shadow Color",    "type": "color", "default": [0.18, 0.08, 0.38, 1.0] },
+    { "name": "Highlight Color", "type": "color", "default": [1.0, 0.58, 0.85, 1.0] },
+    { "name": "Intensity",       "default": 85, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Cyan Boost",      "default": 55, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Haze",            "default": 35, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Scanlines",       "default": 25, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

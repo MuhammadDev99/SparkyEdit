@@ -1,0 +1,32 @@
+{
+  "id": "slitstretch",
+  "name": "Elastic Slit Stretch",
+  "description": "Stretches a chosen vertical or horizontal slice outward into smooth abstract color ribbons.",
+  "category": "Distort",
+  "shader": "slitstretch.hlsl",
+  "params": [
+    {
+      "name": "Position",
+      "default": 50,
+      "min": 5,
+      "max": 95,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Vertical",
+      "type": "checkbox",
+      "default": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

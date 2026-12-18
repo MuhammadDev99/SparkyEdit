@@ -1,0 +1,45 @@
+{
+  "id": "tealorange",
+  "name": "Blockbuster Teal & Orange",
+  "description": "One-click cinema orange skin-tone push balanced against cool teal shadows.",
+  "category": "Color",
+  "shader": "tealorange.hlsl",
+  "params": [
+    {
+      "name": "Intensity",
+      "default": 85,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Teal Depth",
+      "default": 65,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Orange Pop",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 115,
+      "min": 60,
+      "max": 180,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

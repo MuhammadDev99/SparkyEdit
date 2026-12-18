@@ -1,0 +1,14 @@
+{
+  "id": "fill",
+  "name": "Fill",
+  "description": "Instant solid or two-color gradient override that preserves the layer's alpha channel for logos, icons, and text.",
+  "category": "Color",
+  "shader": "fill.hlsl",
+  "params": [
+    { "name": "Color", "type": "color", "default": [1.0, 0.28, 0.38, 1.0] },
+    { "name": "Color 2", "type": "color", "default": [0.25, 0.65, 1.0, 1.0] },
+    { "name": "Gradient", "default": 0, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Angle", "default": 45, "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Opacity", "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

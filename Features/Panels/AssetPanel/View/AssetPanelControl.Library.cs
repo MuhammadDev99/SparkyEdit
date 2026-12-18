@@ -725,7 +725,7 @@ public sealed partial class AssetPanelControl
                 Notify(NotificationType.Warning, "Reveal in Explorer", "The source file no longer exists.");
                 return;
             }
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{asset.SourcePath}\"") { UseShellExecute = true });
+            SparkyPaths.RevealInFileManager(asset.SourcePath);
         }
         catch (Exception ex)
         {

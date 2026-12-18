@@ -135,6 +135,46 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
     public Task<SaveResult> SaveCopyAsync(string path, CancellationToken ct = default) =>
         SaveToAsync(WithExtension(path), makeCurrent: false, ct);
 
+    /// <summary>Writes the autosave sidecar without clearing dirty state or overwriting the main project file.</summary>
+    public async Task<SaveResult> SaveAutosaveAsync(CancellationToken ct = default)
+    {
+        string? path = CurrentPath;
+        if (path == null)
+            return new SaveResult(SaveOutcome.Cancelled);
+
+        await _gate.WaitAsync(ct);
+        try
+        {
+            string autosavePath = CrashRecovery.AutosavePathOf(path);
+            SparkyFile file = SparkyMapper.Snapshot(ProjectContext.Instance.Name, WriterId, path);
+            try
+            {
+                await Task.Run(() => SparkyIo.Write(autosavePath, file), CancellationToken.None);
+                return new SaveResult(SaveOutcome.Saved, autosavePath);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[AutoSave] Failed writing '{autosavePath}': {ex.Message}");
+                return new SaveResult(SaveOutcome.Failed, autosavePath, ex);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public void OnCleanShutdown()
+    {
+        string? path = CurrentPath;
+        if (path == null)
+            return;
+
+        CrashRecovery.ReleaseLock(path);
+        if (!IsDirty)
+            CrashRecovery.ClearAutosave(path);
+    }
+
     private async Task<SaveResult> SaveToAsync(string path, bool makeCurrent, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
@@ -218,6 +258,9 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
                 IReadOnlyList<Timeline> all = TimelineEditor.Timeline.GetAll();
                 if (all.Count > 0)
                     TimelineEditor.Timeline.SetName(name, all[0]);
+
+                CrashRecovery.ClearAutosave(path);
+                CrashRecovery.AcquireLock(path);
             }
 
             var result = new SaveResult(SaveOutcome.Saved, path);
@@ -252,6 +295,28 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
         // Leaving the current project: its thumbnail gets the last playhead frame (only once the user has really chosen to go on)
         await ProjectThumbnail.CaptureOnLeaveAsync(CurrentPath);
 
+        bool useAutosave = false;
+        string loadPath = path;
+        if (CrashRecovery.HasPendingRecovery(path, out string autosavePath))
+        {
+            bool recover = await SparkyDialogs.ConfirmAsync(
+                "Recover unsaved changes?",
+                $"An autosave was found for '{Path.GetFileNameWithoutExtension(path)}'.\n\nRecover the autosaved session or discard it and open the last saved file?",
+                "Recover",
+                danger: false,
+                cancelText: "Discard"
+            );
+            if (recover)
+            {
+                loadPath = autosavePath;
+                useAutosave = true;
+            }
+            else
+            {
+                CrashRecovery.ClearAutosave(path);
+            }
+        }
+
         await _gate.WaitAsync(ct);
         try
         {
@@ -264,7 +329,7 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
                 project = await Task.Run(
                     () =>
                     {
-                        SparkyFile file = SparkyIo.Read(path);
+                        SparkyFile file = SparkyIo.Read(loadPath);
                         SparkyValidator.Preflight(file);
                         return SparkyMapper.Build(file, path, warnings);
                     },
@@ -290,6 +355,12 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
 
             // The project is complete and valid: swap it in (UI thread, one place)
             Swap(project, path);
+            if (useAutosave)
+            {
+                _forceDirty = true;
+                RefreshDirty();
+                StateChanged?.Invoke();
+            }
             _ = ProjectThumbnail.CaptureWhenReadyAsync(path); // gives projects without a thumbnail one as soon as the viewer is ready
 
             foreach (LoadWarning w in warnings)
@@ -521,6 +592,11 @@ public sealed class SaveService : ISaveOperations, ISingleton<SaveService>
         _savedFolderRevision = SparkyEdit.AssetPanel.AssetFolders.Revision;
         _savedCustomRevision = CustomRevision;
         _forceDirty = false;
+        string? previousPath = ProjectContext.Instance.Path;
+        if (previousPath != null && !string.Equals(previousPath, path, StringComparison.OrdinalIgnoreCase))
+            CrashRecovery.ReleaseLock(previousPath);
+        if (path != null)
+            CrashRecovery.AcquireLock(path);
         ProjectContext.Instance.Name = project.Name;
         ProjectContext.Instance.Path = path;
         SparkyContext.ActiveProject = ProjectContext.Instance;

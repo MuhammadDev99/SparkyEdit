@@ -1,0 +1,16 @@
+{
+  "id": "matrixrain",
+  "name": "Matrix Digital Rain",
+  "description": "Cascading digital glyph columns with glowing white leading characters, phosphorescent trail decay, and footage-modulated reveal.",
+  "category": "Stylize",
+  "shader": "matrixrain.hlsl",
+  "params": [
+    { "name": "Rain Color",  "type": "color", "default": [0.10, 1.0, 0.38, 1.0] },
+    { "name": "Columns",     "default": 48,  "min": 16, "max": 120, "step": 1, "decimals": 0 },
+    { "name": "Speed",       "default": 100, "min": 0,  "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Glow",        "default": 95,  "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Video Blend", "default": 45,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Trail Length","default": 65,  "min": 15, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

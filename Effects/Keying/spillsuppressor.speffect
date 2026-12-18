@@ -1,0 +1,14 @@
+{
+  "id": "spillsuppressor",
+  "name": "Spill Suppressor",
+  "description": "Removes green, blue, or magenta color spill from keyed footage while preserving natural luminance.",
+  "category": "Keying",
+  "shader": "spillsuppressor.hlsl",
+  "params": [
+    { "name": "Spill Color", "type": "dropdown", "choices": ["Green Screen", "Blue Screen", "Red / Magenta"], "default": 0 },
+    { "name": "Amount", "default": 80, "min": 0, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Balance", "default": 50, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Luma Preserve", "default": 85, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Desaturate Spill", "default": 30, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

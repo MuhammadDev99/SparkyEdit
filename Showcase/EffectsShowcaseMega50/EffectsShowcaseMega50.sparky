@@ -1,0 +1,3211 @@
+{
+  "format": "sparky",
+  "formatVersion": 12,
+  "writtenBy": "SparkyEdit Mega-50 Showcase Generator",
+  "savedAtUtc": "2026-12-02T19:07:51.0000000Z",
+  "project": {
+    "name": "EffectsShowcaseMega50",
+    "activeTimelineId": 1
+  },
+  "assets": [
+    {
+      "id": 1,
+      "kind": "Video",
+      "name": "mega50_reel.mp4",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseMega50/media/mega50_reel.mp4",
+        "relativePath": "media/mega50_reel.mp4",
+        "sizeBytes": 267958
+      },
+      "video": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseMega50/media/mega50_reel.mp4",
+        "fileName": "mega50_reel.mp4",
+        "fileSizeBytes": 267958,
+        "width": 1280,
+        "height": 720,
+        "frameRate": 30,
+        "durationSeconds": 6.0
+      },
+      "inPool": true
+    },
+    {
+      "id": 2,
+      "kind": "Text",
+      "name": "01 - Split Diopter Lens",
+      "inPool": true,
+      "text": {
+        "text": "01 - Split Diopter Lens",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 3,
+      "kind": "Text",
+      "name": "02 - Anamorphic Oval Bokeh",
+      "inPool": true,
+      "text": {
+        "text": "02 - Anamorphic Oval Bokeh",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 4,
+      "kind": "Text",
+      "name": "03 - Velvet Glamour Soften",
+      "inPool": true,
+      "text": {
+        "text": "03 - Velvet Glamour Soften",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 5,
+      "kind": "Text",
+      "name": "04 - Sunlit Pool Caustics",
+      "inPool": true,
+      "text": {
+        "text": "04 - Sunlit Pool Caustics",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 6,
+      "kind": "Text",
+      "name": "05 - Stage Spotlight Cone",
+      "inPool": true,
+      "text": {
+        "text": "05 - Stage Spotlight Cone",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 7,
+      "kind": "Text",
+      "name": "06 - Bi-Color Studio Gels",
+      "inPool": true,
+      "text": {
+        "text": "06 - Bi-Color Studio Gels",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 8,
+      "kind": "Text",
+      "name": "07 - Radial Edge Softener",
+      "inPool": true,
+      "text": {
+        "text": "07 - Radial Edge Softener",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 9,
+      "kind": "Text",
+      "name": "08 - Diagonal Prism Streak",
+      "inPool": true,
+      "text": {
+        "text": "08 - Diagonal Prism Streak",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 10,
+      "kind": "Text",
+      "name": "09 - Volumetric Moonbeams",
+      "inPool": true,
+      "text": {
+        "text": "09 - Volumetric Moonbeams",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 11,
+      "kind": "Text",
+      "name": "10 - Warm Candle Flicker",
+      "inPool": true,
+      "text": {
+        "text": "10 - Warm Candle Flicker",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 12,
+      "kind": "Text",
+      "name": "11 - 3-Strip Technicolor",
+      "inPool": true,
+      "text": {
+        "text": "11 - 3-Strip Technicolor",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 13,
+      "kind": "Text",
+      "name": "12 - Kodachrome 64 Slide",
+      "inPool": true,
+      "text": {
+        "text": "12 - Kodachrome 64 Slide",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 14,
+      "kind": "Text",
+      "name": "13 - Pastel Film Portrait",
+      "inPool": true,
+      "text": {
+        "text": "13 - Pastel Film Portrait",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 15,
+      "kind": "Text",
+      "name": "14 - Tungsten Night Film",
+      "inPool": true,
+      "text": {
+        "text": "14 - Tungsten Night Film",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 16,
+      "kind": "Text",
+      "name": "15 - Blockbuster Teal & Orange",
+      "inPool": true,
+      "text": {
+        "text": "15 - Blockbuster Teal & Orange",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 17,
+      "kind": "Text",
+      "name": "16 - Noir & Gold Duotone",
+      "inPool": true,
+      "text": {
+        "text": "16 - Noir & Gold Duotone",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 18,
+      "kind": "Text",
+      "name": "17 - Lomo Toy Camera",
+      "inPool": true,
+      "text": {
+        "text": "17 - Lomo Toy Camera",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 19,
+      "kind": "Text",
+      "name": "18 - Matte Indie Film",
+      "inPool": true,
+      "text": {
+        "text": "18 - Matte Indie Film",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 20,
+      "kind": "Text",
+      "name": "19 - Infrared Wood Effect B&W",
+      "inPool": true,
+      "text": {
+        "text": "19 - Infrared Wood Effect B&W",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 21,
+      "kind": "Text",
+      "name": "20 - Neon Cyber Grade",
+      "inPool": true,
+      "text": {
+        "text": "20 - Neon Cyber Grade",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 22,
+      "kind": "Text",
+      "name": "21 - Soft Pastel Drawing",
+      "inPool": true,
+      "text": {
+        "text": "21 - Soft Pastel Drawing",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 23,
+      "kind": "Text",
+      "name": "22 - Byzantine Tile Mosaic",
+      "inPool": true,
+      "text": {
+        "text": "22 - Byzantine Tile Mosaic",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 24,
+      "kind": "Text",
+      "name": "23 - CAD Technical Blueprint",
+      "inPool": true,
+      "text": {
+        "text": "23 - CAD Technical Blueprint",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 25,
+      "kind": "Text",
+      "name": "24 - Pen & Ink Stippling",
+      "inPool": true,
+      "text": {
+        "text": "24 - Pen & Ink Stippling",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 26,
+      "kind": "Text",
+      "name": "25 - Warhol Pop Silkscreen",
+      "inPool": true,
+      "text": {
+        "text": "25 - Warhol Pop Silkscreen",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 27,
+      "kind": "Text",
+      "name": "26 - Stamped Wax Relief",
+      "inPool": true,
+      "text": {
+        "text": "26 - Stamped Wax Relief",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 28,
+      "kind": "Text",
+      "name": "27 - Woven Tapestry",
+      "inPool": true,
+      "text": {
+        "text": "27 - Woven Tapestry",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 29,
+      "kind": "Text",
+      "name": "28 - Sumi-e Ink Wash",
+      "inPool": true,
+      "text": {
+        "text": "28 - Sumi-e Ink Wash",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 30,
+      "kind": "Text",
+      "name": "29 - Etched Scratchboard",
+      "inPool": true,
+      "text": {
+        "text": "29 - Etched Scratchboard",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 31,
+      "kind": "Text",
+      "name": "30 - Fluorescent Blacklight",
+      "inPool": true,
+      "text": {
+        "text": "30 - Fluorescent Blacklight",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 32,
+      "kind": "Text",
+      "name": "31 - Tiny Planet Projection",
+      "inPool": true,
+      "text": {
+        "text": "31 - Tiny Planet Projection",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 33,
+      "kind": "Text",
+      "name": "32 - Disco Mirror Ball",
+      "inPool": true,
+      "text": {
+        "text": "32 - Disco Mirror Ball",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 34,
+      "kind": "Text",
+      "name": "33 - Concentric Water Ripples",
+      "inPool": true,
+      "text": {
+        "text": "33 - Concentric Water Ripples",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 35,
+      "kind": "Text",
+      "name": "34 - Elastic Slit Stretch",
+      "inPool": true,
+      "text": {
+        "text": "34 - Elastic Slit Stretch",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 36,
+      "kind": "Text",
+      "name": "35 - Multi-Lens Video Wall",
+      "inPool": true,
+      "text": {
+        "text": "35 - Multi-Lens Video Wall",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 37,
+      "kind": "Text",
+      "name": "36 - Double Vortex Pinch",
+      "inPool": true,
+      "text": {
+        "text": "36 - Double Vortex Pinch",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 38,
+      "kind": "Text",
+      "name": "37 - Triangular Zig-Zag Warp",
+      "inPool": true,
+      "text": {
+        "text": "37 - Triangular Zig-Zag Warp",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 39,
+      "kind": "Text",
+      "name": "38 - 3D Cylinder Roll",
+      "inPool": true,
+      "text": {
+        "text": "38 - 3D Cylinder Roll",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 40,
+      "kind": "Text",
+      "name": "39 - Wavy Shower Glass",
+      "inPool": true,
+      "text": {
+        "text": "39 - Wavy Shower Glass",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 41,
+      "kind": "Text",
+      "name": "40 - Hyperbolic Lens Pinch",
+      "inPool": true,
+      "text": {
+        "text": "40 - Hyperbolic Lens Pinch",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 42,
+      "kind": "Text",
+      "name": "41 - Pocket Camera Dither",
+      "inPool": true,
+      "text": {
+        "text": "41 - Pocket Camera Dither",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 43,
+      "kind": "Text",
+      "name": "42 - Betamax Tape Tracking",
+      "inPool": true,
+      "text": {
+        "text": "42 - Betamax Tape Tracking",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 44,
+      "kind": "Text",
+      "name": "43 - Biometric Scan Beam",
+      "inPool": true,
+      "text": {
+        "text": "43 - Biometric Scan Beam",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 45,
+      "kind": "Text",
+      "name": "44 - Binary Code Cascade",
+      "inPool": true,
+      "text": {
+        "text": "44 - Binary Code Cascade",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 46,
+      "kind": "Text",
+      "name": "45 - Hex Energy Forcefield",
+      "inPool": true,
+      "text": {
+        "text": "45 - Hex Energy Forcefield",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 47,
+      "kind": "Text",
+      "name": "46 - Club Strobe & Invert",
+      "inPool": true,
+      "text": {
+        "text": "46 - Club Strobe & Invert",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 48,
+      "kind": "Text",
+      "name": "47 - Negative Motion Ghost",
+      "inPool": true,
+      "text": {
+        "text": "47 - Negative Motion Ghost",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 49,
+      "kind": "Text",
+      "name": "48 - Slow-Shutter Cinema Drag",
+      "inPool": true,
+      "text": {
+        "text": "48 - Slow-Shutter Cinema Drag",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 50,
+      "kind": "Text",
+      "name": "49 - Motion Velocity Heatmap",
+      "inPool": true,
+      "text": {
+        "text": "49 - Motion Velocity Heatmap",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 51,
+      "kind": "Text",
+      "name": "50 - 35mm Filmstrip Sprockets",
+      "inPool": true,
+      "text": {
+        "text": "50 - 35mm Filmstrip Sprockets",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    }
+  ],
+  "timelines": [
+    {
+      "id": 1,
+      "name": "Mega-50 Effects Showcase",
+      "frameRate": "Fps30",
+      "width": 1280,
+      "height": 720,
+      "sampleRate": 48000,
+      "playheadPosition": 0,
+      "tracks": [
+        {
+          "index": 0,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 1,
+              "type": "Video",
+              "assetId": 1,
+              "start": 0,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.diopter",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 3,
+              "type": "Video",
+              "assetId": 1,
+              "start": 60,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.anamorphicblur",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 5,
+              "type": "Video",
+              "assetId": 1,
+              "start": 120,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.velvetglow",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 7,
+              "type": "Video",
+              "assetId": 1,
+              "start": 180,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.causticlight",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 9,
+              "type": "Video",
+              "assetId": 1,
+              "start": 240,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.spotlight",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 11,
+              "type": "Video",
+              "assetId": 1,
+              "start": 300,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.neonwash",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 13,
+              "type": "Video",
+              "assetId": 1,
+              "start": 360,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.vignetteblur",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 15,
+              "type": "Video",
+              "assetId": 1,
+              "start": 420,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.flarestreak",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 17,
+              "type": "Video",
+              "assetId": 1,
+              "start": 480,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.moonbeams",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 19,
+              "type": "Video",
+              "assetId": 1,
+              "start": 540,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.candlelight",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 21,
+              "type": "Video",
+              "assetId": 1,
+              "start": 600,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.technicolor",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 23,
+              "type": "Video",
+              "assetId": 1,
+              "start": 660,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.kodachrome",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 25,
+              "type": "Video",
+              "assetId": 1,
+              "start": 720,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.portra",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 27,
+              "type": "Video",
+              "assetId": 1,
+              "start": 780,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.cinestill",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 29,
+              "type": "Video",
+              "assetId": 1,
+              "start": 840,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.tealorange",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 31,
+              "type": "Video",
+              "assetId": 1,
+              "start": 900,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.noirgold",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 33,
+              "type": "Video",
+              "assetId": 1,
+              "start": 960,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.lomography",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 35,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1020,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.fadedmatte",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 37,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1080,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.infraredbw",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 39,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1140,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.cybergrade",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 41,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1200,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.pastelchalk",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 43,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1260,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.mosaicglass",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 45,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1320,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.blueprintgrid",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 47,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1380,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.stippleink",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 49,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1440,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.silkscreen",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 51,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1500,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.embossgold",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 53,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1560,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.fabricweave",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 55,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1620,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.stainedink",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 57,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1680,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.scratchboard",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 59,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1740,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.thermalink",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 61,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1800,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.tinyplanet",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 63,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1860,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.mirrorball",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 65,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1920,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.ripplepond",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 67,
+              "type": "Video",
+              "assetId": 1,
+              "start": 1980,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.slitstretch",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 69,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2040,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.barrelsplit",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 71,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2100,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.twirlvortex",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 73,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2160,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.zigzagwave",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 75,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2220,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.cylinderscroll",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 77,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2280,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.glassripple",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 79,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2340,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.lenspinch",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 81,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2400,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.gameboycam",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 83,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2460,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.tapejitter",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 85,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2520,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.scifiscanner",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 87,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2580,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.digitalrain",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 89,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2640,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.holoshield",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 91,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2700,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.strobeflash",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 93,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2760,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.timeghost",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 95,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2820,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.frametrail",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 97,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2880,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.motionheat",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            },
+            {
+              "id": 99,
+              "type": "Video",
+              "assetId": 1,
+              "start": 2940,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.filmstrip",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": []
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "index": 1,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 2,
+              "type": "Text",
+              "assetId": 2,
+              "start": 0,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 4,
+              "type": "Text",
+              "assetId": 3,
+              "start": 60,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 6,
+              "type": "Text",
+              "assetId": 4,
+              "start": 120,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 8,
+              "type": "Text",
+              "assetId": 5,
+              "start": 180,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 10,
+              "type": "Text",
+              "assetId": 6,
+              "start": 240,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 12,
+              "type": "Text",
+              "assetId": 7,
+              "start": 300,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 14,
+              "type": "Text",
+              "assetId": 8,
+              "start": 360,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 16,
+              "type": "Text",
+              "assetId": 9,
+              "start": 420,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 18,
+              "type": "Text",
+              "assetId": 10,
+              "start": 480,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 20,
+              "type": "Text",
+              "assetId": 11,
+              "start": 540,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 22,
+              "type": "Text",
+              "assetId": 12,
+              "start": 600,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 24,
+              "type": "Text",
+              "assetId": 13,
+              "start": 660,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 26,
+              "type": "Text",
+              "assetId": 14,
+              "start": 720,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 28,
+              "type": "Text",
+              "assetId": 15,
+              "start": 780,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 30,
+              "type": "Text",
+              "assetId": 16,
+              "start": 840,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 32,
+              "type": "Text",
+              "assetId": 17,
+              "start": 900,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 34,
+              "type": "Text",
+              "assetId": 18,
+              "start": 960,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 36,
+              "type": "Text",
+              "assetId": 19,
+              "start": 1020,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 38,
+              "type": "Text",
+              "assetId": 20,
+              "start": 1080,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 40,
+              "type": "Text",
+              "assetId": 21,
+              "start": 1140,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 42,
+              "type": "Text",
+              "assetId": 22,
+              "start": 1200,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 44,
+              "type": "Text",
+              "assetId": 23,
+              "start": 1260,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 46,
+              "type": "Text",
+              "assetId": 24,
+              "start": 1320,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 48,
+              "type": "Text",
+              "assetId": 25,
+              "start": 1380,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 50,
+              "type": "Text",
+              "assetId": 26,
+              "start": 1440,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 52,
+              "type": "Text",
+              "assetId": 27,
+              "start": 1500,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 54,
+              "type": "Text",
+              "assetId": 28,
+              "start": 1560,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 56,
+              "type": "Text",
+              "assetId": 29,
+              "start": 1620,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 58,
+              "type": "Text",
+              "assetId": 30,
+              "start": 1680,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 60,
+              "type": "Text",
+              "assetId": 31,
+              "start": 1740,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 62,
+              "type": "Text",
+              "assetId": 32,
+              "start": 1800,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 64,
+              "type": "Text",
+              "assetId": 33,
+              "start": 1860,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 66,
+              "type": "Text",
+              "assetId": 34,
+              "start": 1920,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 68,
+              "type": "Text",
+              "assetId": 35,
+              "start": 1980,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 70,
+              "type": "Text",
+              "assetId": 36,
+              "start": 2040,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 72,
+              "type": "Text",
+              "assetId": 37,
+              "start": 2100,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 74,
+              "type": "Text",
+              "assetId": 38,
+              "start": 2160,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 76,
+              "type": "Text",
+              "assetId": 39,
+              "start": 2220,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 78,
+              "type": "Text",
+              "assetId": 40,
+              "start": 2280,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 80,
+              "type": "Text",
+              "assetId": 41,
+              "start": 2340,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 82,
+              "type": "Text",
+              "assetId": 42,
+              "start": 2400,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 84,
+              "type": "Text",
+              "assetId": 43,
+              "start": 2460,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 86,
+              "type": "Text",
+              "assetId": 44,
+              "start": 2520,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 88,
+              "type": "Text",
+              "assetId": 45,
+              "start": 2580,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 90,
+              "type": "Text",
+              "assetId": 46,
+              "start": 2640,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 92,
+              "type": "Text",
+              "assetId": 47,
+              "start": 2700,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 94,
+              "type": "Text",
+              "assetId": 48,
+              "start": 2760,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 96,
+              "type": "Text",
+              "assetId": 49,
+              "start": 2820,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 98,
+              "type": "Text",
+              "assetId": 50,
+              "start": 2880,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 100,
+              "type": "Text",
+              "assetId": 51,
+              "start": 2940,
+              "duration": 60,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "markers": [
+        {
+          "frame": 0,
+          "name": "01 - Split Diopter Lens",
+          "color": "Cyan"
+        },
+        {
+          "frame": 60,
+          "name": "02 - Anamorphic Oval Bokeh",
+          "color": "Cyan"
+        },
+        {
+          "frame": 120,
+          "name": "03 - Velvet Glamour Soften",
+          "color": "Cyan"
+        },
+        {
+          "frame": 180,
+          "name": "04 - Sunlit Pool Caustics",
+          "color": "Cyan"
+        },
+        {
+          "frame": 240,
+          "name": "05 - Stage Spotlight Cone",
+          "color": "Cyan"
+        },
+        {
+          "frame": 300,
+          "name": "06 - Bi-Color Studio Gels",
+          "color": "Cyan"
+        },
+        {
+          "frame": 360,
+          "name": "07 - Radial Edge Softener",
+          "color": "Cyan"
+        },
+        {
+          "frame": 420,
+          "name": "08 - Diagonal Prism Streak",
+          "color": "Cyan"
+        },
+        {
+          "frame": 480,
+          "name": "09 - Volumetric Moonbeams",
+          "color": "Cyan"
+        },
+        {
+          "frame": 540,
+          "name": "10 - Warm Candle Flicker",
+          "color": "Cyan"
+        },
+        {
+          "frame": 600,
+          "name": "11 - 3-Strip Technicolor",
+          "color": "Cyan"
+        },
+        {
+          "frame": 660,
+          "name": "12 - Kodachrome 64 Slide",
+          "color": "Cyan"
+        },
+        {
+          "frame": 720,
+          "name": "13 - Pastel Film Portrait",
+          "color": "Cyan"
+        },
+        {
+          "frame": 780,
+          "name": "14 - Tungsten Night Film",
+          "color": "Cyan"
+        },
+        {
+          "frame": 840,
+          "name": "15 - Blockbuster Teal & Orange",
+          "color": "Cyan"
+        },
+        {
+          "frame": 900,
+          "name": "16 - Noir & Gold Duotone",
+          "color": "Cyan"
+        },
+        {
+          "frame": 960,
+          "name": "17 - Lomo Toy Camera",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1020,
+          "name": "18 - Matte Indie Film",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1080,
+          "name": "19 - Infrared Wood Effect B&W",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1140,
+          "name": "20 - Neon Cyber Grade",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1200,
+          "name": "21 - Soft Pastel Drawing",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1260,
+          "name": "22 - Byzantine Tile Mosaic",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1320,
+          "name": "23 - CAD Technical Blueprint",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1380,
+          "name": "24 - Pen & Ink Stippling",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1440,
+          "name": "25 - Warhol Pop Silkscreen",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1500,
+          "name": "26 - Stamped Wax Relief",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1560,
+          "name": "27 - Woven Tapestry",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1620,
+          "name": "28 - Sumi-e Ink Wash",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1680,
+          "name": "29 - Etched Scratchboard",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1740,
+          "name": "30 - Fluorescent Blacklight",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1800,
+          "name": "31 - Tiny Planet Projection",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1860,
+          "name": "32 - Disco Mirror Ball",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1920,
+          "name": "33 - Concentric Water Ripples",
+          "color": "Cyan"
+        },
+        {
+          "frame": 1980,
+          "name": "34 - Elastic Slit Stretch",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2040,
+          "name": "35 - Multi-Lens Video Wall",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2100,
+          "name": "36 - Double Vortex Pinch",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2160,
+          "name": "37 - Triangular Zig-Zag Warp",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2220,
+          "name": "38 - 3D Cylinder Roll",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2280,
+          "name": "39 - Wavy Shower Glass",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2340,
+          "name": "40 - Hyperbolic Lens Pinch",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2400,
+          "name": "41 - Pocket Camera Dither",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2460,
+          "name": "42 - Betamax Tape Tracking",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2520,
+          "name": "43 - Biometric Scan Beam",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2580,
+          "name": "44 - Binary Code Cascade",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2640,
+          "name": "45 - Hex Energy Forcefield",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2700,
+          "name": "46 - Club Strobe & Invert",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2760,
+          "name": "47 - Negative Motion Ghost",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2820,
+          "name": "48 - Slow-Shutter Cinema Drag",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2880,
+          "name": "49 - Motion Velocity Heatmap",
+          "color": "Cyan"
+        },
+        {
+          "frame": 2940,
+          "name": "50 - 35mm Filmstrip Sprockets",
+          "color": "Cyan"
+        }
+      ]
+    }
+  ]
+}

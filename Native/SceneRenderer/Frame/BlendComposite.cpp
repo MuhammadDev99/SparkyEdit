@@ -80,9 +80,9 @@ bool SRRenderer::EnsureBlend()
 // Mixes the blended layer (IsoRT) into the canvas. The caller has drawn the layer into IsoMS / IsoRT (EnsureIsolate made them) and has not touched the canvas since it was last drawn into.
 // Steps: unbind, resolve the layer's target, resolve the canvas (MSAA) and copy it into AdjSnap, bind the canvas again, run the composite pass over all of it. Returns false (nothing drawn) when the
 // pipeline or the snapshot cannot be had: the caller then puts the layer on the canvas in the ordinary way.
-bool SRRenderer::CompositeBlend(int mode, ITextureView* canvasRtv, ITextureView* dsv, const Viewport& vp, const Rect& scissor)
+bool SRRenderer::CompositeBlend(int mode, int matteMode, bool matteCaptured, ITextureView* canvasRtv, ITextureView* dsv, const Viewport& vp, const Rect& scissor)
 {
-    if (mode <= 0 || !IsoRT || !EnsureBlend() || !EnsureAdjust())
+    if ((mode <= 0 && matteMode <= 0) || !IsoRT || !EnsureBlend() || !EnsureAdjust())
         return false;
 
     Ctx->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
@@ -110,12 +110,19 @@ bool SRRenderer::CompositeBlend(int mode, ITextureView* canvasRtv, ITextureView*
     {
         MapHelper<float> cb(Ctx, BlendCb, MAP_WRITE, MAP_FLAG_DISCARD);
         cb[0] = (float)mode;
-        cb[1] = cb[2] = cb[3] = 0.f;
+        cb[1] = (float)matteMode;
+        cb[2] = matteCaptured ? 1.f : 0.f;
+        cb[3] = 0.f;
     }
     if (IShaderResourceVariable* v = BlendSrb->GetVariableByName(SHADER_TYPE_PIXEL, "g_Backdrop"))
         v->Set(AdjSnap->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
     if (IShaderResourceVariable* v = BlendSrb->GetVariableByName(SHADER_TYPE_PIXEL, "g_Source"))
         v->Set(IsoRT->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
+    if (IShaderResourceVariable* v = BlendSrb->GetVariableByName(SHADER_TYPE_PIXEL, "g_Matte"))
+    {
+        ITexture* mt = (matteMode > 0 && matteCaptured && PairRT[1]) ? PairRT[1].RawPtr() : Dummy.RawPtr();
+        v->Set(mt ? mt->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE) : nullptr);
+    }
     Ctx->CommitShaderResources(BlendSrb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     DrawAttribs da;
     da.NumVertices = 6;

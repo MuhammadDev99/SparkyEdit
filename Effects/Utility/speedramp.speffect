@@ -1,0 +1,15 @@
+{
+  "id": "speedramp",
+  "name": "Speed Ramp",
+  "description": "Keyframes a clip's playback speed over time (1% to 10000%, default 100%). The clip's timeline length automatically updates to fit its source range, pushing following clips on the track so nothing is overwritten while existing keyframes keep their exact frame positions. Linked audio ramps in sync. On an adjustment layer it never changes any length: it re-times the video of every clip under the layer (non-destructively, remove or move the layer and everything is back), keyed in the layer's own time.",
+  "category": "Utility",
+  "kind": "speedramp",
+  "singleInstance": true,
+  "params": [
+    { "name": "Speed", "key": "speed", "type": "slider", "default": 100, "min": 1, "max": 10000, "step": 1, "decimals": 1, "unit": "%" },
+    { "name": "Source Span", "key": "sourcespan", "type": "slider", "default": 0, "min": 0, "max": 2147483647, "step": 1, "decimals": 0, "hidden": true },
+    { "name": "Linked: fit length", "key": "linkfit", "type": "checkbox", "default": 0 },
+    { "name": "Rejoin real time", "key": "rejoin", "type": "checkbox", "default": 0 },
+    { "name": "Affect audio", "key": "affectaudio", "type": "checkbox", "default": 0 }
+  ]
+}

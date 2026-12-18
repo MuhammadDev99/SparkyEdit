@@ -1,0 +1,36 @@
+{
+  "id": "thermalink",
+  "name": "Fluorescent Blacklight",
+  "description": "UV blacklight poster look where darks drop to deep violet and edges glow electric neon.",
+  "category": "Stylize",
+  "shader": "thermalink.hlsl",
+  "params": [
+    {
+      "name": "Glow",
+      "default": 115,
+      "min": 0,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Hue Shift",
+      "default": 0,
+      "min": 0,
+      "max": 360,
+      "step": 1,
+      "unit": "\u00b0",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

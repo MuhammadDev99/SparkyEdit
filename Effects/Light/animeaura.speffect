@@ -1,0 +1,16 @@
+{
+  "id": "animeaura",
+  "name": "Anime Power Aura",
+  "description": "Upward-roaring spiky anime energy flames hugging bright subjects and contours with pulsing sparks.",
+  "category": "Light",
+  "shader": "animeaura.hlsl",
+  "params": [
+    { "name": "Aura Color",   "type": "color", "default": [1.0, 0.78, 0.15, 1.0] },
+    { "name": "Intensity",    "default": 130, "min": 0,   "max": 250,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Flame Scale",  "default": 6.0, "min": 2.0, "max": 18.0, "step": 0.5, "decimals": 1 },
+    { "name": "Speed",        "default": 140, "min": 0,   "max": 300,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Threshold",    "default": 30,  "min": 0,   "max": 90,   "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Sparks",       "default": 75,  "min": 0,   "max": 150,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Heat Shimmer", "default": 35,  "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

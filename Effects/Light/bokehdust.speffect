@@ -1,0 +1,16 @@
+{
+  "id": "bokehdust",
+  "name": "Golden Bokeh Dust",
+  "description": "Multi-layer drifting out-of-focus circular bokeh orbs and twinkling motes with parallax motion speeds.",
+  "category": "Light",
+  "shader": "bokehdust.hlsl",
+  "params": [
+    { "name": "Color 1",   "type": "color", "default": [1.0, 0.82, 0.42, 1.0] },
+    { "name": "Color 2",   "type": "color", "default": [1.0, 0.48, 0.68, 1.0] },
+    { "name": "Density",   "default": 65, "min": 10, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Orb Size",  "default": 55, "min": 15, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",     "default": 60, "min": 0,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity", "default": 95, "min": 0,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Softness",  "default": 50, "min": 10, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

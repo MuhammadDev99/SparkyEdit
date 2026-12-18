@@ -1,0 +1,36 @@
+{
+  "id": "fadedmatte",
+  "name": "Matte Indie Film",
+  "description": "Lifted milky black point, muted greens, and warm vintage highlights.",
+  "category": "Color",
+  "shader": "fadedmatte.hlsl",
+  "params": [
+    {
+      "name": "Intensity",
+      "default": 85,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Black Lift",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Warmth",
+      "default": 25,
+      "min": -50,
+      "max": 50,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

@@ -49,7 +49,7 @@ internal static partial class SparkyMapper
         }
 
         AssetsResult items = AssetCore.Instance.GetProjectItems();
-        foreach (Asset a in items.Videos.Cast<Asset>().Concat(items.Audios).Concat(items.Images).Concat(items.Sequences).Concat(items.Primitives).Concat(items.Texts).Concat(items.Adjustments).Concat(items.Models))
+        foreach (Asset a in items.Videos.Cast<Asset>().Concat(items.Audios).Concat(items.Images).Concat(items.Sequences).Concat(items.Primitives).Concat(items.Texts).Concat(items.Adjustments).Concat(items.Models).Concat(items.SharedTransforms).Concat(items.Materials))
         {
             // A particle emitter belongs to the clips that play it, never to the pool: the ones no clip uses any more are left out of the file (they were never shown), the used ones are collected through their clips below.
             if (a is ImageAsset { ParticleJson: not null })
@@ -62,7 +62,13 @@ internal static partial class SparkyMapper
         foreach (Timeline timeline in timelines)
         {
             foreach (Clip clip in timeline.Clips)
+            {
                 Collect(clip.Asset);
+                Collect(clip.SharedTransform);   // normally in the pool already; a clip of a sequence keeps its group even when the pool no longer lists it
+                int matId = (int)Math.Round(ClipEffects.Get(clip.Effects, EffectRegistry.Material.Ref, "materialAsset", 0).X);
+                if (matId > 0)
+                    Collect(AssetCore.Instance.FindById(matId));
+            }
             foreach (Transition transition in timeline.Transitions)
             {
                 Collect(transition.Asset);
@@ -131,7 +137,10 @@ internal static partial class SparkyMapper
 
             var assets = new SortedDictionary<int, Asset>();
             foreach (Clip clip in timeline.Clips)
+            {
                 CollectAsset(assets, clip.Asset);
+                CollectAsset(assets, clip.SharedTransform);
+            }
             foreach (Transition transition in timeline.Transitions)
             {
                 CollectAsset(assets, transition.Asset);
@@ -265,6 +274,14 @@ internal static partial class SparkyMapper
                 Thumbnail = SaveCachePaths.ToRelative(i.ThumbnailMetadata),
                 ParticleJson = i.ParticleJson,
             },
+            CustomAsset cu => new AssetDto
+            {
+                Id = cu.Id,
+                Kind = AssetType.Custom,
+                Name = cu.Name,
+                InPool = inPool,
+                Source = source,
+            },
             ProjectAsset pj => new AssetDto   // (before SequenceAsset: a project is one)
             {
                 Id = pj.Id,
@@ -352,6 +369,41 @@ internal static partial class SparkyMapper
                 TextPresetId = tr.TextPresetId,
                 TransitionDefinition = (SparkyEdit.TransitionsPanel.TransitionLibrary.ShaderFor(tr) ?? SparkyEdit.TransitionsPanel.TransitionLibrary.AudioFor(tr))?.ToEmbeddedJson(),
             },
+            SharedTransformAsset st => new AssetDto
+            {
+                Id = st.Id,
+                Kind = AssetType.SharedTransform,
+                Name = st.Name,
+                InPool = inPool,
+                SharedEffects = EffectsToDto(st.Effects),
+                SharedPivot = st.PivotMode == global::SparkyEdit.AssetPanel.SharedPivotMode.Individual ? 1 : null,
+            },
+            MaterialAsset mat => new AssetDto
+            {
+                Id = mat.Id,
+                Kind = AssetType.Material,
+                Name = mat.Name,
+                InPool = inPool,
+                Material = new MaterialDto
+                {
+                    BaseColor = mat.BaseColor,
+                    Metallic = mat.Metallic,
+                    Roughness = mat.Roughness,
+                    Opacity = mat.Opacity,
+                    NormalStrength = mat.NormalStrength,
+                    AoStrength = mat.AoStrength,
+                    EmissiveColor = mat.EmissiveColor,
+                    EmissiveStrength = mat.EmissiveStrength,
+                    UvTiling = mat.UvTiling,
+                    AlbedoMapPath = mat.AlbedoMapPath,
+                    MetallicMapPath = mat.MetallicMapPath,
+                    RoughnessMapPath = mat.RoughnessMapPath,
+                    OpacityMapPath = mat.OpacityMapPath,
+                    NormalMapPath = mat.NormalMapPath,
+                    AoMapPath = mat.AoMapPath,
+                    EmissiveMapPath = mat.EmissiveMapPath,
+                },
+            },
             _ => new AssetDto
             {
                 Id = asset.Id,
@@ -399,6 +451,10 @@ internal static partial class SparkyMapper
             IsLocked = track.IsLocked,
             IsTargeted = track.IsTargeted,
             IsSyncLocked = track.IsSyncLocked,
+            AudioGainDb = track.AudioGainDb,
+            AudioPan = track.AudioPan,
+            IsMuted = track.IsMuted,
+            IsSolo = track.IsSolo,
             Clips =
             [
                 .. track.Clips.Select(c => new ClipDto
@@ -417,6 +473,7 @@ internal static partial class SparkyMapper
                     Color = c.Color,
                     LinkId = c.LinkId,
                     GroupId = c.GroupId,
+                    SharedTransformId = c.SharedTransform?.Id,
                     Effects = EffectsToDto(c.Effects),
                 }),
             ],
@@ -482,9 +539,9 @@ internal static partial class SparkyMapper
                         }
                     }
                 }
-                else if (name.Length == 2 && name[0] == '#' && name[1] >= '0' && name[1] < '0' + Math.Min(10, TransitionSettings.MaxPairParams))
+                else if (name.Length >= 2 && name[0] == '#' && int.TryParse(name.AsSpan(1), out int parsed) && parsed >= 0 && parsed < TransitionSettings.MaxPairParams)
                 {
-                    index = name[1] - '0';
+                    index = parsed;
                 }
 
                 if (index < 0)
@@ -580,7 +637,7 @@ internal static partial class SparkyMapper
                 continue;
 
             byId[dto.Id] = asset;
-            if (dto.InPool && dto.Kind is AssetType.Video or AssetType.Audio or AssetType.Image or AssetType.Sequence or AssetType.Project or AssetType.EditedClip or AssetType.ThreeD or AssetType.Text or AssetType.AdjustmentLayer)
+            if (dto.InPool && dto.Kind is AssetType.Video or AssetType.Audio or AssetType.Image or AssetType.Sequence or AssetType.Project or AssetType.EditedClip or AssetType.ThreeD or AssetType.Text or AssetType.AdjustmentLayer or AssetType.Custom or AssetType.SharedTransform or AssetType.Material)
                 poolAssets.Add(asset);
         }
 
@@ -1077,6 +1134,36 @@ internal static partial class SparkyMapper
             case AssetType.AdjustmentLayer:
                 return new AdjustmentAsset { Id = dto.Id, Name = name };
 
+            case AssetType.SharedTransform:
+                // The group's movement is a Transform effect; a 2D clip type is what its parameters are checked against
+                return new SharedTransformAsset { Id = dto.Id, Name = name, Effects = EffectsFromDto(dto.SharedEffects, ClipType.Image, dto.Id, warnings), PivotMode = dto.SharedPivot == 1 ? global::SparkyEdit.AssetPanel.SharedPivotMode.Individual : global::SparkyEdit.AssetPanel.SharedPivotMode.Median };
+
+            case AssetType.Material:
+                {
+                    MaterialDto m = dto.Material ?? new MaterialDto();
+                    return new MaterialAsset
+                    {
+                        Id = dto.Id,
+                        Name = name,
+                        BaseColor = m.BaseColor,
+                        Metallic = m.Metallic,
+                        Roughness = m.Roughness,
+                        Opacity = Math.Clamp(m.Opacity, 0.0, 1.0),
+                        NormalStrength = m.NormalStrength,
+                        AoStrength = m.AoStrength,
+                        EmissiveColor = m.EmissiveColor,
+                        EmissiveStrength = m.EmissiveStrength,
+                        UvTiling = m.UvTiling,
+                        AlbedoMapPath = m.AlbedoMapPath,
+                        MetallicMapPath = m.MetallicMapPath,
+                        RoughnessMapPath = m.RoughnessMapPath,
+                        OpacityMapPath = m.OpacityMapPath,
+                        NormalMapPath = m.NormalMapPath,
+                        AoMapPath = m.AoMapPath,
+                        EmissiveMapPath = m.EmissiveMapPath,
+                    };
+                }
+
             case AssetType.Sequence:
                 // The timeline is attached once every timeline is built (LinkSequences)
                 return new SequenceAsset { Id = dto.Id, Name = name };
@@ -1088,6 +1175,19 @@ internal static partial class SparkyMapper
             case AssetType.Project:
                 // Same: the timeline is attached later (embedded: the one the dto names; linked: read from the other file)
                 return new ProjectAsset { Id = dto.Id, Name = name, LinkedFile = string.IsNullOrEmpty(dto.LinkedFile) ? null : dto.LinkedFile };
+
+            case AssetType.Custom:
+                {
+                    string customPath = path ?? string.Empty;
+                    var ca = string.IsNullOrEmpty(customPath) ? new CustomAsset { Id = dto.Id, Name = name } : CustomAsset.FromFile(customPath);
+                    if (ca.Id != dto.Id)
+                    {
+                        var restored = new CustomAsset { Id = dto.Id, Name = ca.Name, SourcePath = customPath, FileSizeBytes = dto.Source?.SizeBytes ?? 0 };
+                        restored.ReloadManifest();
+                        return restored;
+                    }
+                    return ca;
+                }
 
             default:
                 warnings.Add(new(LoadWarningKind.UnsupportedAsset, $"'{dto.Name}' ({dto.Kind}) cannot be restored by this version.", dto.Id));
@@ -1168,6 +1268,10 @@ internal static partial class SparkyMapper
             track.IsLocked = trackDto.IsLocked;
             track.IsTargeted = trackDto.IsTargeted;
             track.IsSyncLocked = trackDto.IsSyncLocked;
+            track.AudioGainDb = Math.Clamp(trackDto.AudioGainDb, -60f, 12f);
+            track.AudioPan = Math.Clamp(trackDto.AudioPan, -1f, 1f);
+            track.IsMuted = trackDto.IsMuted;
+            track.IsSolo = trackDto.IsSolo;
 
             BuildClips(trackDto, track, assets, clipsById, warnings);
         }
@@ -1247,6 +1351,16 @@ internal static partial class SparkyMapper
             if (c.GroupId is int group)
                 IdGenerator<Clip>.Track(group);
 
+            // The shared transform the clip moves with: a missing one only costs the clip its group (it stays on the timeline, drawn by its own Transform alone)
+            SharedTransformAsset? sharedTransform = null;
+            if (c.SharedTransformId is int sharedId)
+            {
+                if (assets.TryGetValue(sharedId, out Asset? sharedAsset) && sharedAsset is SharedTransformAsset foundShared)
+                    sharedTransform = foundShared;
+                else
+                    warnings.Add(new(LoadWarningKind.DanglingAssetRef, $"Clip {c.Id} moved with shared transform {sharedId}, which is not in the project; the clip lost it.", c.Id));
+            }
+
             // Particle clips saved while an emitter was still a picture clip (Image + an emitter asset) become Particles clips
             ClipType clipType = c.Type == ClipType.Image && asset is ImageAsset { ParticleJson: not null } ? ClipType.Particles : c.Type;
 
@@ -1267,6 +1381,7 @@ internal static partial class SparkyMapper
                 Color = c.Color,
                 LinkId = c.LinkId,
                 GroupId = c.GroupId,
+                SharedTransform = sharedTransform,
                 Effects = EffectsFromDto(c.Effects, clipType, c.Id, warnings),
                 SelectType = ClipSelectType.None,
             };

@@ -304,4 +304,23 @@ public static class SparkyPaths
         string normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar;
         return path.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>Opens the platform file manager revealing <paramref name="path"/> (or opening it if it is a folder).</summary>
+    public static void RevealInFileManager(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            string args = File.Exists(path) ? $"/select,\"{path}\"" : $"\"{path}\"";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+            return;
+        }
+
+        string target = Directory.Exists(path) ? path : (Path.GetDirectoryName(path) ?? path);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("xdg-open", target) { UseShellExecute = false });
+    }
+
+    /// <summary>Path to the python executable inside a virtual environment on the current OS.</summary>
+    public static string VenvPythonPath(string venvDir) => OperatingSystem.IsWindows()
+        ? Path.Combine(venvDir, "Scripts", "python.exe")
+        : Path.Combine(venvDir, "bin", "python");
 }

@@ -68,7 +68,7 @@ public sealed class AssetsApi
 
         AssetsResult result = Ui.Await(() => AssetCore.Instance.LoadMediaAsync([full]));
 
-        Asset? made = (Asset?)result.Videos.FirstOrDefault() ?? (Asset?)result.Audios.FirstOrDefault() ?? (Asset?)result.Images.FirstOrDefault() ?? result.Models.FirstOrDefault();
+        Asset? made = (Asset?)result.Customs.FirstOrDefault() ?? (Asset?)result.Videos.FirstOrDefault() ?? (Asset?)result.Audios.FirstOrDefault() ?? (Asset?)result.Images.FirstOrDefault() ?? result.Models.FirstOrDefault();
         if (made == null)
             throw new InvalidOperationException($"'{Path.GetFileName(full)}' could not be imported.");
 
@@ -113,6 +113,7 @@ public sealed class AssetsApi
         all.AddRange(r.Texts);
         all.AddRange(r.Adjustments);
         all.AddRange(r.Models);
+        all.AddRange(r.Customs);
         return all;
     }
 }

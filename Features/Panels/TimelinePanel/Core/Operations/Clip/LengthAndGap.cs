@@ -42,6 +42,22 @@ public partial class ClipOperations : IClipOperations
     }
 
     /// <summary>
+    /// The length (frames) a clip with a source range gets when it plays at <paramref name="speed"/> (1 = normal, 2 = twice as
+    /// fast): the whole source it plays now, divided by the speed. At least 1 frame, at most the timeline limit. The inverse of
+    /// <see cref="GetSpeedForLength"/> (up to whole-frame rounding).
+    /// </summary>
+    public static int GetLengthForSpeed(Clip clip, double speed)
+    {
+        ArgumentNullException.ThrowIfNull(clip);
+        if (speed <= 0.0 || !double.IsFinite(speed))
+            throw new ArgumentOutOfRangeException(nameof(speed), speed, "Speed must be greater than 0.");
+
+        double span = clip.Speed > 0.0 && clip.SourceDuration > 0 ? clip.SourceDuration : Math.Max(1, clip.Duration);
+        double frames = Math.Round(span / speed, MidpointRounding.AwayFromZero);
+        return (int)Math.Clamp(frames, 1.0, Limits.TimelineMaxFrames);
+    }
+
+    /// <summary>
     /// The unlocked tracks the layout work looks at: every unlocked track of the active timeline (a linked / grouped clip
     /// can sit on a track nobody asked for) plus the tracks of the requested clips.
     /// </summary>
@@ -180,7 +196,7 @@ public partial class ClipOperations : IClipOperations
     /// wins (nothing overlaps; some spaces then end up wider than asked).
     /// Locked tracks are skipped. Nothing is changed (and an error is thrown) if something would end up past the timeline limit.
     /// </summary>
-    public void SetLengthAndGap(IReadOnlyList<Clip> clips, int? length, int? gap)
+    public void SetLengthAndGap(IReadOnlyList<Clip> clips, int? length, int? gap, double? speed = null)
     {
         using var _ = ChangeTracker.Track(label: "Clip Length");
         ArgumentNullException.ThrowIfNull(clips);
@@ -189,7 +205,9 @@ public partial class ClipOperations : IClipOperations
             throw new ArgumentOutOfRangeException(nameof(length), length, "Length must be at least 1 frame.");
         if (gap is < 0)
             throw new ArgumentOutOfRangeException(nameof(gap), gap, "Gap cannot be negative.");
-        if (clips.Count == 0 || (length == null && gap == null))
+        if (speed is { } sp && (sp <= 0.0 || !double.IsFinite(sp)))
+            throw new ArgumentOutOfRangeException(nameof(speed), speed, "Speed must be greater than 0.");
+        if (clips.Count == 0 || (length == null && gap == null && speed == null))
             return;
 
         HashSet<Clip> requested = [];
@@ -253,7 +271,10 @@ public partial class ClipOperations : IClipOperations
         {
             Clip c = universe[i];
             isSelected[i] = requested.Contains(c);
-            duration[i] = length is int l && isSelected[i] ? l : c.Duration;
+            duration[i] = !isSelected[i] ? c.Duration
+                : speed is double spd && CanSlip(c) ? GetLengthForSpeed(c, spd) // a speed only applies to clips that have a source range
+                : length is int l ? l
+                : c.Duration;
             lengthDelta[i] = duration[i] - c.Duration;
         }
 
@@ -333,12 +354,12 @@ public partial class ClipOperations : IClipOperations
             if (newStart < 0 || newStart + duration[i] > Limits.TimelineMaxFrames)
                 throw ClipErrors.LayoutOutOfRange();
 
-            double speed = c.Speed;
-            if (length is int l && isSelected[i] && l != c.Duration && CanSlip(c))
-                speed = GetSpeedForLength(c, l); // from the source span, before the length changes
+            double speedNow = c.Speed;
+            if (isSelected[i] && CanSlip(c) && duration[i] != c.Duration)
+                speedNow = GetSpeedForLength(c, duration[i]); // from the source span, before the length changes
 
-            if (newStart != c.Start || duration[i] != c.Duration || speed != c.Speed)
-                plan.Add((c, (int)newStart, duration[i], speed));
+            if (newStart != c.Start || duration[i] != c.Duration || speedNow != c.Speed)
+                plan.Add((c, (int)newStart, duration[i], speedNow));
         }
 
         if (plan.Count == 0)
@@ -347,10 +368,10 @@ public partial class ClipOperations : IClipOperations
         HashSet<Track> touched = [];
         for (int i = 0; i < plan.Count; i++)
         {
-            (Clip c, int start, int dur, double speed) = plan[i];
+            (Clip c, int start, int dur, double newSpeed) = plan[i];
             c.Start = start;
             c.Duration = dur;
-            c.Speed = speed;
+            c.Speed = newSpeed;
             touched.Add(c.Track);
         }
 

@@ -41,7 +41,7 @@ internal static class SparkyDialogs
 
         IStorageFolder? start = await TryGetFolderAsync(provider, startFolder, create: true);
 
-        IStorageFile? file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+        IStorageFile? file = await provider.SaveFilePickerSafeAsync(new FilePickerSaveOptions
         {
             Title = "Save project",
             SuggestedFileName = suggestedFileName,
@@ -66,7 +66,7 @@ internal static class SparkyDialogs
 
         IStorageFolder? start = await TryGetFolderAsync(provider, startFolder, create: false);
 
-        var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var files = await provider.OpenFilePickerSafeAsync(new FilePickerOpenOptions
         {
             Title = "Open project",
             AllowMultiple = false,
@@ -89,7 +89,7 @@ internal static class SparkyDialogs
 
         IStorageFolder? start = await TryGetFolderAsync(provider, startFolder, create: false);
 
-        var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        var folders = await provider.OpenFolderPickerSafeAsync(new FolderPickerOpenOptions
         {
             Title = title,
             AllowMultiple = false,
@@ -150,7 +150,7 @@ internal static class SparkyDialogs
             Content = confirmText,
             MinWidth = 96,
             HorizontalContentAlignment = HorizontalAlignment.Center,
-            Foreground = ThemeColors.Neutral[15],
+            Foreground = ThemeColors.OnStrong,
             Background = danger ? ThemeColors.Danger[6] : ThemeColors.Primary[8],
         };
         confirm.Click += (_, _) =>

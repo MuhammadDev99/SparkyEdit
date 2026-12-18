@@ -1,0 +1,16 @@
+{
+  "id": "plexusweb",
+  "name": "3D Cyber Plexus Web",
+  "description": "Animated constellation of glowing nodes connected by luminous wireframe edges over your footage.",
+  "category": "Generate",
+  "shader": "plexusweb.hlsl",
+  "params": [
+    { "name": "Web Color",  "type": "color", "default": [0.18, 0.88, 1.0, 1.0] },
+    { "name": "Density",    "default": 8,   "min": 3,  "max": 18,  "step": 1, "decimals": 0 },
+    { "name": "Speed",      "default": 60,  "min": 0,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Line Width", "default": 35,  "min": 10, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Node Size",  "default": 55,  "min": 10, "max": 120, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity",  "default": 115, "min": 0,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Background", "default": 75,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

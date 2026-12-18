@@ -1,0 +1,45 @@
+{
+  "id": "causticlight",
+  "name": "Sunlit Pool Caustics",
+  "description": "Warm refracted swimming-pool light ribbons dancing organically across the frame.",
+  "category": "Light",
+  "shader": "causticlight.hlsl",
+  "params": [
+    {
+      "name": "Tint",
+      "type": "color",
+      "default": [
+        0.85,
+        0.96,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Intensity",
+      "default": 85,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Scale",
+      "default": 5.0,
+      "min": 1.5,
+      "max": 16.0,
+      "step": 0.5,
+      "decimals": 1
+    },
+    {
+      "name": "Speed",
+      "default": 75,
+      "min": 0,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

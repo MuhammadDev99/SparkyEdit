@@ -104,6 +104,15 @@ internal static class Describer
             sb.AppendLine($"- {h.Type} \"{a.Name}\"{size}{dur}{audio}{text}");
         }
 
+        List<SharedTransformAsset> groups = SharedTransformsApi.Pool();
+        if (groups.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("SHARED TRANSFORMS (clips that move as one: Sparky.SharedTransforms)");
+            foreach (SharedTransformAsset g in groups.OrderBy(g => g.Name))
+                sb.AppendLine($"- \"{g.Name}\": clips {(SharedTransforms.MembersOf(g) is { Count: > 0 } members ? string.Join(", ", members.Select(c => "#" + c.Id)) : "(none)")}");
+        }
+
         return sb.ToString();
     }
 

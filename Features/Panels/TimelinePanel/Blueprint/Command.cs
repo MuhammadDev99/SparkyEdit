@@ -42,6 +42,9 @@ public interface IClipCommands
     // Grouping & Linking
     void ToggleLink();
     void ToggleGroup();
+
+    // Stacks the selected clips on top of each other; clips that are already stacked are laid next to each other
+    void ToggleStack();
     void Nest();
     void UnNest();
 
@@ -54,6 +57,9 @@ public interface IClipCommands
 
     // Opens a dialog to rename the sequences of the selected sequence clips (asset name, timeline name and tab title change together)
     void RenameSequences();
+
+    // Opens a dialog to adjust resolution and frame rate for the selected sequence clips' timelines
+    void SequenceSettings();
 
     // Properties & Modifiers
     void ToggleEnabled();
@@ -189,6 +195,9 @@ public interface ITimelineCommands
     // History
     void Undo(); // Ctrl + Z
     void Redo(); // Ctrl + Shift + Z
+
+    // Settings
+    void SequenceSettings();
 
     // Viewport Navigation
     void ScrollHorizontal(float pixelDelta);

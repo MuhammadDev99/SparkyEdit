@@ -10,7 +10,7 @@ void SRRenderer::DrawOverlay()
     if (Overlay.empty() || !OverlayPso || !OverlaySrb)
         return;
 
-    const SwapChainDesc& sc = Swap->GetDesc();
+    const OutputDesc sc = OutputSize(); // the visible part of the swap chain
     if (sc.Width == 0 || sc.Height == 0)
         return;
 
@@ -223,7 +223,7 @@ void SRRenderer::DrawHud()
     if (!HudPso || !HudCb)
         return;
 
-    const SwapChainDesc& sc = Swap->GetDesc();
+    const OutputDesc sc = OutputSize(); // the visible part of the swap chain
     if (sc.Width == 0 || sc.Height == 0)
         return;
 

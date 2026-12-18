@@ -11,6 +11,7 @@ public enum AppPanel
     Assets,
     Effects,
     Viewport,
+    SceneViewer,
     TransitionControls,
     Record,
     Track,
@@ -21,6 +22,7 @@ public enum AppPanel
     Silence,
     DepthGen,
     VocalIsolator,
+    SlowMo,
 }
 
 /// <summary>What was copied most recently (clips and markers have separate clipboards, but Ctrl+V is shared).</summary>

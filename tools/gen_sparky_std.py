@@ -9,10 +9,11 @@ so the text is cut at blank lines into chunks of at most CHUNK_BYTES. Full line 
 The header is committed, so a build without Python still works.
 """
 import hashlib
+import os
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(os.path.abspath(__file__)).parent.parent
 SHADERS = ROOT / "Native" / "SceneRenderer" / "Shaders"
 SRC = SHADERS / "SparkyStd.hlsl"
 DST = SHADERS / "SparkyStd.gen.h"

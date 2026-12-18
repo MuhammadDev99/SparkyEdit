@@ -163,7 +163,11 @@ bool SRRenderer::CreateOverlayPipeline()
             OverlayMsPso.Release();
             OverlayMsSrb.Release();
             OverlayCompPso.Release();
+#ifdef _WIN32
             OutputDebugStringA("SceneRenderer: the smooth overlay pipelines could not be created, the on-screen controls have jagged edges\n");
+#else
+            std::fprintf(stderr, "SceneRenderer: the smooth overlay pipelines could not be created, the on-screen controls have jagged edges\n");
+#endif
         }
     }
     return true;

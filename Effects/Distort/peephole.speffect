@@ -1,0 +1,15 @@
+{
+  "id": "peephole",
+  "name": "Door Peephole Fisheye",
+  "description": "180-degree hemispherical door peephole fisheye lens with circular optical mask, chromatic aberration, and glass glint.",
+  "category": "Distort",
+  "shader": "peephole.hlsl",
+  "params": [
+    { "name": "Strength",    "default": 75,  "min": 10,  "max": 120, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Radius",      "default": 46,  "min": 20,  "max": 65,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Chroma",      "default": 45,  "min": 0,   "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Glass Glint", "default": 40,  "min": 0,   "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Edge Soft",   "default": 4.0, "min": 0.5, "max": 15.0,"step": 0.5, "unit": "%", "decimals": 1 },
+    { "name": "Zoom",        "default": 100, "min": 50,  "max": 200, "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

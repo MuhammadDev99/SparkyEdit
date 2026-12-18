@@ -1,18 +1,14 @@
 namespace SparkyEdit.EffectsPanel;
 
 using Newtonsoft.Json.Linq;
+using SkiaSharp;
 using System;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using System.Text;
 
 /// <summary>What an image set holds and how the renderer stores it (Stage 04).</summary>
@@ -83,7 +79,6 @@ public sealed class EffectImagePixels
     public long GpuBytes => (long)(Width * (double)Height * Layers * Channels * BytesPerValue * (NoMips ? 1.0 : 4.0 / 3.0));
 }
 
-[SupportedOSPlatform("windows")]
 public static class EffectImageSets
 {
     /// <summary>How many image sets the renderer holds at once (g_FxTex0..7). Sets with the same folder and options share one.</summary>
@@ -386,6 +381,28 @@ public static class EffectImageSets
         }
     }
 
+    /// <summary>
+    /// The files of a folder changed while sets on it are alive (a LUT was imported into <see cref="UserLuts.Folder"/>): every slot loaded from that folder gets a new generation, so the renderer loads it again
+    /// on its next frame. The slots and the definitions that hold them stay as they are.
+    /// </summary>
+    public static void RefreshFolder(string fullPath)
+    {
+        string prefix = Path.GetFullPath(fullPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).ToLowerInvariant() + "|";
+        lock (Gate)
+        {
+            for (int i = 0; i < Slots.Length; i++)
+            {
+                if (Slots[i].Refs > 0 && Slots[i].Key.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    Slots[i].Stamp = "refreshed:" + DateTime.UtcNow.Ticks;
+                    Slots[i].Generation++;
+                }
+            }
+        }
+        lock (s_prefetched)
+            s_prefetched.Clear(); // a decode made before the change would bring the old files back
+    }
+
     /// <summary>Changes every time the content of the slot changes (a new set, or its files changed on disk). The renderer uploads again when its copy has another number.</summary>
     public static int Generation(int slot)
     {
@@ -542,7 +559,14 @@ public static class EffectImageSets
         var warnings = new List<string>();
         for (int i = 0; i < files.Length; i++)
         {
-            using var loaded = new Bitmap(files[i]);
+            using SKCodec codec = SKCodec.Create(files[i]) ?? throw new InvalidDataException($"Could not decode image '{files[i]}'.");
+            int srcW = codec.Info.Width, srcH = codec.Info.Height;
+            var srcInfo = new SKImageInfo(srcW, srcH, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+            using var loaded = new SKBitmap(srcInfo);
+            SKCodecResult res = codec.GetPixels(srcInfo, loaded.GetPixels());
+            if (res != SKCodecResult.Success && res != SKCodecResult.IncompleteInput)
+                throw new InvalidDataException($"Could not decode image '{files[i]}' ({res}).");
+
             if (i == 0)
             {
                 (w, h) = TargetSize(loaded.Width, loaded.Height, set.MaxSize);
@@ -558,40 +582,32 @@ public static class EffectImageSets
                 warnings.Add($"'{Path.GetFileName(files[i])}' is {loaded.Width}x{loaded.Height}, resized to {w}x{h} like the first image");
             }
 
-            Bitmap? resized = loaded.Width != w || loaded.Height != h ? Resize(loaded, w, h) : null;
-            Bitmap bmp = resized ?? loaded;
+            SKBitmap? resized = loaded.Width != w || loaded.Height != h ? Resize(loaded, w, h) : null;
+            SKBitmap bmp = resized ?? loaded;
             try
             {
-                // Whatever the file holds (gray, RGB, palette) is read as 32 bit BGRA: GDI+ does no colour management on a PNG, the bytes are the file's own values.
-                BitmapData data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-                try
+                ReadOnlySpan<byte> px = bmp.GetPixelSpan();
+                int stride = bmp.RowBytes;
+                long layerBase = (long)i * w * h * ch;
+                for (int y = 0; y < h; y++)
                 {
-                    var row = new byte[w * 4];
-                    long layerBase = (long)i * w * h * ch;
-                    for (int y = 0; y < h; y++)
+                    ReadOnlySpan<byte> row = px.Slice(y * stride, w * 4);
+                    long o = layerBase + ((long)y * w * ch);
+                    if (ch == 1)
                     {
-                        Marshal.Copy(data.Scan0 + (y * data.Stride), row, 0, row.Length);
-                        long o = layerBase + ((long)y * w * ch);
-                        if (ch == 1)
+                        for (int x = 0; x < w; x++)
+                            all![o + x] = row[x * 4 + 1]; // gray: R = G = B, take G
+                    }
+                    else
+                    {
+                        for (int x = 0; x < w; x++)
                         {
-                            for (int x = 0; x < w; x++)
-                                all![o + x] = row[x * 4 + 1]; // gray: R = G = B, take G
-                        }
-                        else
-                        {
-                            for (int x = 0; x < w; x++)
-                            {
-                                all![o + (x * 4) + 0] = row[x * 4 + 2]; // R
-                                all[o + (x * 4) + 1] = row[x * 4 + 1];  // G
-                                all[o + (x * 4) + 2] = row[x * 4 + 0];  // B
-                                all[o + (x * 4) + 3] = row[x * 4 + 3];  // A
-                            }
+                            all![o + (x * 4) + 0] = row[x * 4 + 2]; // R
+                            all[o + (x * 4) + 1] = row[x * 4 + 1];  // G
+                            all[o + (x * 4) + 2] = row[x * 4 + 0];  // B
+                            all[o + (x * 4) + 3] = row[x * 4 + 3];  // A
                         }
                     }
-                }
-                finally
-                {
-                    bmp.UnlockBits(data);
                 }
             }
             finally
@@ -603,16 +619,14 @@ public static class EffectImageSets
         return new EffectImagePixels { Width = w, Height = h, Layers = files.Length, Channels = ch, Pixels = all!, Format = 0, Warnings = warnings };
     }
 
-    private static Bitmap Resize(Bitmap src, int w, int h)
+    private static SKBitmap Resize(SKBitmap src, int w, int h)
     {
-        var dst = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-        using Graphics g = Graphics.FromImage(dst);
-        g.CompositingMode = CompositingMode.SourceCopy;
-        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        using var attrs = new ImageAttributes();
-        attrs.SetWrapMode(WrapMode.TileFlipXY);
-        g.DrawImage(src, new Rectangle(0, 0, w, h), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel, attrs);
+        var dst = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Unpremul));
+        using var canvas = new SKCanvas(dst);
+        canvas.Clear(SKColors.Transparent);
+        using var srcImg = SKImage.FromBitmap(src);
+        using var paint = new SKPaint { BlendMode = SKBlendMode.Src };
+        canvas.DrawImage(srcImg, new SKRect(0, 0, src.Width, src.Height), new SKRect(0, 0, w, h), new SKSamplingOptions(SKCubicResampler.CatmullRom), paint);
         return dst;
     }
 

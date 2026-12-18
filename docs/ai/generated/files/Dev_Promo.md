@@ -1,0 +1,35 @@
+# Dev/Promo (generated file list)
+
+## Dev/Promo/
+- `capture_promo.py` (341) find_sparky_exe, find_ffmpeg, find_sparky_window_geometry, wait_for_window, gnome_screencast_available, parse_gdbus_screencast_reply - Capture crisp 60 fps promotional UI videos of SparkyEdit.
+- `make_00_master_promo.py` (249) run, find_font, has_audio, src, check_inputs, make_cut - Master SparkyEdit promo orchestrator.
+- `make_00_master_promo_v2.py` (579) run, find_font, src, probe_dur, has_audio, build_timeline - Master SparkyEdit promo v2: beat-synced edit, fancy transitions, synthesized score + SFX.
+- `make_01_3d_scene_project.py` (503) param, kf, effect, primitive_asset, material_asset, _write_png_rgba - Generate the first 10-second promo showcase project: Unified 2D + 3D Scene.
+- `make_02_particles_project.py` (305) generate_backdrop_png, write_empty_shell, mcp_call, build_populate_script, main - Generate and render the second 10-second 60 fps promo showcase: GPU Particles & Picture Dissolve.
+- `make_03_physics_project.py` (454) param, kf, effect, primitive_asset, material_asset, image_asset - Generate and render the third 10-second 60 fps promo showcase: Rigid-Body 3D Physics.
+- `make_04_transitions_project.py` (303) _find_font, generate_plates, write_empty_shell, mcp_call, build_populate_script, main - Generate and render the fourth 10-second 60 fps promo showcase: 3D Scene Transitions.
+- `make_05_shader_fx_project.py` (476) generate_studio_scene_png, write_empty_shell, mcp_call, build_populate_script, main - Generate and render the fifth 10-second 60 fps promo showcase: GPU Shader FX & Masking.
+- `make_06_audio_reactive_project.py` (495) link_code, generate_beat_wav, generate_visual_assets, write_empty_shell, mcp_call, build_populate_script - Generate and render the sixth 10-second 60 fps promo showcase: Parameter Linking & Audio-Reactive Motion.
+- `make_07_typography_project.py` (377) ensure_google_fonts, generate_background, write_empty_shell, mcp_call, build_populate_script, main - Generate and render the seventh 10-second 60 fps promo showcase: Typography, 3D Text & Word-Sync Captions.
+- `make_08_tracking_paths_project.py` (998) font, smoothstep, ease_in_out_sine, city_background, checker_marker, drone_sprite - Generate and render the eighth 10-second 60 fps promo showcase: 2D Point Tracking & Motion Paths.
+- `make_09_depth_project.py` (489) mcp_call, tool_text, wait_ready, app_env, write_empty_shell, launch_app - Generate and render the ninth 10-second 60 fps promo showcase: AI Depth, Relight & 3D Depth Mesh.
+- `make_10_rotoscoping_project.py` (464) mcp_call, tool_text, wait_ready, app_env, write_empty_shell, launch_app - Generate and render the tenth 10-second 60 fps promo showcase: AI Rotoscoping.
+- `make_11_chroma_key_project.py` (547) mcp_call, tool_text, wait_ready, app_env, write_empty_shell, launch_app - Generate and render the eleventh 10-second 60 fps promo showcase: Chroma Key (Painted Key).
+- `make_12_audio_spatial_project.py` (474) write_wav_stereo, generate_audio_assets, generate_visual_assets, write_empty_shell, mcp_call, tool_text - Generate and render the twelfth 10-second 60 fps promo showcase: Audio Suite & 3D Spatial Audio.
+- `make_13_custom_worlds_project.py` (353) mcp_call, tool_text, app_env, wait_ready, launch_app, stop_app - Generate and render the thirteenth 10-second 60 fps promo showcase: .spcustom Live 3D Worlds.
+- `make_14_copilot_project.py` (539) rocket_json_lines, mcp_call, tool_text, app_env, wait_ready, launch_app - Generate and render the fourteenth 10-second 60 fps promo showcase: AI / MCP Co-Pilot & C# Scripting.
+- `make_15_tracking_panel_project.py` (519) font, canvas, finish, draw_reticle, label_png, ring_png - Generate and render the fifteenth 10-second 60 fps promo showcase: the Track panel (point tracking on real footage).
+- `make_16_slowmo_speedramp_project.py` (524) font, ramp_source_seconds, pill, split_labels_png, moving_object_png, title_png - Generate and render the sixteenth 10-second 60 fps promo showcase: AI Slow-Mo (RIFE) + Speed Ramp keyframes + Auto Motion Blur.
+- `make_17_voice_studio_project.py` (726) font, mcp_call, tool_text, is_error, wait_ready, contact_sheet - Generate and render the seventeenth 60 fps promo showcase: the Local AI Voice Studio (Text to Speech, Vocal Isolator, Captions, Record panels).
+- `make_18_image_gen_project.py` (475) make_isolated_config, generate_images, wrap, prompt_card_png, chips_png, recap_png - Generate and render the eighteenth 60 fps promo showcase: AI Image Generation (the Image Gen panel, local Krea-2-Turbo).
+- `make_19_models_rigging_project.py` (384) make_isolated_config, bg_png, panel_png, uline_png, hexc, pct_x - Generate and render the nineteenth 60 fps promo showcase: 3D Models, Materials, Rigging (bone posing) and ray-traced lighting.
+- `make_20_sky_weather_project.py` (340) make_isolated_config, panel_png, uline_png, hexc, pct_x, pct_y - Generate and render the twentieth 60 fps promo showcase: Sky and Weather.
+- `make_21_particles_project.py` (429) make_isolated_config, backdrop_png, sprite_sheet_png, panel_png, uline_png, hexc - Generate and render the twenty-first 60 fps promo showcase: the Particles panel.
+- `make_22_keyframing_project.py` (479) make_isolated_config, backdrop_png, ball_png, tile_png, card_png, path_png - Generate and render the twenty-second 60 fps promo showcase: KEYFRAMING.
+- `make_23_effects_project.py` (399) make_isolated_config, panel_png, uline_png, hexc, pct_x, pct_y - Generate and render the twenty-third 60 fps promo showcase: EFFECTS (25 s).
+- `make_24_nesting_project.py` (323) tile_png, act_text, build_script, write_empty_shell, capture_ui, main - Generate and render the twenty-fourth 60 fps promo showcase: NESTING, ADJUSTMENT LAYERS & SHARED TRANSFORMS (25 s).
+- `make_25_corner_pin_project.py` (338) screen_png, pin_keys, act_text, build_script, write_empty_shell, capture_ui - Generate and render the twenty-fifth 60 fps promo showcase: CORNER PIN & 3D CORNER PIN (25 s).
+- `make_26_audio_effects_project.py` (496) pulse, hold_on, bg_png, panel_png, uline_png, cs - Generate and render the twenty-sixth 60 fps promo showcase: AUDIO EFFECTS (30 s).
+- `sketchfab_get.py` (17)  - Download a Sketchfab model via the editor's MCP tool, then print its license and skeleton.
+- `sketchfab_pick.py` (15)  - Search Sketchfab through the editor's MCP tool (full mode) and print the hits.
+- `slowmo_cache.py` (146) sanitize, cache_dir, dotnet_mtime, probe, _read_exact, generate - Fill the AI Slow-Mo (RIFE) cache of a SparkyEdit project from a script, exactly the way the AI Slow-Mo panel does.

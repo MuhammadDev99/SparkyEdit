@@ -1,0 +1,15 @@
+{
+  "id": "phosphor",
+  "name": "Arcade Phosphor Mask",
+  "description": "Macro RGB aperture-grille phosphor subpixel triads with horizontal scanline gaps and CRT phosphor bloom.",
+  "category": "Stylize",
+  "shader": "phosphor.hlsl",
+  "params": [
+    { "name": "Cell Scale",    "default": 4.0, "min": 2.0, "max": 14.0, "step": 0.5, "unit": "px", "decimals": 1 },
+    { "name": "Mask Strength", "default": 75,  "min": 0,   "max": 100,  "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Scanlines",     "default": 55,  "min": 0,   "max": 100,  "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Bloom Boost",   "default": 135, "min": 50,  "max": 250,  "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Stagger",       "type": "checkbox", "default": 1 },
+    { "name": "Mix",           "default": 100, "min": 0,   "max": 100,  "step": 1,   "unit": "%",  "decimals": 0 }
+  ]
+}

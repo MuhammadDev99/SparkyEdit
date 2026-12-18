@@ -111,6 +111,8 @@ public sealed class PlaybackManager : ISingleton<PlaybackManager>
         // The 3D listener moved (Scene Viewer camera, with Settings > "Listener follows the Scene Viewer camera"): the speakers are heard from elsewhere.
         // Only the audio plan is outdated, not the pictures, so _editVersion (the video frame cache key) stays.
         SceneListener.Changed += () => _planDirty = true;
+        // The Audio Mixer panel edited a track's gain / pan / mute / solo directly (no StateChange): only the audio plan is outdated.
+        SparkyEdit.PlaybackPipeline.AudioOutput.TrackMixSignal.Changed += () => _planDirty = true;
     }
 
     /// <summary>

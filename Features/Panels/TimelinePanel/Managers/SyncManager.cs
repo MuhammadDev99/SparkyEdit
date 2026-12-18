@@ -63,6 +63,14 @@ public sealed class SyncManager
         if (change.UpdatedTracks.Count > 0)
             TrackSync.Instance.Refresh(change.UpdatedTracks);
 
+        // Safety net: a track that was created outside a tracker scope is in nobody's AddedTracks. Without this the canvas keeps a stale
+        // track list and clips on the new track are not drawn (until some later edit happens to rebuild it).
+        if (TimelineContext.Instance.ActiveState is { } trackState && trackState.Timeline != null
+            && trackState.Tracks.Count != trackState.Timeline.Tracks.Count)
+        {
+            TrackSync.Rebuild(trackState);
+        }
+
         // 4. Timelines
         if (change.AddedTimelines.Count > 0)
             TimelineSync.Instance.Add(change.AddedTimelines);

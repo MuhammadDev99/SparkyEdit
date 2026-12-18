@@ -1,0 +1,16 @@
+{
+  "id": "lensflare",
+  "name": "Lens Flare",
+  "description": "Optical lens flare in linear HDR with a draggable light source, 6-blade aperture starburst, horizontal anamorphic streak, and chromatic iris ghosts.",
+  "category": "Light",
+  "shader": "lensflare.hlsl",
+  "params": [
+    { "name": "Source", "type": "point", "default": [0.72, 0.28], "min": -0.2, "max": 1.2, "step": 0.01, "decimals": 2 },
+    { "name": "Intensity", "default": 110, "min": 0, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Scale", "default": 100, "min": 20, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Anamorphic", "default": 55, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Ghosts", "default": 75, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Rays", "default": 60, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Color", "type": "color", "default": [1.0, 0.86, 0.68, 1.0] }
+  ]
+}

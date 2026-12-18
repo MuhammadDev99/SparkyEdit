@@ -1,0 +1,15 @@
+{
+  "id": "prismclone",
+  "name": "Prism Clone Filter",
+  "description": "Physical camera prism lens attachment that creates 2 to 5 overlapping offset ghost clones with subtle chromatic dispersion.",
+  "category": "Distort",
+  "shader": "prismclone.hlsl",
+  "params": [
+    { "name": "Clones",     "default": 3,   "min": 2,    "max": 5,   "step": 1, "decimals": 0 },
+    { "name": "Spread",     "default": 12,  "min": 0,    "max": 40,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Angle",      "default": 25,  "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Blend",      "default": 55,  "min": 10,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Chroma",     "default": 35,  "min": 0,    "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Spin Speed", "default": 20,  "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 }
+  ]
+}

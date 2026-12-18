@@ -1,0 +1,15 @@
+{
+  "id": "sinnoir",
+  "name": "Sin City Accent Noir",
+  "description": "High-contrast graphic-novel black-and-white noir preserving one vibrant selective accent hue.",
+  "category": "Stylize",
+  "shader": "sinnoir.hlsl",
+  "params": [
+    { "name": "Accent Hue",   "default": 0,   "min": 0,  "max": 360, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Hue Width",    "default": 38,  "min": 5,  "max": 120, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Contrast",     "default": 165, "min": 80, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Accent Boost", "default": 145, "min": 50, "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grain",        "default": 25,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",          "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "inksmoke",
+  "name": "Liquid Ink Smoke",
+  "description": "Swirling curl-advected ink tendrils and smoky dissolution with a glowing ember edge burn.",
+  "category": "Stylize",
+  "shader": "inksmoke.hlsl",
+  "params": [
+    { "name": "Smoke Color", "type": "color", "default": [0.04, 0.04, 0.06, 1.0] },
+    { "name": "Edge Color",  "type": "color", "default": [1.0, 0.62, 0.15, 1.0] },
+    { "name": "Progress",    "default": 45,  "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Turbulence",  "default": 75,  "min": 0,   "max": 150,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Scale",       "default": 4.5, "min": 1.0, "max": 15.0, "step": 0.2, "decimals": 1 },
+    { "name": "Speed",       "default": 65,  "min": 0,   "max": 250,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Edge Glow",   "default": 85,  "min": 0,   "max": 200,  "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

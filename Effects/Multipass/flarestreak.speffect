@@ -1,0 +1,80 @@
+{
+  "id": "flarestreak",
+  "name": "Diagonal Prism Streak",
+  "description": "Angled crystalline light streaks radiating off bright highlights in linear HDR with adjustable threshold, length, and angle.",
+  "category": "Light",
+  "shader": "flarestreak.hlsl",
+  "passes": [
+    {
+      "name": "bright",
+      "entry": "Bright",
+      "scale": 0.5,
+      "input": "source",
+      "format": "r11g11b10f"
+    },
+    {
+      "name": "streak",
+      "entry": "Streak",
+      "scale": 0.5,
+      "input": "bright",
+      "format": "r11g11b10f"
+    },
+    {
+      "name": "final",
+      "entry": "Final",
+      "scale": 1.0,
+      "input": "source",
+      "extra": [
+        "streak"
+      ]
+    }
+  ],
+  "params": [
+    {
+      "name": "Tint",
+      "type": "color",
+      "default": [
+        0.75,
+        0.9,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Threshold",
+      "default": 65,
+      "min": 10,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Length",
+      "default": 90,
+      "min": 10,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "default": 32,
+      "min": -90,
+      "max": 90,
+      "step": 1,
+      "unit": "\u00b0",
+      "decimals": 0
+    },
+    {
+      "name": "Intensity",
+      "default": 120,
+      "min": 0,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

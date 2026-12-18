@@ -1,0 +1,45 @@
+{
+  "id": "rainbowspray",
+  "name": "Rainbow Spray",
+  "description": "Diagonal iridescent light-leak sweep with shimmering prismatic dust.",
+  "category": "Light",
+  "shader": "rainbowspray.hlsl",
+  "params": [
+    {
+      "name": "Intensity",
+      "default": 65,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "default": -30,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "deg",
+      "decimals": 0
+    },
+    {
+      "name": "Speed",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 4.0,
+      "step": 0.1,
+      "unit": "x",
+      "decimals": 1
+    },
+    {
+      "name": "Sparkles",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

@@ -36,7 +36,7 @@ using TlClip = SparkyEdit.TimelinePanel.Core.Clip;
 using TlTimeline = SparkyEdit.TimelinePanel.Core.Timeline;
 
 /// <summary>
-/// The Audio Transcription panel (a tab of <c>LeftPanelHost</c>): transcribes timeline audio (including
+/// The Audio Transcription panel (a tab of <c>ToolPanels</c>): transcribes timeline audio (including
 /// simultaneous 2-speaker overlaps via MossFormer2 + Qwen3-ASR + ForcedAligner) into standard <c>TextAsset</c> clips.
 /// </summary>
 public sealed class TranscribePanelControl : Grid
@@ -1320,9 +1320,9 @@ public sealed class TranscribePanelControl : Grid
         try
         {
             if (path != null)
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+                SparkyEdit.Features.SparkyPaths.RevealInFileManager(path);
             else if (Directory.Exists(TranscriptStore.Folder))
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{TranscriptStore.Folder}\"") { UseShellExecute = true });
+                SparkyEdit.Features.SparkyPaths.RevealInFileManager(TranscriptStore.Folder);
         }
         catch (Exception ex)
         {

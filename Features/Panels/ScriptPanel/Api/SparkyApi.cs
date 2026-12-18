@@ -28,6 +28,7 @@ public sealed class SparkyApi
         Export = new ExportApi();
         Motion = new MotionApi(Timeline);
         Audio = new AudioBeatsApi();
+        SharedTransforms = new SharedTransformsApi();
     }
 
     /// <summary>Cancelled when the user presses Stop. Long loops can check <c>Sparky.Cancel.IsCancellationRequested</c>; every API call checks it already.</summary>
@@ -49,6 +50,9 @@ public sealed class SparkyApi
 
     /// <summary>The beats of the timeline's audio: <c>Sparky.Audio.Beats()</c>.</summary>
     public AudioBeatsApi Audio { get; }
+
+    /// <summary>Shared transforms: one movement (position, rotation, scale, pivot) that several clips share, each keeping its own layer, blend and animation. <c>Sparky.SharedTransforms.Create("Frame group").Add(photo, label)</c>.</summary>
+    public SharedTransformsApi SharedTransforms { get; }
 
     /// <summary>Writes a line to the Script panel's output.</summary>
     public void Log(object? message) => _output(Convert.ToString(message, CultureInfo.InvariantCulture) ?? string.Empty);

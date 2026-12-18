@@ -1,28 +1,41 @@
 # Environment variables (generated)
 
-Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*` MCP, AI workers, logging). Set them before starting SparkyEdit.exe. Format: name - first use, count; comment found next to it (if any).
+Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*` MCP, AI workers, logging). Set them before starting SparkyEdit / SparkyEdit.exe. Format: name - first use, count; comment found next to it (if any).
 
 - `SPARKYEDIT_AUDIO_LATENCY_MS` - `PlaybackPipeline/AudioOutput/AudioEngine.cs:26` - 30 ms is safe on most machines; raise it with SPARKYEDIT_AUDIO_LATENCY_MS if you hear crackling (10..200).
 - `SPARKYEDIT_AV_OFFSET_MS` - `PlaybackPipeline/AudioOutput/AudioEngine.cs:29` - Manual sync trim for outputs that add delay the OS does not report (Bluetooth...).
 - `SPARKYEDIT_CAM_MAX_LATENCY` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more)
 - `SPARKYEDIT_CAM_PRESENT_TEARING` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more) - SPARKYEDIT_CAM_MAX_LATENCY=n IDXGISwapChain2::SetMaximumFrameLatency(n) (the chain was created FRAME_LATENCY_WAITABLE, flags 0x40)
-- `SPARKYEDIT_CRASHLOG` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:627`
-- `SPARKYEDIT_DRED` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:630` - opt in (SPARKYEDIT_DRED=1); must happen before the device is created
-- `SPARKYEDIT_FRUSTUM_CULL` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:475` - what is on screen. Corner pinned draws and parts without bounds are always drawn.
-- `SPARKYEDIT_FX_ASYNC` - `Native/SceneRenderer/Pipelines/EffectPipeline.cpp:501`
-- `SPARKYEDIT_FX_ASYNC_DEVICE` - `Native/SceneRenderer/Internal/Common.h:83` (+3 more) - opt-in whatever the device reports: this Diligent build reported ENABLED although it was asked for DISABLED
+- `SPARKYEDIT_CANVAS_VSYNC` - `Dev/DevPanel/DevBenchmark.cs:390` (+1 more) - They only draw on demand, so there is nothing to tear while idle.
+- `SPARKYEDIT_CRASHLOG` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:628`
+- `SPARKYEDIT_CRASH_REPORTS` - `Features/Shared/Services/CrashReportService/CrashReportService.cs:58`
+- `SPARKYEDIT_CRASH_REPORT_URL` - `Features/Shared/Services/CrashReportService/CrashReportService.cs:68`
+- `SPARKYEDIT_CUDA_DEVICE` - `Features/Shared/Services/GpuService/Gpu.Catalog.cs:517` (+1 more) - other card (VAAPI, e.g.
+- `SPARKYEDIT_DEV` - `Dev/DevPanel/DevPanel.cs:29` (+2 more) - SPARKYEDIT_DEV=1 shows the dev panel (Dev/DevPanel) in the top bar.
+- `SPARKYEDIT_DEV_AUTORUN` - `Dev/DevPanel/DevPanel.cs:82` (+1 more)
+- `SPARKYEDIT_DEV_AUTORUN_DELAY` - `Dev/DevPanel/DevPanel.cs:90` (+1 more)
+- `SPARKYEDIT_DEV_RECORD_SECONDS` - `Dev/DevPanel/DevBenchmark.cs:75`
+- `SPARKYEDIT_DIAG_SCENEVIEW_SKIP_SCRUB` - `Features/Panels/SceneViewerPanel/SceneViewerPanelControl.cs:321`
+- `SPARKYEDIT_DIAG_SCRUB_NO_CANVAS` - `Dev/DevPanel/DevScrubTest.cs:52` - experiment only
+- `SPARKYEDIT_DIAG_TIMELINE` - `Features/Panels/TimelinePanel/Features/Timeline/Canvas/Rendering/VeldridTimelineRenderer.cs:38` - EXPERIMENT ONLY (devout/scrub/Notes.md): SPARKYEDIT_DIAG_TIMELINE = norender \| nodraw \| nopresent, to find which part of one timeline frame costs GPU.
+- `SPARKYEDIT_DIAG_TIMELINE_CHILD` - `Features/Shared/Services/Platform/LinuxRenderChild.cs:32` - moves few pixels. The drawing is then clipped/wrong on purpose; only the GPU cost of the present is being measured.
+- `SPARKYEDIT_DIRECT_2D` - `Native/SceneRenderer/Frame/Present.cpp:429`
+- `SPARKYEDIT_DRED` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:631` - opt in (SPARKYEDIT_DRED=1); must happen before the device is created
+- `SPARKYEDIT_FRUSTUM_CULL` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:476` - what is on screen. Corner pinned draws and parts without bounds are always drawn.
+- `SPARKYEDIT_FX_ASYNC` - `Native/SceneRenderer/Pipelines/EffectPipeline.cpp:502`
+- `SPARKYEDIT_FX_ASYNC_DEVICE` - `Native/SceneRenderer/Internal/Common.h:134` (+3 more) - opt-in whatever the device reports: this Diligent build reported ENABLED although it was asked for DISABLED
 - `SPARKYEDIT_FX_AUX` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:103` (+1 more)
 - `SPARKYEDIT_FX_BACKDROP` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:151` (+1 more)
 - `SPARKYEDIT_FX_BUDGET_MS` - `Native/SceneRenderer/Frame/PassExecutor.cpp:467`
 - `SPARKYEDIT_FX_CACHE` - `Native/SceneRenderer/Frame/PassExecutor.cpp:398`
 - `SPARKYEDIT_FX_CLASSIFY_ALL` - `PlaybackPipeline/GpuRendering/DiligentRenderer.EffectPerf.cs:652`
 - `SPARKYEDIT_FX_DEPTHMESH` - `Native/SceneRenderer/Shaders/DepthMeshUse.h:11` (+3 more) - kill switch default agrees
-- `SPARKYEDIT_FX_DUMP` - `PlaybackPipeline/GpuRendering/DiligentRenderer.EffectDump.cs:30`
-- `SPARKYEDIT_FX_DUMP_EVERY` - `PlaybackPipeline/GpuRendering/DiligentRenderer.EffectDump.cs:21`
-- `SPARKYEDIT_FX_DUMP_MAX` - `PlaybackPipeline/GpuRendering/DiligentRenderer.EffectDump.cs:22`
+- `SPARKYEDIT_FX_DUMP` - `PlaybackPipeline/GpuRendering/DiligentRenderer.EffectDump.cs:31`
+- `SPARKYEDIT_FX_DUMP_EVERY` - `PlaybackPipeline/GpuRendering/DiligentRenderer.EffectDump.cs:22`
+- `SPARKYEDIT_FX_DUMP_MAX` - `PlaybackPipeline/GpuRendering/DiligentRenderer.EffectDump.cs:23`
 - `SPARKYEDIT_FX_GOVERNOR` - `Native/SceneRenderer/Frame/PassExecutor.cpp:448`
-- `SPARKYEDIT_FX_MULTIPASS_EFFECTS` - `Native/SceneRenderer/Pipelines/EffectPipeline.cpp:630` (+1 more)
-- `SPARKYEDIT_FX_PAIR` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:640` (+1 more)
+- `SPARKYEDIT_FX_MULTIPASS_EFFECTS` - `Native/SceneRenderer/Pipelines/EffectPipeline.cpp:631` (+1 more)
+- `SPARKYEDIT_FX_PAIR` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:681` (+1 more)
 - `SPARKYEDIT_FX_PASSES` - `Native/SceneRenderer/Frame/InlinePasses.cpp:48` (+1 more)
 - `SPARKYEDIT_FX_PICTURE_PARTICLES` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:113` (+1 more)
 - `SPARKYEDIT_FX_POOL_MB` - `Native/SceneRenderer/Frame/PassExecutor.cpp:240`
@@ -31,21 +44,24 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKYEDIT_FX_STD` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:27`
 - `SPARKYEDIT_FX_TEMPORAL` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:82` (+2 more)
 - `SPARKYEDIT_FX_TEMPORAL_CAP_MB` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:92` (+3 more)
-- `SPARKYEDIT_FX_TEX` - `Features/Panels/EffectsPanel/EffectImageSets.cs:114` (+1 more)
-- `SPARKYEDIT_FX_TEX_MB` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:1710`
-- `SPARKYEDIT_FX_WARMUP` - `Native/SceneRenderer/Pipelines/EffectPipeline.cpp:576`
+- `SPARKYEDIT_FX_TEX` - `Features/Panels/EffectsPanel/EffectImageSets.cs:109` (+1 more)
+- `SPARKYEDIT_FX_TEX_MB` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:1960`
+- `SPARKYEDIT_FX_WARMUP` - `Native/SceneRenderer/Pipelines/EffectPipeline.cpp:577`
 - `SPARKYEDIT_GPU_TIMING` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more)
-- `SPARKYEDIT_GPU_WAIT` - `Features/Panels/SceneViewerPanel/SceneViewerPanelControl.NavDebug.cs:211` (+2 more)
-- `SPARKYEDIT_HEAPCHECK` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:144`
+- `SPARKYEDIT_GPU_WAIT` - `Features/Panels/SceneViewerPanel/SceneViewerPanelControl.NavDebug.cs:211` (+2 more) - endif
+- `SPARKYEDIT_HEAPCHECK` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:145`
 - `SPARKYEDIT_LOCKPROBE` - `Features/Panels/ViewerPanel/Surface/LockProbe.cs:13` (+1 more)
 - `SPARKYEDIT_MSAA` - `Features/Panels/SceneViewerPanel/SceneViewerPanelControl.NavDebug.cs:211` (+1 more) - 0 / 1: off, 2, 4, 8
+- `SPARKYEDIT_NO_SCENE_VIEWER` - `Dev/DevPanel/DevScrubTest.cs:364` (+1 more) - SPARKYEDIT_NO_SCENE_VIEWER=1: the Scene Viewer is never opened (it renders on its own, uncapped, so it can hide what the Viewer really costs).
 - `SPARKYEDIT_NO_SCRUB_AUDIO` - `PlaybackPipeline/AudioOutput/ScrubAudio.cs:19`
+- `SPARKYEDIT_NVDEC_DIRECT` - `Native/VideoDecoder/VideoDecoder_Linux.cpp:904` - =0 keeps FFmpeg's hwaccel as the only decoder
+- `SPARKYEDIT_OVERSIZE_SURFACES` - `Features/Shared/Services/Platform/LinuxRenderChild.cs:28` - False when SPARKYEDIT_OVERSIZE_SURFACES=0 (or not Linux): canvases then present into the Avalonia window at its exact size, as before.
 - `SPARKYEDIT_PASS_LOG` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:76` - Requires >= 2 so a leftover SPARKYEDIT_PASS_LOG=1 in the environment does not stall the GPU 5 times per frame and write SceneRenderer_lastpass.txt 10 times per frame.
-- `SPARKYEDIT_PERF_LOG` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:449` - the once per second performance reports (shadow tree, shadow cost, effect performance)
-- `SPARKYEDIT_PRESENT_INTERVAL` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more) - SPARKYEDIT_GPU_WAIT=1 wait for the GPU after every frame, so SR_EndFrame's time on the C# side is the REAL GPU time of the frame
+- `SPARKYEDIT_PERF_LOG` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:480` - the once per second performance reports (shadow tree, shadow cost, effect performance)
+- `SPARKYEDIT_PRESENT_INTERVAL` - `Dev/DevPanel/DevBenchmark.cs:390` (+5 more) - ifdef _WIN32
 - `SPARKYEDIT_RENDERER` - `PlaybackPipeline/GpuRendering/RenderBackend.cs:35`
 - `SPARKYEDIT_RT_BANDS` - `Native/SceneRenderer/Shadows/MaskPass.cpp:293` - SPARKYEDIT_RT_BANDS=n (1..16) forces the count for testing.
-- `SPARKYEDIT_RT_BENCH` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:209` - The benchmark is armed (F8 in the Scene Viewer, or SPARKYEDIT_RT_BENCH=1) and has not finished: the caller must keep redrawing so the GPU timing keeps coming.
+- `SPARKYEDIT_RT_BENCH` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:219` - The benchmark is armed (F8 in the Scene Viewer, or SPARKYEDIT_RT_BENCH=1) and has not finished: the caller must keep redrawing so the GPU timing keeps coming.
 - `SPARKYEDIT_RT_BUDGET_MS` - `Native/SceneRenderer/Shadows/MaskPass.cpp:252`
 - `SPARKYEDIT_RT_BULBS` - `Native/SceneRenderer/Internal/Globals.cpp:23` - 1 = bulbs that cast shadows are ray traced (0: bulbs cast no shadow)
 - `SPARKYEDIT_RT_BULB_CUTOUTS` - `Native/SceneRenderer/Internal/Globals.cpp:26` - 1 = leaves and grass cast bulb shadows
@@ -60,8 +76,8 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKYEDIT_RT_DENOISE_RAYS` - `Native/SceneRenderer/Shadows/MaskPass.cpp:127`
 - `SPARKYEDIT_RT_DENOISE_STRIDE` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:83` - 0 (default) = every tap (prevents 2x/3x pixel grid striping on 1-2 ray temporal penumbrae), 1 = every 2nd tap on wide kernels (sigma >= 3), 2 = every 3rd tap when sigma >= 4.5
 - `SPARKYEDIT_RT_DENOISE_V2` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:81`
-- `SPARKYEDIT_RT_DEPTHONLY_PREPASS` - `Native/SceneRenderer/Internal/RendererContext.h:276`
-- `SPARKYEDIT_RT_DEPTHVS` - `Native/SceneRenderer/Internal/RendererContext.h:280` - this and the colour vertex shader so the depth stays bit identical.
+- `SPARKYEDIT_RT_DEPTHONLY_PREPASS` - `Native/SceneRenderer/Internal/RendererContext.h:312`
+- `SPARKYEDIT_RT_DEPTHVS` - `Native/SceneRenderer/Internal/RendererContext.h:316` - this and the colour vertex shader so the depth stays bit identical.
 - `SPARKYEDIT_RT_DUAL_THROTTLE` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:139` (+1 more) - Dual-viewport cadence throttling (opt-in via SPARKYEDIT_RT_DUAL_THROTTLE=1): disabled by default so secondary viewports update shadows at full frame rate.
 - `SPARKYEDIT_RT_GUARD` - `Native/SceneRenderer/Shadows/MaskPass.cpp:251` - SPARKYEDIT_RT_GUARD=0 switches it off, SPARKYEDIT_RT_BUDGET_MS (default 250) is the most a frame may spend tracing.
 - `SPARKYEDIT_RT_INPLACE` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:123`
@@ -70,49 +86,74 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKYEDIT_RT_MODE` - `Features/Panels/SceneViewerPanel/SceneViewerPanelControl.Bench.cs:350` (+3 more) - up to 12 rays (Ultra) 16 = True RT (full resolution, 16 rays from scratch every frame, full bilinear cutout alpha, no temporal or tile-skip shortcuts).
 - `SPARKYEDIT_RT_MOVESKIP` - `Native/SceneRenderer/Shadows/MaskPass.cpp:87`
 - `SPARKYEDIT_RT_PENUMBRA_PERIOD` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:68`
-- `SPARKYEDIT_RT_SHADOWS` - `Native/SceneRenderer/Internal/RendererContext.h:306` - the host's switch (SR_SetRayTracedShadows); 0 in the environment = never
+- `SPARKYEDIT_RT_SHADOWS` - `Native/SceneRenderer/Internal/RendererContext.h:344` - the host's switch (SR_SetRayTracedShadows); 0 in the environment = never
 - `SPARKYEDIT_RT_TEMPORAL` - `Native/SceneRenderer/Shadows/MaskPass.cpp:63`
 - `SPARKYEDIT_SCRUBTRACE` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:78`
 - `SPARKYEDIT_SCRUBTRACE_DIR` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:603`
+- `SPARKYEDIT_SCRUB_EMPTY` - `Dev/DevPanel/DevScrubTest.cs:55` - SPARKYEDIT_SCRUB_EMPTY=1: scrub the EMPTY part of the timeline (past the end of the clip, same number of frames, nothing to decode), to see what the viewer + 3D cost without any video.
+- `SPARKYEDIT_SCRUB_MAX_FPS` - `Dev/DevPanel/DevScrubTest.cs:364` (+1 more) - autotest scrub do that to measure the raw draw rate), "monitor" is the default.
+- `SPARKYEDIT_SCRUB_MODE` - `Dev/DevPanel/DevScrubTest.cs:70` - 
 - `SPARKYEDIT_SCRUB_MS` - `PlaybackPipeline/AudioOutput/ScrubAudio.cs:24`
 - `SPARKYEDIT_SCRUB_REVERSE` - `PlaybackPipeline/AudioOutput/ScrubAudio.cs:25`
-- `SPARKYEDIT_SHADERDUMP` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:103`
-- `SPARKYEDIT_SHADER_CACHE` - `Native/SceneRenderer/Internal/RendererContext.h:777`
+- `SPARKYEDIT_SCRUB_VIDEO_GOP` - `tools/make_scrub_project.py:28`
+- `SPARKYEDIT_SCRUB_VIDEO_SECONDS` - `tools/make_scrub_project.py:27`
+- `SPARKYEDIT_SHADERDUMP` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:104`
+- `SPARKYEDIT_SHADER_CACHE` - `Native/SceneRenderer/Internal/RendererContext.h:850`
 - `SPARKYEDIT_SHADOW_AB` - `PlaybackPipeline/GpuRendering/DiligentRenderer.ShadowCost.cs:52`
 - `SPARKYEDIT_SHADOW_AB_PERIOD` - `PlaybackPipeline/GpuRendering/DiligentRenderer.ShadowCost.cs:53`
 - `SPARKYEDIT_SHADOW_DIAG` - `Native/SceneRenderer/Shadows/RtFrame.cpp:23` - Do the diagnostics strings this frame?
-- `SPARKYEDIT_SHADOW_PERF_DETAIL` - `Native/SceneRenderer/ShadowPerf.h:467`
+- `SPARKYEDIT_SHADOW_PERF_DETAIL` - `Native/SceneRenderer/ShadowPerf.h:468` (+1 more) - else
 - `SPARKYEDIT_SHADOW_PERF_DRAWS` - `Native/SceneRenderer/Diagnostics/GpuTiming.cpp:11`
 - `SPARKYEDIT_STALLWATCH` - `Features/Panels/SceneViewerPanel/StallWatch.cs:30` (+1 more) - Off unless SPARKYEDIT_STALLWATCH=1: the watcher spins a core at above normal priority and posts a job to the UI thread every few ms, which is itself a cost while scrubbing.
-- `SPARKYEDIT_SWAP_BUFFERS` - `Native/SceneRenderer/Api/Lifecycle.cpp:27` - and Present returns at once.
+- `SPARKYEDIT_SWAP_BUFFERS` - `Native/SceneRenderer/Api/Lifecycle.cpp:24`
+- `SPARKYEDIT_TIMELINE_MAX_FPS` - `Dev/DevPanel/DevBenchmark.cs:390` (+1 more)
+- `SPARKYEDIT_UI_FPS` - `Dev/DevPanel/DevScrubTest.cs:364` (+1 more)
+- `SPARKYEDIT_UPDATE_CHECK` - `Features/Shared/Services/UpdateService/UpdateService.cs:86`
+- `SPARKYEDIT_UPDATE_URL` - `Features/Shared/Services/UpdateService/UpdateService.cs:100`
+- `SPARKYEDIT_VAAPI_DEVICE` - `Features/Shared/Services/GpuService/Gpu.Catalog.cs:527` (+1 more)
 - `SPARKYEDIT_VIEW_ASYNC_PRESENT` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more) - Scene Viewer: DXGI Present on a presenter thread, outside the shared lock (SPARKYEDIT_VIEW_ASYNC_PRESENT=0 turns it off)
 - `SPARKYEDIT_VIEW_PRESENT_INTERVAL` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more) - is not quantized down to half refresh rate (~56-60 fps) by Present(1) blocking for 8+ ms.
+- `SPARKYEDIT_VK_NO_PRESENT_CHECK` - `Native/SceneRenderer/Api/VkAdapterLookup.cpp:142`
+- `SPARKYEDIT_VK_PCI_SLOT` - `Dev/DevPanel/DevGpuSampler.cs:174` (+3 more) - The card the viewer draws on: SPARKYEDIT_VK_PCI_SLOT if set, else the one with the most VRAM in use (same rule as the HUD's LiveGpuMonitor)
 - `SPARKYEDIT_WEATHER_SCALE` - `Native/SceneRenderer/Frame/SkyWeather.cpp:158` - SPARKYEDIT_WEATHER_SCALE = 1..4 forces a scale (1 = full resolution, the old cost).
+- `SPARKYEDIT_X11_RENDERING` - `Dev/DevPanel/DevScrubTest.cs:364` (+2 more) - Experiment switch for the 60 fps ceiling: SPARKYEDIT_X11_RENDERING=software\|glx\|glx-ui (default: Avalonia's own choice)
+- `SPARKYEDIT_ZERO_COPY` - `Native/SceneRenderer/Api/DevFrames.cpp:195` (+2 more)
 - `SPARKY_AUDIO3D_DEBUG` - `PlaybackPipeline/AudioOutput/Spatial/SpatialDebug.cs:48`
 - `SPARKY_BROWSER` - `Features/Mcp/Creator/HtmlRasterizer.cs:461`
+- `SPARKY_CUSTOM_ELEMENTS` - `Features/Panels/CustomElementsPanel/CustomElementLibrary.cs:18` - Environment variable that points at the folder of elements (for a build that runs from somewhere else).
 - `SPARKY_DEPTHPRO2_DIR` - `Features/Panels/DepthPanel/DepthPro2Client.cs:365`
-- `SPARKY_DEPTHPRO2_HF_HOME` - `Features/Panels/DepthPanel/DepthPro2Client.cs:438`
-- `SPARKY_DEPTHPRO2_MODEL` - `Features/Panels/DepthPanel/depth_worker.py:732`
+- `SPARKY_DEPTHPRO2_HF_HOME` - `Features/Panels/DepthPanel/DepthPro2Client.cs:426`
+- `SPARKY_DEPTHPRO2_MODEL` - `Dev/Promo/make_09_depth_project.py:214` (+1 more)
 - `SPARKY_DEPTHPRO2_PYTHON` - `Features/Panels/DepthPanel/DepthPro2Client.cs:379`
-- `SPARKY_DEPTHPRO2_TORCH_HOME` - `Features/Panels/DepthPanel/DepthPro2Client.cs:434`
+- `SPARKY_DEPTHPRO2_TORCH_HOME` - `Features/Panels/DepthPanel/DepthPro2Client.cs:422`
 - `SPARKY_DEPTH_TSMOOTH` - `Features/Panels/DepthPanel/depth_worker.py:350`
+- `SPARKY_DURATION` - `Features/Mcp/Creator/CodeClipRunner.cs:78` - ##", CultureInfo.InvariantCulture);
 - `SPARKY_EXTRA` - `tests/test_multipass.py:53`
 - `SPARKY_EXTRA0` - `tests/test_multipass.py:53`
 - `SPARKY_EXTRA2` - `tests/test_multipass.py:53`
+- `SPARKY_FPS` - `Features/Mcp/Creator/CodeClipRunner.cs:77`
+- `SPARKY_HEIGHT` - `Features/Mcp/Creator/CodeClipRunner.cs:76`
 - `SPARKY_HF_HOME` - `Features/Panels/ImageGenPanel/image_gen_worker.py:10`
 - `SPARKY_HITCHLOG` - `Dev/Logger/HitchLog.cs:17`
+- `SPARKY_HWDEC` - `Native/VideoDecoder/VideoDecoder_Linux.cpp:517` - SPARKY_HWDEC=0 disables hardware decoding
 - `SPARKY_INDEX_TTS_DIR` - `Features/Panels/TtsPanel/IndexTtsClient.cs:518`
 - `SPARKY_INDEX_TTS_PYTHON` - `Features/Panels/TtsPanel/IndexTtsClient.cs:536`
 - `SPARKY_KREA2_PYTHON` - `Features/Panels/ImageGenPanel/Krea2Client.cs:86` (+1 more)
-- `SPARKY_MCP` - `Features/Mcp/McpServer.cs:33`
-- `SPARKY_MCP_INPUT` - `Features/Mcp/McpServer.cs:39`
-- `SPARKY_MCP_PORT` - `Features/Mcp/McpServer.cs:35` (+2 more)
-- `SPARKY_MCP_TOKEN` - `Features/Mcp/McpServer.cs:40` (+2 more)
+- `SPARKY_MCP` - `Features/Mcp/McpServer.cs:42`
+- `SPARKY_MCP_ALLOW_CODE` - `Features/Mcp/McpServer.cs:55`
+- `SPARKY_MCP_INPUT` - `Features/Mcp/McpServer.cs:48`
+- `SPARKY_MCP_MODE` - `Features/Mcp/McpServer.cs:53`
+- `SPARKY_MCP_PORT` - `Features/Mcp/McpServer.cs:44` (+2 more)
+- `SPARKY_MCP_TOKEN` - `Features/Mcp/McpServer.cs:49` (+3 more)
+- `SPARKY_NODE` - `Features/Mcp/Creator/AudioDspRunner.cs:151` (+1 more)
+- `SPARKY_OUT` - `Features/Mcp/Creator/CodeClipRunner.cs:74`
 - `SPARKY_PAPERDEBUG` - `Dev/Logger/PaperDebug.cs:30`
 - `SPARKY_PAPERDEBUG_PROBE` - `Dev/Logger/PaperDebug.cs:31`
 - `SPARKY_PASS_` - `tests/test_multipass.py:53`
 - `SPARKY_QWEN_TTS_PYTHON` - `Features/Mcp/McpAudio.cs:373`
-- `SPARKY_QWEN_TTS_SCRIPT` - `Features/Mcp/McpAudio.cs:375`
+- `SPARKY_QWEN_TTS_SCRIPT` - `Features/Mcp/McpAudio.cs:374`
+- `SPARKY_RIFE_PYTHON` - `Features/Panels/SlowMoPanel/RifeClient.cs:119`
+- `SPARKY_RIFE_WEIGHTS` - `Dev/Promo/slowmo_cache.py:93` (+3 more)
 - `SPARKY_SAM_MT_DIR` - `Features/Panels/RotoPanel/SamMtClient.cs:406`
 - `SPARKY_SAM_MT_PYTHON` - `Features/Panels/RotoPanel/SamMtClient.cs:427`
 - `SPARKY_SELECTLOG` - `Dev/Logger/SelectLog.cs:33`
@@ -120,5 +161,6 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKY_STT_PYTHON` - `Features/Panels/TranscribePanel/SpeechTranscribeClient.cs:117`
 - `SPARKY_TEX_` - `Features/Mcp/McpCreate.cs:334` (+2 more)
 - `SPARKY_VOICE_ISOLATOR_DIR` - `Features/Panels/VocalIsolatorPanel/VocalIsolatorClient.cs:92`
-- `SPARKY_VOICE_ISOLATOR_HF_HOME` - `Features/Panels/VocalIsolatorPanel/VocalIsolatorClient.cs:163` (+1 more)
+- `SPARKY_VOICE_ISOLATOR_HF_HOME` - `Features/Panels/VocalIsolatorPanel/VocalIsolatorClient.cs:157` (+1 more)
 - `SPARKY_VOICE_ISOLATOR_PYTHON` - `Features/Panels/VocalIsolatorPanel/VocalIsolatorClient.cs:112`
+- `SPARKY_WIDTH` - `Features/Mcp/Creator/CodeClipRunner.cs:75`

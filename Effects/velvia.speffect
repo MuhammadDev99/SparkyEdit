@@ -1,0 +1,36 @@
+{
+  "id": "velvia",
+  "name": "Velvia Slide",
+  "description": "Rich landscape slide-film emulation with deep velvet blacks and vibrant greens and magentas.",
+  "category": "Color",
+  "shader": "velvia.hlsl",
+  "params": [
+    {
+      "name": "Vibrance",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Black Depth",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

@@ -1,9 +1,5 @@
 # Transitions (generated file list)
 
-## Transitions/
-- `glitch.hlsl` (61)  - Glitch transition. Runs once per pixel for EACH clip of the cut (see kPSTransitionHead in Native/SceneRenderer/Shaders/LayerShaders.h): t.incoming = 0 the clip that is leaving t.incoming = 1 the clip that is arriving (dr
-- `glitch.sptrans` Glitch
-
 ## Transitions/Audio/
 - `constantgain.sptrans` Constant Gain
 - `crossfade.sptrans` Crossfade

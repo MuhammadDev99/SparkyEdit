@@ -1,0 +1,15 @@
+{
+  "id": "glassblocks",
+  "name": "Architectural Glass Blocks",
+  "description": "Thick square architectural glass bricks with concave pillow-lens refraction, mortar grout lines, dispersion, and glossy bevels.",
+  "category": "Distort",
+  "shader": "glassblocks.hlsl",
+  "params": [
+    { "name": "Blocks",      "default": 10,  "min": 3, "max": 32,  "step": 1, "decimals": 0 },
+    { "name": "Refraction",  "default": 65,  "min": 0, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Dispersion",  "default": 40,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grout Width", "default": 12,  "min": 0, "max": 35,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Specular",    "default": 55,  "min": 0, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

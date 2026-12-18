@@ -1,12 +1,14 @@
 ﻿namespace SparkyEdit.Dev.SelfTests;
 
 using SparkyEdit.AssetPanel;
+using SparkyEdit.TimelinePanel;
 using SparkyEdit.TimelinePanel.Core;
 using System;
 using System.Linq;
 using System.Numerics;
 using SparkyEdit.PlaybackPipeline.AudioOutput;
 using SparkyEdit.PlaybackPipeline.FrameScheduling;
+using SparkyEdit.PlaybackPipeline.GpuRendering;
 using SparkyEdit.PlaybackPipeline.SceneComposition;
 using SparkyEdit.TransitionsPanel;
 
@@ -163,15 +165,15 @@ public static class SceneSelfTest
             Check("unpinned frame tl y", frameTl.Y, H / 2);
         }
 
-        // 11. Corner pin moves with the clip: Scale 50% + pin of the bottom right corner to the box centre halves everything around the layer centre
+        // 11. Corner pin moves with the clip: Scale 50% + pin of the bottom right corner to (0.75, 0.75) halves everything around the layer centre
         {
             Timeline tl = new();
             Clip c = AddClip(tl, image, 0, 0, 100);
             c.Effects = ClipEffects.WithValue(c.Effects, transform, "scale", new ParamValue(50, 50, 100), Components.All, 0, Interpolation.Hold);
-            c.Effects = ClipEffects.WithValue(c.Effects, transform, "pinBR", new ParamValue(0.5, 0.5), Components.All, 0, Interpolation.Hold);
+            c.Effects = ClipEffects.WithValue(c.Effects, transform, "pinBR", new ParamValue(0.75, 0.75), Components.All, 0, Interpolation.Hold);
             Vector2 brc = Projected(Single(tl, 5).Model, 0.5f, -0.5f);
-            Check("pin + scale br x", brc.X, 0.0);
-            Check("pin + scale br y", brc.Y, 0.0);
+            Check("pin + scale br x", brc.X, 0.125 * AspectW);
+            Check("pin + scale br y", brc.Y, -0.125 * H);
         }
 
         // 12. Which pin points a clip type has: 4 for a flat picture, 8 for an element with depth, and no mix
@@ -481,13 +483,13 @@ public static class SceneSelfTest
         // 14c. Particle presets are files (Particles\<category>\name.spparticle): found, merged with the preset they extend, and read with names / #RRGGBB colours
         {
             Check("the particle library found the preset files", ParticleLibrary.All.Count >= 12 ? 1 : 0, 1.0);
-            Check("Smoke is the first preset", ParticleLibrary.All.Count > 0 && ParticleLibrary.All[0].Id == "smoke" ? 1 : 0, 1.0);
+            Check("Base is the first preset", ParticleLibrary.All.Count > 0 && ParticleLibrary.All[0].Id == "base" ? 1 : 0, 1.0);
             Check("Fire glows (additive)", ParticleLibrary.Find("fire")?.Settings.Additive == true ? 1 : 0, 1.0);
             ParticlePreset? dark = ParticleLibrary.Find("Dark Smoke");
             Check("a preset is found by name too", dark != null ? 1 : 0, 1.0);
             Check("a preset that extends another keeps what it does not say", dark?.Settings.Spread == 20 ? 1 : 0, 1.0);
-            Check("and overrides what it does say", dark?.Settings.Rate == 22 ? 1 : 0, 1.0);
-            Check("colours are read from #RRGGBB", dark?.Settings.ColorStart == 0x1C1C1C ? 1 : 0, 1.0);
+            Check("and overrides what it does say", dark?.Settings.Rate == 30 ? 1 : 0, 1.0);
+            Check("colours are read from #RRGGBB", dark?.Settings.ColorStart == 0x121214 ? 1 : 0, 1.0);
             Check("a shape is read by name", ParticleLibrary.Find("cloud")?.Settings.Shape == ParticleEmitterShape.Box ? 1 : 0, 1.0);
             Check("an unknown preset gives the defaults", ParticleSettings.Preset("no such preset") == new ParticleSettings() ? 1 : 0, 1.0);
         }
@@ -748,10 +750,12 @@ public static class SceneSelfTest
             Clip obj = new() { Type = ClipType.ThreeD, Track = c.Track, Asset = new PrimitiveAsset { Name = "Cube", Shape = PrimitiveShape.Cube }, Start = 0, Duration = 10, SourceIn = 0, Speed = 1.0 };
             Check("3D object is always 3D", RenderMode.IsThreeD(obj) ? 1 : 0, 1.0);
 
-            // a sequence clip is always 3D and has no switch
+            // a sequence clip is 2D by default and has the 3D switch
             Clip seqMode = new() { Type = ClipType.Sequence, Track = c.Track, Asset = new SequenceAsset { Name = "Seq", Timeline = new Timeline() }, Start = 0, Duration = 10, SourceIn = 0, Speed = 1.0 };
-            Check("sequence is always 3D", RenderMode.IsThreeD(seqMode) ? 1 : 0, 1.0);
-            Check("sequence has no switch", EffectRegistry.Transform.FindParam(RenderMode.ParamKey)!.AppliesToType(ClipType.Sequence) ? 1 : 0, 0.0);
+            Check("sequence is 2D by default", RenderMode.IsThreeD(seqMode) ? 1 : 0, 0.0);
+            Check("sequence has the switch", EffectRegistry.Transform.FindParam(RenderMode.ParamKey)!.AppliesToType(ClipType.Sequence) ? 1 : 0, 1.0);
+            Set3D(seqMode, true);
+            Check("sequence switched to 3D", RenderMode.IsThreeD(seqMode) ? 1 : 0, 1.0);
 
             // 19b. Sound has the switch too: off by default; on, the clip is a speaker in the room (never part of the picture) placed by Position / Rotation
             Clip sound = new() { Type = ClipType.Audio, Track = c.Track, Start = 0, Duration = 10, SourceIn = 0, Speed = 1.0 };
@@ -869,6 +873,89 @@ public static class SceneSelfTest
             // 20f. A project from before transition files (no saved id, only the legacy kind) finds the same file
             TransitionAsset legacy = new() { Name = "Slide", Kind = TransitionKind.Slide };
             Check("a legacy slide asset resolves to the slide file", TransitionLibrary.ShaderFor(legacy)?.Id == "slide" ? 1 : 0, 1.0);
+
+            // 20g. Cross-type Between transitions (e.g. Image + 2D multi-layer Sequence) render the Sequence as one unified piece,
+            //      while a Sequence switched to 3D refuses transitions.
+            Timeline mixedTl = new();
+            Clip leftImg = AddClip(mixedTl, image, 0, 0, 100);
+            Timeline innerSeq = new();
+            AddClip(innerSeq, image, 0, 0, 100);
+            AddClip(innerSeq, NewImage(1080, 1080), 1, 0, 100);
+            Clip rightSeq = new()
+            {
+                Type = ClipType.Sequence,
+                Track = leftImg.Track,
+                Asset = new SequenceAsset { Name = "Seq2", Timeline = innerSeq },
+                Start = 100,
+                Duration = 100,
+                SourceIn = 0,
+                Speed = 1.0,
+            };
+            leftImg.Track.Clips.Add(rightSeq);
+
+            Check("a 2D sequence can have a transition", TransitionOperations.CanVideoTransition(rightSeq) ? 1 : 0, 1.0);
+            Set3D(rightSeq, true);
+            Check("a 3D sequence cannot have a transition", TransitionOperations.CanVideoTransition(rightSeq) ? 1 : 0, 0.0);
+            Set3D(rightSeq, false);
+
+            TransitionAsset burnAsset = new() { Name = "Film Burn", DefinitionId = "filmburn" };
+            Transition crossTypeTr = new()
+            {
+                Id = 42,
+                Asset = burnAsset,
+                Type = TransitionType.Between,
+                ClipLeft = leftImg,
+                ClipRight = rightSeq,
+                LeftDuration = 10,
+                RightDuration = 10,
+            };
+            Timeline? prevTimeline = TimelineContext.Instance.ActiveTimeline;
+            TimelineContext.Instance.ActiveTimeline = mixedTl;
+            try
+            {
+                new TransitionOperations().Add([crossTypeTr]);
+                Check("a Between transition can bridge Image and Sequence", leftImg.Track.Transitions.Contains(crossTypeTr) ? 1 : 0, 1.0);
+
+                bool audioMixRejected = false;
+                try
+                {
+                    new TransitionOperations().Add([
+                        new Transition { Asset = burnAsset, Type = TransitionType.Between, ClipLeft = soundClip, ClipRight = leftImg, LeftDuration = 5, RightDuration = 5 }
+                    ]);
+                }
+                catch (ArgumentException)
+                {
+                    audioMixRejected = true;
+                }
+                Check("a Between transition still rejects Audio + Image", audioMixRejected ? 1 : 0, 1.0);
+            }
+            finally
+            {
+                TimelineContext.Instance.ActiveTimeline = prevTimeline;
+            }
+
+            foreach ((string trName, string trId) in new[] { ("Slide", "slide"), ("Film Burn", "filmburn"), ("3D Cube", "cube3d") })
+            {
+                leftImg.Track.Transitions.Clear();
+                leftImg.Track.Transitions.Add(new Transition
+                {
+                    Id = 43,
+                    Asset = new TransitionAsset { Name = trName, DefinitionId = trId },
+                    Type = TransitionType.Between,
+                    ClipLeft = leftImg,
+                    ClipRight = rightSeq,
+                    LeftDuration = 10,
+                    RightDuration = 10,
+                });
+                RenderScene unifiedScene = SceneBuilder.Build(mixedTl, 100);
+                Check($"{trId}: Image + 2D Sequence emits 2 unified layers", unifiedScene.Layers.Count, 2.0);
+                bool bothCarry = unifiedScene.Layers.Count == 2 && unifiedScene.Layers.All(l => l.Source.Phase?.Shader?.Id == trId && Math.Abs(l.Opacity - 1.0f) < 1e-4f);
+                Check($"{trId}: both layers carry the shader at full opacity", bothCarry ? 1 : 0, 1.0);
+            }
+
+            Set3D(rightSeq, true);
+            RenderScene threeDSeqScene = SceneBuilder.Build(mixedTl, 100);
+            Check("3D sequence emits its own inner layers without transition phase", threeDSeqScene.Layers.All(l => !ReferenceEquals(l.Source.Clip, rightSeq) && l.Source.Phase == null) ? 1 : 0, 1.0);
         }
 
         // 20g. Picture effects work on 2D clips AND on 3D objects (cube / sphere / model): the renderer isolates the object and runs the chain on it
@@ -881,7 +968,7 @@ public static class SceneSelfTest
             int picture = 0, onObject = 0;
             foreach (SparkyEdit.EffectsPanel.ShaderEffectDefinition fx in SparkyEdit.EffectsPanel.EffectLibrary.All)
             {
-                if (fx.IsInternal || fx.IsPhysics)
+                if (fx.IsInternal || fx.IsLogic)
                     continue;
                 picture++;
                 if (fx.WorksOnObjects && EffectOperations.CanApply(cubeClip, fx))

@@ -38,21 +38,28 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
     private IntPtr _handle = IntPtr.Zero;
     private bool _d3d12;   // this renderer's backend (RenderBackend decided it once for the process)
+    private bool _vulkan;  // Linux Vulkan backend
+    private readonly (ulong Id, int W, int H, int Layout)[] _vulkanSlotCache = new (ulong, int, int, int)[65];
     private static bool s_alphaEntryPoint = true;
     private static bool s_warpEntryPoint = true;
     private static bool s_adjustmentEntryPoint = true;  // SR_AddAdjustment (adjustment layers); false with an older SceneRenderer.dll
     private static bool s_isolateEntryPoint = true;    // SR_BeginIsolate / SR_EndIsolate (effects on 3D objects and particles); false with an older SceneRenderer.dll: the object is then drawn without the effect
     private static bool s_effectEntryPoint = true;     // SR_SetLastDrawEffects (shader effects of the Effects panel); false with an older SceneRenderer.dll
+    private static bool? s_extrasSupported;            // SR_SetLastDrawEffectExtras + the same float limit on both sides: null = not asked yet
     private static bool? s_maskSupported;               // SR_SetLastDrawEffectMasks (the masks of those effects): null = not asked yet, false with an older SceneRenderer.dll
     private static bool s_transitionEntryPoint = true; // SR_SetLastDrawTransition (shader transitions); false with an older SceneRenderer.dll
+    private static bool? s_transExtrasSupported;      // SR_SetLastDrawTransitionExtras + SR_TransitionFloatLimit == 128: null = not asked yet
     private static bool s_temporalRingEntryPoint = true;   // SR_SetLastDrawTemporalRing / SR_TemporalRingHas (the persistent frame ring); false with an older SceneRenderer.dll: every picture of a time window is decoded every frame
     private static bool s_temporalEntryPoint = true;   // SR_SetLastDrawTemporal (the time window of an effect, Stage 08); false with an older SceneRenderer.dll: FetchAt returns the effect's input
+    private static bool s_uploadAuxPixelsEntryPoint = true; // SR_UploadAuxPixels (Linux/Vulkan CPU-decoded video frames for temporal/aux/picture-emitter)
     private static bool s_auxEntryPoint = true;        // SR_SetLastDrawAux (depth / matte for effects, Stage 05); false with an older SceneRenderer.dll: HasDepth() stays 0
     private static bool s_pairEntryPoint = true;       // SR_SetLastDrawPairTransition (pair transitions, Stage 03); false with an older SceneRenderer.dll: a pair transition then plays without its effect, see MarkPairTransition
     private static bool s_stampEntryPoint = true;    // SR_SetLastDrawDepth (the depth of an isolated object after its effects, for the depth of field); false with an older SceneRenderer.dll
     private static bool s_blendEntryPoint = true;    // SR_SetLastDrawBlend (Opacity > Blend Mode); false with an older SceneRenderer.dll: the layer is drawn Normal
+    private static bool s_trackMatteEntryPoint = true; // SR_SetLastDrawTrackMatte (Opacity > Track Matte)
     private static bool s_cropEntryPoint = true;    // SR_SetLastDrawCrop (Crop on a 3D object cuts its geometry); false with an older SceneRenderer.dll
     private static bool s_unlitEntryPoint = true; // SR_SetLastDrawUnlit (Material > Unlit); false with an older SceneRenderer.dll
+    private static bool s_pbrEntryPoint = true;   // SR_SetLastDrawPbr / SR_CreatePbrTexture
     private static bool s_layerExEntryPoint = true;
     private static bool s_modelFilterEntryPoint = true;
     private static bool s_shadowEntryPoint = true;
@@ -61,9 +68,12 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     private static bool s_dofEntryPoint = true; // SR_SetDepthOfField (the camera's depth of field); false with an older SceneRenderer.dll
     private static bool s_bulbShadowEntryPoint = true; // SR_SetBulbShadows (ray traced bulb shadows settings); false with an older SceneRenderer.dll
     private int _bulbShadowApplied = -1;
+    private static bool s_shadowTypesEntryPoint = true; // SR_SetShadowTypes; false with an older SceneRenderer.dll
+    private int _shadowTypesApplied = -1;
     private int _contactHardeningApplied = -1;
     private static bool s_contactHardeningEntryPoint = true; // SR_SetContactHardeningShadows; false with an older SceneRenderer.dll
     private static bool s_presentIntervalEntryPoint = true; // SR_SetViewPresentInterval (uncapped Scene Viewer); false with an older SceneRenderer.dll: the viewer then keeps its vsync
+    private static bool s_surroundEntryPoint = true;
     private static bool s_cullEntryPoint = true;
     private static volatile bool s_meshSupported;
     private static volatile bool s_modelSupported;
@@ -376,6 +386,27 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     }
 
     private static int RtModeForQuality() => SceneSettings.TrueRayTracedShadows ? 16 : s_rtQualityModes[Math.Clamp(SceneSettings.RtShadowQuality, 0, s_rtQualityModes.Length - 1)];
+
+    private void ApplyShadowTypes()
+    {
+        if (!s_shadowTypesEntryPoint || _handle == IntPtr.Zero)
+            return;
+        int sunType = (int)SceneSettings.SunShadowType;
+        int lightType = (int)SceneSettings.LightShadowType;
+        int key = (sunType << 2) | lightType;
+        if (key == _shadowTypesApplied)
+            return;
+        try
+        {
+            SR_SetShadowTypes(_handle, sunType, lightType);
+            _shadowTypesApplied = key;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            s_shadowTypesEntryPoint = false;
+            SparkyLogger.Log("Shadow type settings need a rebuilt SceneRenderer.dll (python BuildDlls.py --only renderer).", "Renderer");
+        }
+    }
 
     /// <summary>Hands the Scene Settings' bulb shadow options to the renderer (only when they changed). The resolution is not part of it: the RTX shadow quality slider decides that for bulbs and Sun alike.</summary>
     private void ApplyBulbShadows()
@@ -690,26 +721,33 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
         }
     }
 
-    public string Name => _d3d12 ? "Diligent D3D12" : "Diligent D3D11";
+    public string Name => _vulkan ? "Diligent Vulkan" : _d3d12 ? "Diligent D3D12" : "Diligent D3D11";
 
     public bool IsInitialized => _handle != IntPtr.Zero;
 
-    public void Initialize(IntPtr hwnd, uint width, uint height)
+    public void Initialize(IntPtr hwnd, uint width, uint height) => Initialize(IntPtr.Zero, hwnd, width, height);
+
+    public void Initialize(IntPtr display, IntPtr windowHandle, uint width, uint height)
     {
         Dispose();
 
-        // Decides Direct3D 12 or 11 for the whole process the first time (starts the video decoder, which both need): outside the gate, it can take a while
+        // Decides Vulkan / Direct3D 12 / Direct3D 11 for the whole process the first time
+        _vulkan = RenderBackend.IsVulkan;
         _d3d12 = RenderBackend.IsD3D12;
 
         // Creating a renderer (swap chain, pipelines, the placeholder TLAS) uses the process-wide immediate context: never while another thread draws a frame
-        RenderThread.Invoke(() => InitializeLocked(hwnd, width, height));
+        RenderThread.Invoke(() => InitializeLocked(display, windowHandle, width, height));
     }
 
-    private void InitializeLocked(IntPtr hwnd, uint width, uint height)
+    private void InitializeLocked(IntPtr display, IntPtr hwnd, uint width, uint height)
     {
 
         IntPtr handle;
-        if (_d3d12)
+        if (_vulkan)
+        {
+            handle = SR_CreateVulkanShared(display, hwnd, Math.Max(1u, width), Math.Max(1u, height));
+        }
+        else if (_d3d12)
         {
             // One process-wide D3D12 device on the decoder's GPU (SR_InitD3D12, done by RenderBackend); this window only adds a swap chain
             handle = SR_CreateD3D12Shared(hwnd, Math.Max(1u, width), Math.Max(1u, height));
@@ -733,6 +771,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
         _handle = handle;
         _models.Clear();
         _posed.Clear();
+        _customWorlds.Clear();
         _textAtlasGen = 0;
         _textAtlasUploaded = 0;
         s_meshSupported = ProbeMeshes(handle);
@@ -969,20 +1008,25 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
         // Stage 09: a Picture emitter (shape 8) gets the source clip's picture; without it (an older DLL, the pictures could not be bound) the renderer draws the same emitter as a box over the picture's rectangle
         if (queued != 0 && emitter.Picture is { } pic && item is { } pictureItem && pictureItem.EmitterPicture is { } color && s_pictureEmitterSupported)
         {
-            NativeEmitterPicture np = new() { Origin = pic.Origin, AxisU = pic.AxisU, AxisV = pic.AxisV, Size = default, Front = pic.Front, Front2 = pic.Front2 };
-            LayerPicture depth = pictureItem.EmitterDepth ?? default;
-            bool shared = _d3d12 && color.SharedId != 0;
-            bool depthShared = _d3d12 && depth.SharedId != 0;
-            try
+            IntPtr colorTex = ResolveAuxTexture(color);
+            if (colorTex != IntPtr.Zero)
             {
-                SR_SetLastEmitterPicture(_handle, &np,
-                    color.Texture, shared ? color.SharedHandle : IntPtr.Zero, shared ? color.SharedId : 0UL, shared ? color.FenceValue : 0UL,
-                    depth.Texture, depthShared ? depth.SharedHandle : IntPtr.Zero, depthShared ? depth.SharedId : 0UL, depthShared ? depth.FenceValue : 0UL,
-                    IntPtr.Zero, IntPtr.Zero, 0UL, 0UL);
-            }
-            catch (EntryPointNotFoundException)
-            {
-                s_pictureEmitterSupported = false;
+                NativeEmitterPicture np = new() { Origin = pic.Origin, AxisU = pic.AxisU, AxisV = pic.AxisV, Size = default, Front = pic.Front, Front2 = pic.Front2 };
+                LayerPicture depth = pictureItem.EmitterDepth ?? default;
+                IntPtr depthTex = ResolveAuxTexture(depth);
+                bool shared = _d3d12 && color.SharedId != 0;
+                bool depthShared = _d3d12 && depth.SharedId != 0 && depthTex != IntPtr.Zero;
+                try
+                {
+                    SR_SetLastEmitterPicture(_handle, &np,
+                        colorTex, shared ? color.SharedHandle : IntPtr.Zero, shared ? color.SharedId : 0UL, shared ? color.FenceValue : 0UL,
+                        depthTex, depthShared ? depth.SharedHandle : IntPtr.Zero, depthShared ? depth.SharedId : 0UL, depthShared ? depth.FenceValue : 0UL,
+                        IntPtr.Zero, IntPtr.Zero, 0UL, 0UL);
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    s_pictureEmitterSupported = false;
+                }
             }
         }
     }
@@ -1442,6 +1486,161 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
                     continue;
                 DrawModelPart(parts[k], world, layer.Opacity * own, pinned, filter);
                 MarkUnlit(layer.Unlit || (partUnlit.Length == parts.Length && partUnlit[k]));
+                MarkPbr(layer);
+                MarkCrop(layer);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ custom worlds (contract output "geometry")
+
+    /// <summary>One mesh part of a custom world as the GPU holds it. Updated in place every frame while its shape (vertex count, triangles, colour) stays the same.</summary>
+    private sealed class CustomNativePart
+    {
+        public int Native;
+        public int VertexCount;
+        public uint[] Indices = [];
+        public Vector4 Color;
+        public bool Updated;   // false until the first SR_ModelPartUpdate, which is the one that takes the triangles too (see ApplyPose)
+        public long Seen;
+    }
+
+    /// <summary>The GPU copy of one custom world clip (a clip inside a sequence is its own instance per sequence clip, see <see cref="PoseInstanceKey"/>).</summary>
+    private sealed class CustomWorldInstance
+    {
+        public readonly Dictionary<uint, CustomNativePart> Parts = new();
+        public long LastUse;
+    }
+
+    private readonly Dictionary<string, CustomWorldInstance> _customWorlds = new(StringComparer.Ordinal);
+    private bool _reportedCustomWorldFailure;
+
+    // Each instance keeps its meshes on the GPU: a scene with many custom worlds uses that much more memory
+    private const int MaxCustomWorlds = 16;
+
+    private void ReleaseCustomWorld(string key, CustomWorldInstance instance)
+    {
+        foreach (CustomNativePart part in instance.Parts.Values)
+            SR_ModelPartRelease(_handle, part.Native);
+        instance.Parts.Clear();
+        _customWorlds.Remove(key);
+    }
+
+    private void ReportCustomWorldFailure(string what)
+    {
+        if (_reportedCustomWorldFailure)
+            return;
+        _reportedCustomWorldFailure = true;
+        SparkyLogger.Log($"A custom world could not be drawn: {what}", "Renderer");
+    }
+
+    /// <summary>
+    /// Draws the real 3D content a custom world sent for this frame, placed with <see cref="RenderLayer.CustomWorld"/>. Each mesh part keeps one native part per clip: when only its vertices changed they are
+    /// re-uploaded in place (SR_ModelPartUpdate, no allocation); when its shape changed it is made again. Parts the world stopped sending are freed. Lit, depth tested and shadowed like any model.
+    /// </summary>
+    private void AddCustomWorld(CustomWorldFrame world, RenderLayer layer)
+    {
+        if (layer.CustomWorld is not Matrix4x4 worldMatrix || world.Meshes.Count == 0)
+            return;
+
+        string key = PoseInstanceKey(layer);
+        if (!_customWorlds.TryGetValue(key, out CustomWorldInstance? instance))
+        {
+            while (_customWorlds.Count >= MaxCustomWorlds)
+            {
+                string? oldest = null;
+                long oldestUse = long.MaxValue;
+                foreach (KeyValuePair<string, CustomWorldInstance> entry in _customWorlds)
+                {
+                    if (entry.Value.LastUse < oldestUse)
+                    {
+                        oldestUse = entry.Value.LastUse;
+                        oldest = entry.Key;
+                    }
+                }
+                if (oldest == null)
+                    break;
+                ReleaseCustomWorld(oldest, _customWorlds[oldest]);
+            }
+            _customWorlds[key] = instance = new CustomWorldInstance();
+        }
+        instance.LastUse = _modelFrame;
+
+        foreach (CustomMeshPart mesh in world.Meshes)
+        {
+            instance.Parts.TryGetValue(mesh.Id, out CustomNativePart? native);
+            bool sameShape = native != null && native.VertexCount == mesh.VertexCount && native.Color == mesh.BaseColor && native.Indices.AsSpan().SequenceEqual(mesh.Indices);
+
+            if (!sameShape)
+            {
+                if (native != null)
+                {
+                    SR_ModelPartRelease(_handle, native.Native);
+                    instance.Parts.Remove(mesh.Id);
+                }
+
+                Vector4 color = mesh.BaseColor;
+                int id;
+                fixed (float* pv = mesh.Vertices)
+                fixed (uint* pi = mesh.Indices)
+                    id = SR_ModelPartCreate(_handle, pv, mesh.VertexCount, pi, mesh.Indices.Length, null, 0, 0, (float*)&color, 0, 0.5f);
+                if (id < 0)
+                {
+                    ReportCustomWorldFailure($"the renderer refused mesh part {mesh.Id} ({mesh.VertexCount:N0} vertices).");
+                    continue;
+                }
+                native = new CustomNativePart { Native = id, VertexCount = mesh.VertexCount, Indices = mesh.Indices, Color = color };
+                instance.Parts[mesh.Id] = native;
+            }
+            else
+            {
+                uint[]? firstTriangles = native!.Updated ? null : mesh.Indices;
+                int ok;
+                try
+                {
+                    fixed (float* pv = mesh.Vertices)
+                    fixed (uint* pi = firstTriangles)
+                        ok = SR_ModelPartUpdate(_handle, native.Native, pv, mesh.VertexCount, firstTriangles != null ? pi : null, firstTriangles?.Length ?? 0);
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    ReportCustomWorldFailure("moving custom geometry needs a rebuilt SceneRenderer.dll (python BuildDlls.py --only renderer).");
+                    return;
+                }
+                if (ok != 0)
+                    native.Updated = true;
+                else
+                    ReportCustomWorldFailure($"the renderer refused the vertices of mesh part {mesh.Id}.");
+            }
+            native!.Seen = _modelFrame;
+        }
+
+        // Parts the world stopped sending (a shard that is gone) free their GPU copy
+        List<uint>? gone = null;
+        foreach (KeyValuePair<uint, CustomNativePart> entry in instance.Parts)
+            if (entry.Value.Seen != _modelFrame)
+                (gone ??= []).Add(entry.Key);
+        if (gone != null)
+        {
+            foreach (uint id in gone)
+            {
+                SR_ModelPartRelease(_handle, instance.Parts[id].Native);
+                instance.Parts.Remove(id);
+            }
+        }
+
+        // Solid parts first, then the see-through ones (water, glass): they blend over everything solid that is already drawn
+        for (int pass = 0; pass < 2; pass++)
+        {
+            foreach (CustomMeshPart mesh in world.Meshes)
+            {
+                if (!instance.Parts.TryGetValue(mesh.Id, out CustomNativePart? native))
+                    continue;
+                float own = mesh.SeeThrough ? Math.Clamp(mesh.Opacity, 0.02f, 1f) : 1f;
+                if ((own < 0.999f) != (pass == 1))
+                    continue;
+                DrawModelPart(native.Native, worldMatrix, layer.Opacity * own, null, ModelTextureFilter.Smooth);
+                MarkUnlit(layer.Unlit || mesh.Unlit);
                 MarkCrop(layer);
             }
         }
@@ -1467,7 +1666,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
             RenderLayer layer = items[i].Layer;
             if (layer.InScene3D || layer.Source.Phase is not { Incoming: true, HasPartner: true } phase || phase.Shader?.Shader == null)
                 continue;
-            if (items[i].Picture.Texture == IntPtr.Zero || items[i].Picture.HasAlpha || layer.Opacity < 0.999f)
+            if (items[i].Picture.IsEmpty || items[i].Picture.HasAlpha || layer.Opacity < 0.999f)
                 continue;
             if (CoversCanvas(layer.Model, canvasWidth, canvasHeight))
                 _coveringTransitions.Add(phase.TransitionId);
@@ -1544,6 +1743,8 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
             // partner: 0 = alone, 1 = a partner that covers this clip completely, 2 = a partner that does not (the leaving clip then goes away by itself)
             int partner = !phase.HasPartner ? 0 : _coveringTransitions.Contains(phase.TransitionId) ? 1 : 2;
             SR_SetLastDrawTransition(_handle, def.ShaderIndex, (float)phase.Progress, phase.Incoming ? 1 : 0, partner, TransitionLibrary.SeedOf(phase.TransitionId), aspect, p);
+            if (def.Params.Count > TransitionDefinition.MaxParams)
+                SetTransitionExtras(def, phase);
             _transitionsThisFrame.Add(def.ShaderIndex);
         }
         catch (EntryPointNotFoundException)
@@ -1586,18 +1787,21 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
         {
             RegisterTransition(def);
 
-            // The 15 parameters: the look's defaults with what the user set on this transition on top
+            // The first 16 parameters: the look's defaults with what the user set on this transition on top
             float* p = stackalloc float[16];
             for (int i = 0; i < 16; i++)
                 p[i] = 0f;
-            for (int i = 0; i < TransitionDefinition.MaxPairParams && i < def.DefaultParams.Length; i++)
-                p[i] = phase.Settings is { } settings ? settings[i] : def.DefaultParams[i];
+            int baseCount = Math.Min(16, Math.Max(def.Params.Count, def.DefaultParams.Length));
+            for (int i = 0; i < baseCount; i++)
+                p[i] = phase.Settings is { } settings ? settings[i] : (i < def.DefaultParams.Length ? def.DefaultParams[i] : 0f);
 
             // Between: both clips exist. A Head transition (only the arriving clip) or a Tail transition (only the leaving clip) has one side missing.
             int hasFrom = phase.HasPartner || !phase.Incoming ? 1 : 0;
             int hasTo = phase.HasPartner || phase.Incoming ? 1 : 0;
             SR_SetLastDrawPairTransition(_handle, def.ShaderIndex, phase.Incoming ? 1 : 0, phase.TransitionId, (float)phase.Progress, TransitionLibrary.SeedOf(phase.TransitionId),
                 (float)phase.Seconds, (float)phase.DurationSeconds, _canvasAspect, hasFrom, hasTo, p);
+            if (def.Params.Count > 16)
+                SetTransitionExtras(def, phase);
             _transitionsThisFrame.Add(def.ShaderIndex);
         }
         catch (EntryPointNotFoundException)
@@ -1607,13 +1811,48 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
         }
     }
 
+    /// <summary>True when the SceneRenderer.dll next to the program takes extended transition parameters AND agrees on how many floats a transition has (<see cref="TransitionDefinition.TotalFloats"/>). Asked once.</summary>
+    private static bool TransExtrasSupported
+    {
+        get
+        {
+            if (s_transExtrasSupported is { } known)
+                return known;
+            try
+            {
+                int native = SR_TransitionFloatLimit();
+                s_transExtrasSupported = native == TransitionDefinition.TotalFloats;
+                if (!s_transExtrasSupported.Value)
+                    SparkyLogger.Log($"SceneRenderer.dll gives a transition {native} floats but the editor packs {TransitionDefinition.TotalFloats}: extended transition parameters are off (rebuild with python BuildDlls.py --only renderer).", "Renderer");
+            }
+            catch (EntryPointNotFoundException)
+            {
+                s_transExtrasSupported = false;
+                SparkyLogger.Log("Transitions with more than 4 (layer) or 16 (pair) parameters need a rebuilt SceneRenderer.dll (python BuildDlls.py --only renderer).", "Renderer");
+            }
+            return s_transExtrasSupported.Value;
+        }
+    }
+
+    private void SetTransitionExtras(TransitionDefinition def, TransitionPhase phase)
+    {
+        if (!TransExtrasSupported)
+            return;
+        int count = Math.Min(def.Params.Count, TransitionDefinition.TotalFloats);
+        float* all = stackalloc float[TransitionDefinition.TotalFloats];
+        for (int i = 0; i < count; i++)
+            all[i] = phase.Settings is { } s ? s[i] : (i < def.DefaultParams.Length ? def.DefaultParams[i] : 0f);
+        SR_SetLastDrawTransitionExtras(_handle, count, all);
+    }
+
     /// <summary>
-    /// The order the items are queued in. Identity unless the frame holds a pair transition: the two clips of one pair are then queued back to back (the leaving one first), at the place of the later of the two,
+    /// The order the items are queued in. Identity unless the frame holds a pair transition: the clips of one pair (two or more flat layers, e.g. when one side is a multi-layer sequence)
+    /// are then queued back to back (the leaving ones first, then the arriving ones, preserving relative order), at the place of the last layer of the pair,
     /// because the renderer draws them as a unit. Every other item keeps its place relative to the others.
     /// </summary>
     internal static int[] PairDrawOrder(IReadOnlyList<RenderItem> items)
     {
-        static bool IsPairItem(RenderItem it) => it.Mesh == null && it.Model == null && it.Cloud == null && it.Emitter == null && (IsPairLayer(it.Layer) || IsSceneTransitionLayer(it.Layer));
+        static bool IsPairItem(RenderItem it) => it.Mesh == null && it.Model == null && it.Cloud == null && it.Emitter == null && it.World == null && (IsPairLayer(it.Layer) || IsSceneTransitionLayer(it.Layer));
 
         int[] order = new int[items.Count];
         for (int i = 0; i < order.Length; i++)
@@ -1629,30 +1868,41 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
                 count[id] = count.GetValueOrDefault(id) + 1;
             }
         }
-        if (count == null || !count.Values.Any(c => c == 2))
+        if (count == null || !count.Values.Any(c => c >= 2))
             return order;
 
         var result = new List<int>(items.Count);
-        var waiting = new Dictionary<int, int>(); // pair id -> the item that came first
+        var waiting = new Dictionary<int, List<int>>(); // pair id -> collected item indices
         for (int i = 0; i < items.Count; i++)
         {
             bool pair = IsPairItem(items[i]);
             int id = pair ? items[i].Layer.Source.Phase!.Value.TransitionId : 0;
-            if (!pair || count.GetValueOrDefault(id) != 2)
+            if (!pair || count.GetValueOrDefault(id) < 2)
             {
                 result.Add(i);
                 continue;
             }
 
-            if (!waiting.TryGetValue(id, out int first))
+            if (!waiting.TryGetValue(id, out List<int>? group))
             {
-                waiting[id] = i; // wait for the partner
-                continue;
+                group = new List<int>(count[id]);
+                waiting[id] = group;
             }
+            group.Add(i);
+            if (group.Count < count[id])
+                continue;
+
             waiting.Remove(id);
-            bool firstIncoming = items[first].Layer.Source.Phase!.Value.Incoming;
-            result.Add(firstIncoming ? i : first); // the leaving clip first, the arriving one right behind it
-            result.Add(firstIncoming ? first : i);
+            foreach (int idx in group)
+            {
+                if (!items[idx].Layer.Source.Phase!.Value.Incoming)
+                    result.Add(idx);
+            }
+            foreach (int idx in group)
+            {
+                if (items[idx].Layer.Source.Phase!.Value.Incoming)
+                    result.Add(idx);
+            }
         }
         return [.. result];
     }
@@ -1917,16 +2167,51 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     /// </summary>
     private void MarkBlend(RenderLayer layer)
     {
-        if (layer.BlendMode <= 0 || !s_blendEntryPoint)
-            return;
-        try
+        if (layer.BlendMode > 0 && s_blendEntryPoint)
         {
-            SR_SetLastDrawBlend(_handle, layer.BlendMode);
+            try
+            {
+                SR_SetLastDrawBlend(_handle, layer.BlendMode);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                s_blendEntryPoint = false;
+                SparkyLogger.Log("Blend modes need a rebuilt SceneRenderer.dll (python BuildDlls.py --only renderer).", "Renderer");
+            }
         }
-        catch (EntryPointNotFoundException)
+        if ((layer.MatteRole >= 0 || layer.MatteMode > 0) && s_trackMatteEntryPoint)
         {
-            s_blendEntryPoint = false;
-            SparkyLogger.Log("Blend modes need a rebuilt SceneRenderer.dll (python BuildDlls.py --only renderer).", "Renderer");
+            try
+            {
+                SR_SetLastDrawTrackMatte(_handle, layer.MatteRole, layer.MatteMode);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                s_trackMatteEntryPoint = false;
+            }
+        }
+    }
+
+    /// <summary>True when the SceneRenderer.dll next to the program takes extended effect parameters AND agrees on how many floats an effect has (<see cref="ShaderEffectDefinition.TotalFloats"/>). Asked once.</summary>
+    private static bool ExtrasSupported
+    {
+        get
+        {
+            if (s_extrasSupported is { } known)
+                return known;
+            try
+            {
+                int native = SR_EffectFloatLimit();
+                s_extrasSupported = native == ShaderEffectDefinition.TotalFloats;
+                if (!s_extrasSupported.Value)
+                    SparkyLogger.Log($"SceneRenderer.dll gives an effect {native} floats but the editor packs {ShaderEffectDefinition.TotalFloats}: extended effect parameters are off (rebuild with python BuildDlls.py --only renderer).", "Renderer");
+            }
+            catch (EntryPointNotFoundException)
+            {
+                s_extrasSupported = false;
+                SparkyLogger.Log("Effects with more than 15 parameters need a rebuilt SceneRenderer.dll (python BuildDlls.py --only renderer).", "Renderer");
+            }
+            return s_extrasSupported.Value;
         }
     }
 
@@ -1961,6 +2246,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     /// </summary>
     // The item whose draw was just queued (set at the top of each pass of the item loops): MarkEffects reads its depth picture (Stage 05).
     private LayerPicture? _auxDepth;
+    private LayerPicture? _auxMatte;
     private TemporalFrames? _auxTime; // Stage 08: the time window of the item being drawn (set next to _auxDepth)
 
     private void MarkEffects(RenderLayer layer, float aspectOverride = 0f)
@@ -1974,6 +2260,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
             int count = Math.Min(effects.Count, ShaderEffectDefinition.MaxChain);
             int* ids = stackalloc int[ShaderEffectDefinition.MaxChain];
             float* values = stackalloc float[ShaderEffectDefinition.MaxChain * ShaderEffectDefinition.MaxFloats];
+            bool anyExtended = false;
             for (int i = 0; i < count; i++)
             {
                 ShaderEffectDefinition def = effects[i].Def;
@@ -1983,10 +2270,14 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
                 for (int k = 0; k < ShaderEffectDefinition.MaxFloats; k++)
                     values[(i * ShaderEffectDefinition.MaxFloats) + k] = effects[i].Values[k];
                 _effectsThisFrame.Add(def.ShaderIndex);
+                if (effects[i].Values.Length > ShaderEffectDefinition.MaxFloats)
+                    anyExtended = true;
             }
 
             float aspect = aspectOverride > 0f ? aspectOverride : layer.SourceHeight > 0 ? (float)layer.SourceWidth / layer.SourceHeight : 1f;
             SR_SetLastDrawEffects(_handle, count, ids, values, (float)layer.ShaderSeconds, aspect);
+            if (anyExtended)
+                SetEffectExtras(effects, count);
             MarkAux(effects, count);
             MarkTemporal(layer, effects, count);
             if (maskSupported)
@@ -2004,6 +2295,25 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     /// Stage 05: the effects just marked carry sparky:depth / sparky:matte: hand the draw its depth picture (decoded by <see cref="LayerDecoder"/> at the colour's source time) and say where the matte comes from.
     /// The matte is the ALPHA of the effect's input picture when the picture has its own alpha or the clip is cut out by a Rotoscope effect; no matte picture exists yet (SAM caches are Stage 05 follow up work).
     /// </summary>
+    private IntPtr ResolveAuxTexture(LayerPicture pic)
+    {
+        if (pic.Texture == IntPtr.Zero)
+            return IntPtr.Zero;
+        if (!_vulkan || pic.SharedId == 0)
+            return pic.Texture;
+        if (!s_uploadAuxPixelsEntryPoint || pic.Width <= 0 || pic.Height <= 0)
+            return IntPtr.Zero;
+        try
+        {
+            return SR_UploadAuxPixels(_handle, pic.Texture, pic.Width, pic.Height, pic.Layout, pic.SharedId);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            s_uploadAuxPixelsEntryPoint = false;
+            return IntPtr.Zero;
+        }
+    }
+
     private void MarkAux(IReadOnlyList<LayerEffect> effects, int count)
     {
         if (!s_auxEntryPoint)
@@ -2020,19 +2330,40 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
         int flags = 0;
         LayerPicture d = default;
+        IntPtr depthTex = IntPtr.Zero;
         if (depth && _auxDepth is { } dp && dp.Texture != IntPtr.Zero)
         {
-            d = dp;
-            flags |= 1;
+            depthTex = ResolveAuxTexture(dp);
+            if (depthTex != IntPtr.Zero)
+            {
+                d = dp;
+                flags |= 1;
+            }
         }
-        if (matte && (roto || _auxHasAlpha))
+        LayerPicture m = default;
+        IntPtr matteTex = IntPtr.Zero;
+        if (matte && _auxMatte is { } mp && mp.Texture != IntPtr.Zero)
+        {
+            matteTex = ResolveAuxTexture(mp);
+            if (matteTex != IntPtr.Zero)
+            {
+                m = mp;
+                flags |= 4;
+            }
+        }
+        else if (matte && (roto || _auxHasAlpha))
+        {
             flags |= 2;
+        }
         if (flags == 0)
             return;
         try
         {
             bool shared = _d3d12 && d.SharedId != 0;
-            SR_SetLastDrawAux(_handle, flags, d.Texture, shared ? d.SharedHandle : IntPtr.Zero, shared ? d.SharedId : 0UL, shared ? d.FenceValue : 0UL, IntPtr.Zero, IntPtr.Zero, 0UL, 0UL);
+            bool matteShared = _d3d12 && m.SharedId != 0;
+            SR_SetLastDrawAux(_handle, flags,
+                depthTex, shared ? d.SharedHandle : IntPtr.Zero, shared ? d.SharedId : 0UL, shared ? d.FenceValue : 0UL,
+                matteTex, matteShared ? m.SharedHandle : IntPtr.Zero, matteShared ? m.SharedId : 0UL, matteShared ? m.FenceValue : 0UL);
         }
         catch (EntryPointNotFoundException)
         {
@@ -2085,8 +2416,19 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
             for (int k = 0; k < n; k++)
             {
                 LayerPicture p = plan.Pictures[k];
+                if (p.Texture == IntPtr.Zero)
+                {
+                    tex[k] = IntPtr.Zero;
+                    shared[k] = IntPtr.Zero;
+                    ids[k] = 0UL;
+                    fences[k] = 0UL;
+                    continue;
+                }
+                IntPtr t = ResolveAuxTexture(p);
+                if (t == IntPtr.Zero)
+                    return;
                 bool viaShared = _d3d12 && p.SharedId != 0;
-                tex[k] = p.Texture;
+                tex[k] = t;
                 shared[k] = viaShared ? p.SharedHandle : IntPtr.Zero;
                 ids[k] = viaShared ? p.SharedId : 0UL;
                 fences[k] = viaShared ? p.FenceValue : 0UL;
@@ -2190,7 +2532,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     {
         bool any = false;
         for (int i = 0; i < count && !any; i++)
-            any = effects[i].Mask != null;
+            any = effects[i].Mask != null || effects[i].Data != null;
         if (!any)
             return;
 
@@ -2200,6 +2542,17 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
         int used = 0;
         for (int i = 0; i < count; i++)
         {
+            // The effect's custom control data goes into the same pool (header slots EffectData.StartSlot / CountSlot); an effect without a mask still gets a header for it
+            float[]? data = effects[i].Data;
+            if (data != null && data.Length >= 2 && used + (data.Length / 2) <= EffectMask.PoolPoints)
+            {
+                int dataPoints = data.Length / 2;
+                Array.Copy(data, 0, pool, used * 2, dataPoints * 2);
+                headers[(i * headerFloats) + EffectData.StartSlot] = used;
+                headers[(i * headerFloats) + EffectData.CountSlot] = dataPoints;
+                used += dataPoints;
+            }
+
             float[]? mask = effects[i].Mask;
             if (mask == null)
                 continue;
@@ -2211,19 +2564,49 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
                 if (vertices < 3 || used + vertices > EffectMask.PoolPoints)
                     continue; // does not fit: this effect shows over the whole picture
                 Array.Copy(points, 0, pool, used * 2, vertices * 2);
-                Array.Copy(mask, 0, headers, i * headerFloats, headerFloats);
+                CopyMaskHeader(mask, headers, i * headerFloats);
                 headers[(i * headerFloats) + EffectMask.PolyStartSlot] = used;
                 used += vertices;
             }
             else
             {
-                Array.Copy(mask, 0, headers, i * headerFloats, headerFloats);
+                CopyMaskHeader(mask, headers, i * headerFloats);
             }
         }
 
         fixed (float* h = headers)
         fixed (float* p = pool)
             SR_SetLastDrawEffectMasks(_handle, count, h, used, p);
+    }
+
+    /// <summary>
+    /// Hands the renderer the EXTENDED parameters (floats 16..127) of the effects just marked (SR_SetLastDrawEffects): <c>count</c> x <see cref="ShaderEffectDefinition.ExtFloats"/> floats, zeros for an effect that has none.
+    /// Only called when at least one effect of the chain has extended parameters, so every other layer sends, stores and uploads nothing extra. Must come right after SR_SetLastDrawEffects (it replaces the chain).
+    /// </summary>
+    private void SetEffectExtras(IReadOnlyList<LayerEffect> effects, int count)
+    {
+        if (!ExtrasSupported)
+            return; // an older / different SceneRenderer.dll: the extended floats stay zero, the effect still draws
+        const int ext = ShaderEffectDefinition.ExtFloats;
+        float[] extras = new float[count * ext];
+        for (int i = 0; i < count; i++)
+        {
+            float[] v = effects[i].Values;
+            int n = Math.Min(v.Length, ShaderEffectDefinition.TotalFloats) - ShaderEffectDefinition.MaxFloats;
+            if (n > 0)
+                Array.Copy(v, ShaderEffectDefinition.MaxFloats, extras, i * ext, n);
+        }
+        fixed (float* e = extras)
+            SR_SetLastDrawEffectExtras(_handle, count, e);
+    }
+
+    /// <summary>Copies a mask header without touching the two slots that carry the effect's data (see <see cref="EffectData"/>).</summary>
+    private static void CopyMaskHeader(float[] mask, float[] headers, int at)
+    {
+        float start = headers[at + EffectData.StartSlot], count = headers[at + EffectData.CountSlot];
+        Array.Copy(mask, 0, headers, at, EffectMask.HeaderFloats);
+        headers[at + EffectData.StartSlot] = start;
+        headers[at + EffectData.CountSlot] = count;
     }
 
     /// <summary>The first draw with a chain compiles it: an effect that failed is left out of its clips from then on, so say why, once.</summary>
@@ -2291,6 +2674,77 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
         }
     }
 
+    private readonly Dictionary<(string Path, bool Srgb), (DateTime Mtime, int Handle)> _pbrTextures = [];
+
+    private int EnsurePbrTexture(string? path, bool srgb)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !s_pbrEntryPoint || !System.IO.File.Exists(path))
+            return 0;
+        DateTime mtime;
+        try { mtime = System.IO.File.GetLastWriteTimeUtc(path); }
+        catch { return 0; }
+        var key = (path, srgb);
+        if (_pbrTextures.TryGetValue(key, out var cached))
+        {
+            if (cached.Mtime == mtime)
+                return cached.Handle;
+            if (cached.Handle > 0)
+            {
+                try { SR_DestroyPbrTexture(_handle, cached.Handle); } catch { }
+            }
+            _pbrTextures.Remove(key);
+        }
+        try
+        {
+            using var bmp = SkiaSharp.SKBitmap.Decode(path);
+            if (bmp == null)
+                return 0;
+            using var rgba = bmp.ColorType == SkiaSharp.SKColorType.Rgba8888 ? null : bmp.Copy(SkiaSharp.SKColorType.Rgba8888);
+            SkiaSharp.SKBitmap src = rgba ?? bmp;
+            if (src.Width <= 0 || src.Height <= 0)
+                return 0;
+            IntPtr pixels = src.GetPixels();
+            if (pixels == IntPtr.Zero)
+                return 0;
+            int handle = SR_CreatePbrTexture(_handle, src.Width, src.Height, pixels, srgb ? 1 : 0);
+            _pbrTextures[key] = (mtime, handle);
+            return handle;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            s_pbrEntryPoint = false;
+            return 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private void MarkPbr(RenderLayer layer)
+    {
+        if (layer.Unlit || layer.PbrMaterial is not { } pbr || !s_pbrEntryPoint)
+            return;
+        try
+        {
+            int albedoTex = EnsurePbrTexture(pbr.AlbedoMapPath, true);
+            int metallicTex = EnsurePbrTexture(pbr.MetallicMapPath, false);
+            int roughnessTex = EnsurePbrTexture(pbr.RoughnessMapPath, false);
+            int normalTex = EnsurePbrTexture(pbr.NormalMapPath, false);
+            int aoTex = EnsurePbrTexture(pbr.AoMapPath, false);
+            int emissiveTex = EnsurePbrTexture(pbr.EmissiveMapPath, true);
+            int opacityTex = EnsurePbrTexture(pbr.OpacityMapPath, false);
+            SR_SetLastDrawPbr(_handle, pbr.BaseR, pbr.BaseG, pbr.BaseB, pbr.Metallic, pbr.Roughness,
+                pbr.NormalStrength, pbr.AoStrength, pbr.EmissiveR, pbr.EmissiveG, pbr.EmissiveB, pbr.UvTiling,
+                albedoTex, metallicTex, roughnessTex, normalTex, aoTex, emissiveTex, pbr.Opacity, opacityTex);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            s_pbrEntryPoint = false;
+            SparkyLogger.Log("PBR materials need a rebuilt SceneRenderer.dll (python BuildDlls.py --only renderer).", "Renderer");
+        }
+    }
+
     private void MarkUnlit(bool unlit)
     {
         if (!unlit || !s_unlitEntryPoint)
@@ -2330,6 +2784,17 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     private void SweepModels()
     {
         _modelFrame++;
+        if (_customWorlds.Count > 0 && _modelFrame % 30 == 0)
+        {
+            string? staleWorld = null;
+            foreach (KeyValuePair<string, CustomWorldInstance> entry in _customWorlds)
+            {
+                if (_modelFrame - entry.Value.LastUse > ModelKeepFrames && (staleWorld == null || entry.Value.LastUse < _customWorlds[staleWorld].LastUse))
+                    staleWorld = entry.Key;
+            }
+            if (staleWorld != null)
+                ReleaseCustomWorld(staleWorld, _customWorlds[staleWorld]); // one per sweep, like the models
+        }
         if (_posed.Count > 0 && _modelFrame % 30 == 0)
         {
             string? stalePosed = null;
@@ -2389,12 +2854,27 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     {
         if (_handle == IntPtr.Zero || width == 0 || height == 0)
             return;
+        long probe = SparkyEdit.Dev.DevProbe.Begin();
         RenderThread.Invoke(() => SR_Resize(_handle, width, height));
+        SparkyEdit.Dev.DevProbe.End("viewer.SR_Resize (render thread, waited)", probe);
+    }
+
+    /// <summary>
+    /// The visible (top-left) part of the swap chain in device pixels; 0 x 0 = all of it. Linux: the viewer presents into an oversized window that its parent clips
+    /// (LinuxRenderChild), so a panel resize only changes this and the swap chain is left alone. Render thread (or waits for it); cheap, nothing is recreated.
+    /// </summary>
+    public void SetOutputSize(uint width, uint height)
+    {
+        if (_handle == IntPtr.Zero)
+            return;
+        RenderThread.Invoke(() => SR_SetOutputSize(_handle, width, height));
     }
 
     public void Render(int canvasWidth, int canvasHeight, IReadOnlyList<RenderItem> items, SceneEnvironment? environment = null)
     {
+        long probe = SparkyEdit.Dev.DevProbe.Begin();
         RenderThread.Invoke(() => RenderLocked(canvasWidth, canvasHeight, items, environment));
+        SparkyEdit.Dev.DevProbe.End("viewer.render (call incl. wait)", probe);
     }
 
     private void RenderLocked(int canvasWidth, int canvasHeight, IReadOnlyList<RenderItem> items, SceneEnvironment? environment)
@@ -2418,7 +2898,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
         FindCoveringTransitions(canvasWidth, canvasHeight, items);
 
         if (s_meshSupported)
-            ApplyEnvironment(environment ?? SceneEnvironment.Default(ViewportProjection.Orthographic));
+            ApplyEnvironment(WithWorldLights(environment ?? SceneEnvironment.Default(ViewportProjection.Orthographic), items));
         hBegin = HLap(ref hitchLap);
 
         float* corners = stackalloc float[24]; // a corner pin's 8 points, reused by every pinned mesh of the frame
@@ -2439,6 +2919,19 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
                 {
                     bool isolated = BeginIsolate(items[i].Layer);   // Motion Blur on the model: the renderer draws it alone and runs the effect on that
                     AddModel(importedModel, items[i].Layer, corners, items[i].ModelFilter);
+                    if (isolated)
+                        EndIsolate(items[i].Layer, canvasWidth, canvasHeight);
+                }
+                continue;
+            }
+
+            // A custom world: real geometry its worker sends every frame (contract output "geometry"), no picture
+            if (items[i].World is CustomWorldFrame customWorld)
+            {
+                if (s_meshSupported && s_modelSupported)
+                {
+                    bool isolated = BeginIsolate(items[i].Layer);   // effects / blend mode on the world: drawn alone, then run through the chain (like a 3D object)
+                    AddCustomWorld(customWorld, items[i].Layer);
                     if (isolated)
                         EndIsolate(items[i].Layer, canvasWidth, canvasHeight);
                 }
@@ -2496,6 +2989,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
                         {
                             SR_AddMeshWarped(_handle, meshId, (float*)&world, meshOpacity, corners);
                             MarkUnlit(items[i].Layer);
+                            MarkPbr(items[i].Layer);
                             if (isolated)
                                 EndIsolate(items[i].Layer, canvasWidth, canvasHeight);
                             continue;
@@ -2509,6 +3003,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
                     SR_AddMesh(_handle, meshId, (float*)&world, meshOpacity);
                     MarkUnlit(items[i].Layer);
+                    MarkPbr(items[i].Layer);
                     if (isolated)
                         EndIsolate(items[i].Layer, canvasWidth, canvasHeight);
                 }
@@ -2548,14 +3043,24 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
             LayerPicture pic = items[i].Picture;
             _auxDepth = items[i].Depth;
+            _auxMatte = items[i].Matte;
             _auxTime = items[i].Temporal;
             _auxHasAlpha = pic.HasAlpha;
-            if (pic.Texture == IntPtr.Zero)
+            if (pic.IsEmpty)
                 continue;
 
             // Matrix4x4 is 16 floats in M11, M12, ... M44 order: exactly what SR_AddLayerTexture reads (row-major, row-vector convention)
             Matrix4x4 model = items[i].Layer.DrawModel;
             float opacity = items[i].Layer.Opacity;
+
+            // Linux Vulkan: decoded video frame holds CPU pixels (NV12, I420, or BGRA) in pic.Texture (SharedId != 0)
+            if (_vulkan && pic.SharedId != 0)
+            {
+                AddVulkanLayer(i, pic, (float*)&model, opacity);
+                MarkFlat(items[i].Layer);
+                MarkDepthGrid(items[i]);
+                continue;
+            }
 
             // Direct3D 12: a decoder picture comes in through its shared handle (flags: 1 = own alpha, 2 = picture of the 3D scene, as SR_AddLayerTextureEx)
             if (_d3d12 && pic.SharedId != 0)
@@ -2647,6 +3152,20 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     /// Culling distance of the Scene Viewer's camera (world units, 0 = off): meshes, models and shadow casters entirely farther than this from the eye are not drawn
     /// (the host also uses it as the far clip plane). An older SceneRenderer.dll just draws everything.
     /// </summary>
+    public void SetSurroundColor(float r, float g, float b)
+    {
+        if (_handle == IntPtr.Zero || !s_surroundEntryPoint)
+            return;
+        try
+        {
+            SR_SetSurroundColor(_handle, r, g, b);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            s_surroundEntryPoint = false;
+        }
+    }
+
     public void SetViewPresentInterval(int interval)
     {
         if (_handle == IntPtr.Zero || !s_presentIntervalEntryPoint)
@@ -2982,7 +3501,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
         SR_BeginFrame(_handle, 1, 1); // the scene view's canvas is the window: the size is taken from the swap chain
         if (s_meshSupported)
-            ApplyEnvironment(environment ?? SceneEnvironment.Default(ViewportProjection.Orthographic));
+            ApplyEnvironment(WithWorldLights(environment ?? SceneEnvironment.Default(ViewportProjection.Orthographic), items));
 
         float* corners = stackalloc float[24];
         for (int i = 0; i < items.Count; i++)
@@ -2991,6 +3510,13 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
             {
                 if (s_meshSupported && s_modelSupported)
                     AddModel(importedModel, items[i].Layer, corners, items[i].ModelFilter);
+                continue;
+            }
+
+            if (items[i].World is CustomWorldFrame customWorld)
+            {
+                if (s_meshSupported && s_modelSupported)
+                    AddCustomWorld(customWorld, items[i].Layer);
                 continue;
             }
 
@@ -3025,10 +3551,12 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
                     }
                     SR_AddMeshWarped(_handle, meshId, (float*)&world, meshOpacity, corners);
                     MarkUnlit(items[i].Layer);
+                    MarkPbr(items[i].Layer);
                     continue;
                 }
                 SR_AddMesh(_handle, meshId, (float*)&world, meshOpacity);
                 MarkUnlit(items[i].Layer);
+                MarkPbr(items[i].Layer);
                 continue;
             }
 
@@ -3042,11 +3570,19 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
             LayerPicture pic = items[i].Picture;
             _auxDepth = items[i].Depth;
+            _auxMatte = items[i].Matte;
             _auxTime = items[i].Temporal;
             _auxHasAlpha = pic.HasAlpha;
-            if (pic.Texture == IntPtr.Zero)
+            if (pic.IsEmpty)
                 continue;
             Matrix4x4 model = items[i].Layer.DrawModel;
+            if (_vulkan && pic.SharedId != 0)
+            {
+                AddVulkanLayer(i, pic, (float*)&model, items[i].Layer.Opacity);
+                MarkEffects(items[i].Layer);
+                MarkDepthGrid(items[i]);
+                continue;
+            }
             if (_d3d12 && pic.SharedId != 0)
             {
                 SR_AddLayerSharedEx(_handle, i, pic.SharedHandle, pic.SharedId, pic.FenceValue, (float*)&model, items[i].Layer.Opacity, (pic.HasAlpha ? 1 : 0) | 2 | SoftEdgeFlag(items[i].Layer));
@@ -3118,6 +3654,37 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
         }
     }
 
+    /// <summary>
+    /// The scene's own lights plus the lights custom worlds carry (a flash of a pop, a fire glow). A world's lights are in its own space, so each is moved by the clip's world matrix:
+    /// a bulb's position and range follow the clip's Position / Scale, a sun's direction follows its Rotation. The native renderer takes 8 lights; the scene's come first and the worlds fill what is left.
+    /// </summary>
+    private static SceneEnvironment WithWorldLights(SceneEnvironment environment, IReadOnlyList<RenderItem> items)
+    {
+        List<SceneLight>? merged = null;
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (items[i].World is not { Lights.Count: > 0 } world || items[i].Layer.CustomWorld is not Matrix4x4 m)
+                continue;
+
+            float scale = Vector3.TransformNormal(Vector3.UnitX, m).Length();
+            foreach (SceneLight light in world.Lights)
+            {
+                if ((merged?.Count ?? environment.Lights.Count) >= 8)
+                    return merged == null ? environment : environment with { Lights = merged };
+                merged ??= [.. environment.Lights];
+
+                if (light.Type == SceneLightType.Point)
+                    merged.Add(light with { Vector = Vector3.Transform(light.Vector, m), Range = light.Range * scale });
+                else
+                {
+                    Vector3 dir = Vector3.TransformNormal(light.Vector, m);
+                    merged.Add(light with { Vector = dir.LengthSquared() > 1e-12f ? Vector3.Normalize(dir) : light.Vector });
+                }
+            }
+        }
+        return merged == null ? environment : environment with { Lights = merged };
+    }
+
     private void ApplyEnvironment(SceneEnvironment environment)
     {
         SR_SetCamera(_handle, environment.CameraDistance);
@@ -3143,6 +3710,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
             SR_SetLights(_handle, ambient, p, count);
 
         ApplyRtShadowQuality();
+        ApplyShadowTypes();
         ApplyBulbShadows();
         ApplyContactHardening();
 
@@ -3188,6 +3756,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
     public void Clear()
     {
+        Array.Clear(_vulkanSlotCache);
         if (_handle != IntPtr.Zero)
         {
             RenderThread.Invoke(() =>
@@ -3241,6 +3810,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
     public void ReleaseExternalTextures()
     {
+        Array.Clear(_vulkanSlotCache);
         if (_handle != IntPtr.Zero)
             SR_ReleaseExternalTextures(_handle);
     }
@@ -3252,11 +3822,14 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
         IntPtr handle = _handle;
         _handle = IntPtr.Zero;
+        Array.Clear(_vulkanSlotCache);
         _idlePoll?.Dispose();
         _idlePoll = null;
         _models.Clear(); // the native renderer owns the parts: they go with it
         _posed.Clear();
+        _customWorlds.Clear();
         _sceneTransCache.Clear();
+        _pbrTextures.Clear();
         _sceneAnimScratch = null;
         RenderThread.Invoke(() => // Flush / WaitForIdle and releasing GPU objects run on the thread that owns the context, between frames
         {
@@ -3285,6 +3858,76 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr SR_CreateD3D12Shared(IntPtr hwnd, uint width, uint height);
 
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr SR_CreateVulkanShared(IntPtr display, IntPtr windowHandle, uint width, uint height);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int SR_AddLayer(IntPtr renderer, int slot, IntPtr pixels, int width, int height, int layout, float* model, float opacity);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int SR_AddLayerReuse(IntPtr renderer, int slot, int width, int height, int layout, float* model, float opacity);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int SR_DevFramesSupported(IntPtr renderer, [In] byte[] uuid16);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int SR_AddLayerDevNv12(IntPtr renderer, int slot, int fd, ulong devId, ulong allocSize, int width, int height, uint pitch, uint uvOffset, float* model, float opacity);
+
+    private int _devFramesState; // 0 = not asked yet, 1 = yes, -1 = no (the answer sticks)
+
+    /// <summary>
+    /// Linux zero copy (decoder VRAM picture -> this renderer, no CPU copy): true when this is a Vulkan renderer on the same GPU as the decoder and the device could be made with the external
+    /// memory extension. Asked once the decoder runs; SPARKYEDIT_ZERO_COPY=0 turns it off. Any other case keeps the host pixel path.
+    /// </summary>
+    public bool CanImportDeviceFrames()
+    {
+        if (_devFramesState != 0)
+            return _devFramesState > 0;
+        if (!_vulkan || !OperatingSystem.IsLinux() || _handle == IntPtr.Zero)
+            return false;
+        if (!VideoDecoderService.Instance.TryGetDeviceUuid(out byte[]? uuid))
+            return false; // the decoder has not started yet: ask again with the next frame
+        bool ok = false;
+        if (uuid != null)
+        {
+            try { ok = SR_DevFramesSupported(_handle, uuid) != 0; }
+            catch (EntryPointNotFoundException) { }
+        }
+        _devFramesState = ok ? 1 : -1;
+        SparkyLogger.Log(ok ? "Zero-copy video: decoder pictures stay in VRAM (CUDA -> Vulkan)." : "Zero-copy video is not available on this renderer (host copies are used).", "Renderer");
+        return ok;
+    }
+
+    /// <summary>Uploads a decoded video frame to Vulkan, or reuses the slot's existing GPU texture on a redraw of the same frame. A VRAM picture (<see cref="LayerPicture.Dev"/>) is copied GPU to GPU.</summary>
+    private void AddVulkanLayer(int slot, LayerPicture pic, float* model, float opacity)
+    {
+        var key = (pic.SharedId, pic.Width, pic.Height, pic.Layout);
+        if (slot >= 0 && slot < _vulkanSlotCache.Length
+            && _vulkanSlotCache[slot] == key
+            && SR_AddLayerReuse(_handle, slot, pic.Width, pic.Height, pic.Layout, model, opacity) != 0)
+        {
+            return;
+        }
+        if (pic.Dev is { } dev)
+        {
+            if (SR_AddLayerDevNv12(_handle, slot, dev.Fd, dev.Id, dev.Alloc, pic.Width, pic.Height, dev.Pitch, dev.UvOffset, model, opacity) == 0)
+            {
+                // The import failed: the layer is missing for this one frame, then the decoder's host pictures take over (the same picture is not shown twice)
+                _devFramesState = -1;
+                if (slot >= 0 && slot < _vulkanSlotCache.Length)
+                    _vulkanSlotCache[slot] = default;
+                SparkyLogger.Log("Zero-copy video import failed: switching to host copies.", "Renderer");
+                return;
+            }
+        }
+        else
+        {
+            SR_AddLayer(_handle, slot, pic.Texture, pic.Width, pic.Height, pic.Layout, model, opacity);
+        }
+        if (slot >= 0 && slot < _vulkanSlotCache.Length)
+            _vulkanSlotCache[slot] = key;
+    }
+
     /// <summary>
     /// Flag 4 of SR_AddLayerTextureEx / SR_AddLayerSharedEx (used together with 2): the picture has soft, see through edges, so it is depth TESTED but never depth WRITTEN. A particle emitter's picture is mostly
     /// faint pixels; written into the depth buffer they would hide every layer drawn behind them afterwards and leave the dark background showing: a black halo around the particles.
@@ -3303,6 +3946,9 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_Resize(IntPtr renderer, uint width, uint height);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SR_SetOutputSize(IntPtr renderer, uint width, uint height);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_BeginFrame(IntPtr renderer, int canvasWidth, int canvasHeight);
@@ -3367,6 +4013,9 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetCullDistance(IntPtr renderer, float distance);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SR_SetSurroundColor(IntPtr renderer, float r, float g, float b);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetViewPresentInterval(IntPtr renderer, int interval);
@@ -3444,10 +4093,22 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     private static extern void SR_SetLastDrawUnlit(IntPtr renderer, int unlit);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int SR_CreatePbrTexture(IntPtr renderer, int width, int height, IntPtr rgbaBytes, int srgb);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SR_DestroyPbrTexture(IntPtr renderer, int texHandle);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SR_SetLastDrawPbr(IntPtr renderer, float baseR, float baseG, float baseB, float metallic, float roughness, float normalStrength, float aoStrength, float emissiveR, float emissiveG, float emissiveB, float uvTiling, int albedoTex, int metallicTex, int roughnessTex, int normalTex, int aoTex, int emissiveTex, float opacity, int opacityTex);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetLastDrawCrop(IntPtr renderer, float left, float top, float right, float bottom);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetLastDrawBlend(IntPtr renderer, int mode);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SR_SetLastDrawTrackMatte(IntPtr renderer, int matteRole, int matteMode);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetLastDrawDepth(IntPtr renderer, float depth);
@@ -3461,9 +4122,18 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetLastDrawPairTransition(IntPtr renderer, int effect, int role, int pairId, float progress, float seed, float time, float duration, float aspect, int hasFrom, int hasTo, float* params16);
 
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int SR_TransitionFloatLimit();
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SR_SetLastDrawTransitionExtras(IntPtr renderer, int count, float* values);
+
     // Stage 05: the depth (and matte) picture of the layer queued last, for the effects that carry sparky:depth / sparky:matte. flags: 1 = depth given, 2 = matte is the input picture's alpha, 4 = matte picture given.
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern int SR_SetLastDrawAux(IntPtr renderer, int flags, IntPtr depthTex, IntPtr depthShared, ulong depthSharedId, ulong depthFence, IntPtr matteTex, IntPtr matteShared, ulong matteSharedId, ulong matteFence);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr SR_UploadAuxPixels(IntPtr renderer, IntPtr pixels, int width, int height, int layout, ulong frameId);
 
     // Stage 08: the clip's source pictures of the effects' time window: count (2..13), the first is the frame minOffset relative to the current one. Optional: an older DLL lacks it (s_temporalEntryPoint).
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -3504,6 +4174,12 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetLastDrawEffects(IntPtr renderer, int count, int* effects, float* parameters, float time, float aspect);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SR_SetLastDrawEffectExtras(IntPtr renderer, int count, float* extras);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int SR_EffectFloatLimit();
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetLastDrawEffectMasks(IntPtr renderer, int count, float* masks, int pointCount, float* points);
@@ -3580,6 +4256,9 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetBulbShadows(IntPtr renderer, int enabled, int maxBulbs, int highQuality, int foliage, int raysPerPixel);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SR_SetShadowTypes(IntPtr renderer, int sunType, int lightType);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr SR_RayTracedShadowsBench(IntPtr renderer);
@@ -3670,7 +4349,10 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
                 if (!layerFading)
                 {
                     for (int k = 0; k < fusedParts.Length; k++)
+                    {
                         DrawModelPart(fusedParts[k], world, layer.Opacity, null, ModelTextureFilter.Smooth);
+                        MarkPbr(layer);
+                    }
                     return;
                 }
 
@@ -3684,7 +4366,10 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
                 for (int k = 0; k < fusedParts.Length; k++)
                     DrawModelPart(fusedParts[k], world, 0f, null, ModelTextureFilter.Smooth);
                 for (int k = 0; k < fusedParts.Length; k++)
+                {
                     DrawModelPart(fusedParts[k], world, layer.Opacity, null, ModelTextureFilter.Smooth);
+                    MarkPbr(layer);
+                }
                 return;
             }
         }
@@ -3722,6 +4407,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
             if (opacity >= 0.999f)
             {
                 DrawModelPart(parts[k], local, layer.Opacity, null, ModelTextureFilter.Smooth);
+                MarkPbr(layer);
                 continue;
             }
             (fading ??= []).Add((parts[k], caps != null && k < caps.Length ? caps[k] : -1, local, opacity));
@@ -3736,7 +4422,10 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
             DrawModelPart(part, w, 0f, null, ModelTextureFilter.Smooth);
         }
         foreach ((int part, _, Matrix4x4 w, float opacity) in fading)
+        {
             DrawModelPart(part, w, opacity, null, ModelTextureFilter.Smooth);
+            MarkPbr(layer);
+        }
     }
 
     private void DrawTextLayer(int slot, RenderLayer layer, SparkyEdit.AssetPanel.TextAsset textAsset, bool forceDepth)

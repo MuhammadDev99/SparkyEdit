@@ -20,7 +20,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 
 /// <summary>
-/// The Effects panel (a tab of the top-left cell, see <c>LeftPanelHost</c>): one card per effect of the <see cref="EffectLibrary"/> (every <c>*.speffect</c> file), grouped by the <c>"category"</c> of the file:
+/// The Effects panel (a tab of the top-left cell, see <c>ToolPanels</c>): one card per effect of the <see cref="EffectLibrary"/> (every <c>*.speffect</c> file), grouped by the <c>"category"</c> of the file:
 /// a tab per group (plus "All") above the cards, so a new folder / category of effects gets its tab with no code.
 /// Drag a card onto a clip of the timeline, or pick a card, select clips and press Apply (or double-click the card / press Enter). The panel only asks the timeline side to do the editing
 /// (<see cref="EffectCommands.Apply(ShaderEffectDefinition)"/>); it never touches a clip itself. The parameters of an applied effect are edited in the Effect Controls panel.
@@ -912,7 +912,7 @@ public sealed class EffectsPanelControl : UserControl
                 return;
             }
 
-            if (!OperatingSystem.IsWindows() || EffectPreviewRenderer.Instance.Failed)
+            if (EffectPreviewRenderer.Instance.Failed)
                 return;
 
             int want = StepOf(_progress);
@@ -1046,7 +1046,7 @@ public sealed class EffectsPanelControl : UserControl
         // ---- loading spinner: shown until the first GPU picture is ready (the renderer starts on first use and takes a moment)
 
         /// <summary>The preview cannot be shown at all (no GPU renderer): the card says so.</summary>
-        private static bool Unavailable => !OperatingSystem.IsWindows() || EffectPreviewRenderer.Instance.Failed;
+        private static bool Unavailable => EffectPreviewRenderer.Instance.Failed;
 
         private bool IsLoading => _bitmap == null && !Unavailable;
 
@@ -1116,7 +1116,7 @@ public sealed class EffectsPanelControl : UserControl
                 return;
             }
 
-            if (!OperatingSystem.IsWindows() || EffectPreviewRenderer.Instance.Failed)
+            if (EffectPreviewRenderer.Instance.Failed)
             {
                 StopSpinner(); // no renderer: Render says so
                 return;

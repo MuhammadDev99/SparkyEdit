@@ -395,6 +395,10 @@ public sealed class PlaybackEngine : IDisposable
             hash.Add(rl.SourceSeconds);
             hash.Add(rl.Phase); // a transition added, resized or switched to another look re-plans / redraws the frame
             hash.Add(rl.Clip.Effects?.ContentHash ?? 0);
+            hash.Add(SparkyEdit.PlaybackPipeline.SceneComposition.LinkResolver.SignatureOf(rl.Clip)); // a Link follows ANOTHER clip: an edit of that clip redraws this one
+            hash.Add(rl.Clip.SharedTransform?.Id ?? 0);
+            hash.Add((int?)rl.Clip.SharedTransform?.PivotMode ?? 0); // Median Point / Individual Origins changes how the group draws its members
+            hash.Add(rl.Clip.SharedTransform?.Effects?.ContentHash ?? 0); // the group's movement is part of how this clip looks: an edit of it (Effect Controls, a drag, undo) redraws the frame
             if (AutoMotionBlur.ClipUses(rl.Clip.Effects))
                 hash.Add(ContentMotionCache.Instance.Version); // Auto Motion Blur: a frame planned before its movement was measured is drawn again when it has been
             hash.Add(TextTransitions.SignatureOf(rl.Clip)); // a text transition added, resized or switched to another preset redraws the frame
@@ -405,11 +409,23 @@ public sealed class PlaybackEngine : IDisposable
                     hash.Add(parent.Clip);
                     hash.Add(parent.Phase);
                     hash.Add(parent.Clip.Effects?.ContentHash ?? 0);
+                    hash.Add(SparkyEdit.PlaybackPipeline.SceneComposition.LinkResolver.SignatureOf(parent.Clip));
+                }
+            }
+            if (rl.Adjustments != null)
+            {
+                foreach (NestedAdjustment adj in rl.Adjustments)
+                {
+                    hash.Add(adj.Clip);
+                    hash.Add(adj.Frame);
+                    hash.Add(adj.Clip.Effects?.ContentHash ?? 0);
+                    hash.Add(SparkyEdit.PlaybackPipeline.SceneComposition.LinkResolver.SignatureOf(adj.Clip));
                 }
             }
             hash.Add(LayerSource.ProxyPathOf(rl.Asset), StringComparer.OrdinalIgnoreCase);
             if (SparkyEdit.DepthPanel.DepthView.Enabled)
                 hash.Add(SparkyEdit.DepthPanel.DepthView.Version); // the depth view switched on, or more depth generated: the frame is another picture
+            hash.Add(SparkyEdit.SlowMoPanel.SlowMoCache.Version); // AI Slow-Mo frames generated or cleared: the frame may switch to/from interpolated media
             if (rl.Asset is SparkyEdit.AssetPanel.ModelAsset model)
             {
                 hash.Add(model.TextureFilter); // changing a model's texture filtering must re-plan the frames
@@ -418,6 +434,7 @@ public sealed class PlaybackEngine : IDisposable
                 hash.Add(text.RenderKey); // an edited text is another picture
             if (rl.Asset is SparkyEdit.AssetPanel.ImageAsset { ParticleJson: not null } particles)
                 hash.Add(particles.ParticleJson); // an edited particle emitter is another picture
+            hash.Add(SparkyEdit.PlaybackPipeline.SceneComposition.SceneBuilder.PbrMaterialSignature(rl.Clip));
         }
         return hash.ToHashCode();
     }
@@ -426,31 +443,39 @@ public sealed class PlaybackEngine : IDisposable
 
     private void PresentLoop()
     {
+        bool isWindows = OperatingSystem.IsWindows();
         uint mmcssIndex = 0;
         IntPtr mmcss = IntPtr.Zero;
-        try
-        {
-            mmcss = AvSetMmThreadCharacteristicsW("Playback", ref mmcssIndex);
-        }
-        catch
-        {
-            // no MMCSS: the thread priority alone has to do
-        }
-
-        // High resolution timer (Windows 10 1803+); without it the loop falls back to short waits and spinning
         IntPtr timer = IntPtr.Zero;
-        try
+        IntPtr[] both = [];
+        IntPtr[] arrivedOnly = [];
+
+        if (isWindows)
         {
-            timer = CreateWaitableTimerExW(IntPtr.Zero, null, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-        }
-        catch
-        {
-            timer = IntPtr.Zero;
+            try
+            {
+                mmcss = AvSetMmThreadCharacteristicsW("Playback", ref mmcssIndex);
+            }
+            catch
+            {
+                // no MMCSS: the thread priority alone has to do
+            }
+
+            // High resolution timer (Windows 10 1803+); without it the loop falls back to short waits and spinning
+            try
+            {
+                timer = CreateWaitableTimerExW(IntPtr.Zero, null, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+            }
+            catch
+            {
+                timer = IntPtr.Zero;
+            }
+
+            IntPtr arrived = _arrived.SafeWaitHandle.DangerousGetHandle();
+            both = [timer, arrived];
+            arrivedOnly = [arrived];
         }
 
-        IntPtr arrived = _arrived.SafeWaitHandle.DangerousGetHandle();
-        IntPtr[] both = [timer, arrived];
-        IntPtr[] arrivedOnly = [arrived];
         List<RenderItem> items = new(8);
         PlaybackManager playback = PlaybackManager.Instance;
         double lastInfoMs = 0;
@@ -461,7 +486,10 @@ public sealed class PlaybackEngine : IDisposable
             {
                 if (!playback.TryGetClockFrame(out double clock))
                 {
-                    WaitForMultipleObjects(1, arrivedOnly, false, 4); // not playing (yet): idle
+                    if (isWindows)
+                        WaitForMultipleObjects(1, arrivedOnly, false, 4); // not playing (yet): idle
+                    else
+                        _arrived.WaitOne(4);
                     continue;
                 }
 
@@ -478,11 +506,14 @@ public sealed class PlaybackEngine : IDisposable
         }
         finally
         {
-            if (timer != IntPtr.Zero)
-                CloseHandle(timer);
-            if (mmcss != IntPtr.Zero)
+            if (isWindows)
             {
-                try { AvRevertMmThreadCharacteristics(mmcss); } catch { /* thread is ending */ }
+                if (timer != IntPtr.Zero)
+                    CloseHandle(timer);
+                if (mmcss != IntPtr.Zero)
+                {
+                    try { AvRevertMmThreadCharacteristics(mmcss); } catch { /* thread is ending */ }
+                }
             }
         }
     }
@@ -583,6 +614,11 @@ public sealed class PlaybackEngine : IDisposable
 
         // Wake a little early; the next loop spins the remainder
         double wait = seconds - 0.0005;
+        if (!OperatingSystem.IsWindows())
+        {
+            _arrived.WaitOne(Math.Max(1, (int)(wait * 1000.0)));
+            return;
+        }
         if (timer != IntPtr.Zero)
         {
             long due = -(long)(wait * 10_000_000.0); // negative = relative, in 100 ns units

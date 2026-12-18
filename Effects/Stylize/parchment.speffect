@@ -1,0 +1,15 @@
+{
+  "id": "parchment",
+  "name": "Aged Parchment Map",
+  "description": "Aged medieval vellum manuscript with burned charred edges, warm sepia ink contrast, tea-stain blotches, and paper grain.",
+  "category": "Stylize",
+  "shader": "parchment.hlsl",
+  "params": [
+    { "name": "Age",        "default": 75,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Burn Edges", "default": 65,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Stains",     "default": 50,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",   "default": 125, "min": 50, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grain",      "default": 45,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",        "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -23,7 +23,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 
 /// <summary>
-/// The transitions panel (a tab of the top-left cell, see <c>LeftPanelHost</c>): one card per transition file of the Transitions folder (<see cref="TransitionLibrary"/>), each with a small
+/// The transitions panel (a tab of the top-left cell, see <c>ToolPanels</c>): one card per transition file of the Transitions folder (<see cref="TransitionLibrary"/>), each with a small
 /// live preview that you scrub by moving the pointer across it, with the REAL transition (see <see cref="TransitionPreviewRenderer"/>).
 /// Drag a card onto a clip of the timeline, or pick a card, select clips and press Apply (or double-click the card / press Enter). The panel only asks the timeline side to do the editing
 /// (<see cref="TransitionCommands.Apply(TransitionDefinition)"/>); it never touches a clip itself.
@@ -197,8 +197,7 @@ public sealed class TransitionsPanelControl : UserControl
         RefreshState();
 
         // Start the preview renderer now (it takes a moment): by the time the panel is looked at, the cards have their pictures
-        if (OperatingSystem.IsWindows())
-            Dispatcher.UIThread.Post(() => TransitionPreviewRenderer.Instance.Warm(), DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(() => TransitionPreviewRenderer.Instance.Warm(), DispatcherPriority.Background);
 
         // The selection of the timeline decides what Apply can do: look again after every edit / selection change (queued, so a burst of events costs one look)
         TimelineEditor.OnChange += _ => QueueRefresh();
@@ -878,7 +877,7 @@ public sealed class TransitionsPanelControl : UserControl
         // ---- loading spinner: shown until the first GPU picture is ready (the renderer starts on first use and takes a moment)
 
         /// <summary>The preview cannot be shown at all (no GPU renderer): the card says so.</summary>
-        private static bool Unavailable => !OperatingSystem.IsWindows() || TransitionPreviewRenderer.Instance.Failed;
+        private static bool Unavailable => TransitionPreviewRenderer.Instance.Failed;
 
         private bool IsAudio => _definition.IsAudio;
 
@@ -931,7 +930,7 @@ public sealed class TransitionsPanelControl : UserControl
                 return;
             }
 
-            if (OperatingSystem.IsWindows() && !TransitionPreviewRenderer.Instance.Failed
+            if (!TransitionPreviewRenderer.Instance.Failed
                 && TransitionPreviewRenderer.Instance.TryRender(_definition, _progress, ref _pixels) && _pixels != null)
             {
                 const int w = TransitionPreviewRenderer.Width;

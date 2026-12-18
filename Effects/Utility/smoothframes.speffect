@@ -1,0 +1,11 @@
+{
+  "id": "smoothframes",
+  "name": "Smooth Frames",
+  "description": "Samples AI-interpolated frames generated in the AI Slow-Mo panel for smooth slow motion and higher frame rates in both preview and export.",
+  "category": "Utility",
+  "kind": "smoothframes",
+  "singleInstance": true,
+  "params": [
+    { "name": "Use Interpolated Frames", "key": "useinterp", "type": "checkbox", "default": true }
+  ]
+}

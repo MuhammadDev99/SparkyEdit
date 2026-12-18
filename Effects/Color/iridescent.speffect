@@ -1,0 +1,15 @@
+{
+  "id": "iridescent",
+  "name": "Iridescent Oil Slick",
+  "description": "Thin-film optical interference and holographic foil sheen driven by brightness and spatial phase.",
+  "category": "Color",
+  "shader": "iridescent.hlsl",
+  "params": [
+    { "name": "Intensity",  "default": 75,  "min": 0,   "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Frequency",  "default": 2.2, "min": 0.5, "max": 6.0, "step": 0.1, "decimals": 1 },
+    { "name": "Phase",      "default": 0,   "min": 0,   "max": 360, "step": 1,   "unit": "°", "decimals": 0 },
+    { "name": "Speed",      "default": 35,  "min": 0,   "max": 200, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Metallic",   "default": 50,  "min": 0,   "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Saturation", "default": 125, "min": 0,   "max": 200, "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

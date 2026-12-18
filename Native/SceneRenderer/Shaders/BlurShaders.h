@@ -57,10 +57,16 @@ float4 Touch()
 }
 )";
 
-// Level 0 -> premultiplied (no reduction needed: the Gaussian is narrow)
+// Level 0 -> premultiplied (no reduction needed: the Gaussian is narrow; also used to pad an unpadded input into a padded multi-pass source)
 inline constexpr const char* kBlurConvertPS = R"(
 float4 main(in PSIn i) : SV_TARGET
 {
+    if (g_FxP[0].x > 0.0 || g_FxP[0].y > 0.0)
+    {
+        float2 uv = (i.UV - 0.5) * (1.0 + 2.0 * g_FxP[0].xy) + 0.5;
+        bool   on = all(uv >= 0.0) && all(uv <= 1.0);
+        return (on ? Premul(FetchL(saturate(uv))) : float4(0.0, 0.0, 0.0, 0.0)) + Touch();
+    }
     return Premul(FetchL(i.UV)) + Touch();
 }
 )";

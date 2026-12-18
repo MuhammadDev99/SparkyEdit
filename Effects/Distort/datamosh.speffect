@@ -1,0 +1,16 @@
+{
+  "id": "datamosh",
+  "name": "Datamosh",
+  "description": "Macroblock motion-vector smear, I-frame corruption, and YCbCr chroma block glitching.",
+  "category": "Distort",
+  "shader": "datamosh.hlsl",
+  "params": [
+    { "name": "Intensity", "default": 65, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Block Size", "default": 24, "min": 4, "max": 96, "step": 1, "unit": "px", "decimals": 0 },
+    { "name": "Smear", "default": 60, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Chroma Glitch", "default": 40, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Threshold", "default": 25, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed", "default": 100, "min": 0, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Seed", "default": 1, "min": 1, "max": 100, "step": 1, "decimals": 0 }
+  ]
+}

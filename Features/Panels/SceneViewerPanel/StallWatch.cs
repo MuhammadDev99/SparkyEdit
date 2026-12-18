@@ -48,7 +48,7 @@ internal static class StallWatch
     /// <summary>Call from the UI thread whenever the viewer is being used (a frame was drawn, the mouse did something). Cheap.</summary>
     public static void Touch()
     {
-        if (!Enabled)
+        if (!Enabled || !OperatingSystem.IsWindows())
             return;
         long now = Stopwatch.GetTimestamp();
         Volatile.Write(ref _activeUntil, now + Stopwatch.Frequency);

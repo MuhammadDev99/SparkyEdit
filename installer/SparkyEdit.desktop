@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SparkyEdit
+Comment=SparkyEdit Video Editor
+Exec=SparkyEdit %F
+Icon=SparkyEdit
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+StartupWMClass=SparkyEdit

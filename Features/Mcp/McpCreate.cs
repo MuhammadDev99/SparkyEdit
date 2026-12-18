@@ -1012,8 +1012,8 @@ internal static class McpCreate
     private static int ResolveTransitionIndex(TransitionDefinition made, string key)
     {
         string wanted = key.Replace(" ", string.Empty).Replace("_", string.Empty);
-        if (wanted.Length is 2 or 3 && (wanted[0] is 'p' or 'P') && int.TryParse(wanted.AsSpan(1), out int pIndex) && pIndex >= 0 && pIndex < TransitionDefinition.MaxPairParams)
-            return pIndex < made.Params.Count ? pIndex : -1; // p0..p3 (layer) or p0..p14 (pair)
+        if (wanted.Length is >= 2 and <= 4 && (wanted[0] is 'p' or 'P') && int.TryParse(wanted.AsSpan(1), out int pIndex) && pIndex >= 0 && pIndex < TransitionDefinition.MaxPairParams)
+            return pIndex < made.Params.Count ? pIndex : -1; // p0..p127
         for (int i = 0; i < made.Params.Count; i++)
         {
             if (made.Params[i].Name.Replace(" ", string.Empty).Replace("_", string.Empty).Equals(wanted, StringComparison.OrdinalIgnoreCase))

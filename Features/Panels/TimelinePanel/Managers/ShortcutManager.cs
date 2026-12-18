@@ -130,6 +130,7 @@ public sealed class ShortcutManager
     private static bool IsGlobalAction(ShortcutAction action) =>
         action is ShortcutAction.Undo or ShortcutAction.Redo or ShortcutAction.TogglePlayPause
             or ShortcutAction.StepBackward or ShortcutAction.StepForward or ShortcutAction.GoToStart or ShortcutAction.GoToEnd
+            or ShortcutAction.GoToPreviousKeyframe or ShortcutAction.GoToNextKeyframe
             or ShortcutAction.PlaybackFaster or ShortcutAction.PlaybackSlower or ShortcutAction.PlaybackNormalSpeed;
 
     private static void ExecuteDefaultAction(ShortcutAction action)
@@ -187,6 +188,8 @@ public sealed class ShortcutManager
             case ShortcutAction.MoveClipsDownOverwrite: clipCmd.MoveDown(overwrite: true); break;
             case ShortcutAction.GoToNextEdit: clipCmd.GoToNext(); break;
             case ShortcutAction.GoToPreviousEdit: clipCmd.GoToPrevious(); break;
+            case ShortcutAction.GoToNextKeyframe: EffectCommands.Instance.GoToAnyKeyframe(EffectCommands.Instance.GetTargets(), forward: true); break;
+            case ShortcutAction.GoToPreviousKeyframe: EffectCommands.Instance.GoToAnyKeyframe(EffectCommands.Instance.GetTargets(), forward: false); break;
 
             // Transport & Playback
             case ShortcutAction.TogglePlayPause: playback.TogglePlayPause(); break;

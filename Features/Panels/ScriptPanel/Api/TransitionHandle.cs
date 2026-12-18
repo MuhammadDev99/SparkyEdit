@@ -55,5 +55,18 @@ public sealed class TransitionHandle
         return this;
     }
 
+    public TransitionHandle SetSound(string? sound, double volume = TransitionSettings.DefaultSoundVolume)
+    {
+        Ui.Run(() =>
+        {
+            TransitionDefinition? def = TransitionSettingsMath.DefinitionOf(Transition);
+            TransitionSettings? next = TransitionSettingsMath.WithSound(def, Transition.Settings, string.IsNullOrWhiteSpace(sound) ? null : sound.Trim());
+            if (Math.Abs(volume - TransitionSettings.DefaultSoundVolume) > 0.01)
+                next = TransitionSettingsMath.WithSoundVolume(def, next, volume);
+            TimelineEditor.Transitions.SetSettings([Transition], [next]);
+        });
+        return this;
+    }
+
     public override string ToString() => $"Transition #{Id} {Type} \"{Name}\" track {Track} {Start:0.###}s-{End:0.###}s";
 }

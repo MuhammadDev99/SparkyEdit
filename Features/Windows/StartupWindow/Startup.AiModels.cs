@@ -46,13 +46,14 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
     private bool _disposed;
 
     private readonly TextBlock _summaryText;
+    private readonly Button _hfAccountButton;
+    private readonly TextBlock _hfAccountButtonText;
     private readonly TextBlock _gpuText;
     private readonly Border _gpuBadge;
     private readonly TextBlock _gpuBadgeText;
     private readonly TextBlock _folderText;
     private readonly TextBlock _diskFreeText;
     private readonly Button _changeFolderButton;
-    private readonly Border _vcRuntimeBanner;
     private readonly StackPanel _filterRow;
     private readonly Panel _cardsHost;
 
@@ -119,6 +120,42 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
             VerticalAlignment = VerticalAlignment.Center,
         };
 
+        _hfAccountButtonText = new TextBlock
+        {
+            Text = "Hugging Face",
+            FontSize = 11.5,
+            FontWeight = FontWeight.Medium,
+            Foreground = ThemeColors.Neutral[13],
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _hfAccountButton = CreateButton(
+            _hfAccountButtonText,
+            fill: ThemeColors.Neutral[3],
+            fillHover: ThemeColors.Neutral[4],
+            fillPressed: ThemeColors.Neutral[5],
+            border: ThemeColors.Neutral[5],
+            borderHover: ThemeColors.Neutral[7],
+            foreground: ThemeColors.Neutral[13],
+            height: 26,
+            padding: new Thickness(10, 0),
+            radius: 6);
+        _hfAccountButton.VerticalAlignment = VerticalAlignment.Center;
+        ToolTip.SetTip(_hfAccountButton, "Manage your Hugging Face token for gated AI models");
+        _hfAccountButton.Click += async (_, _) =>
+        {
+            await AiHfAuthDialog.ShowAsync(TopLevel.GetTopLevel(this) as Window, null, "krea/Krea-2-Turbo");
+            if (!_disposed)
+                UpdateHfAccountButton();
+        };
+
+        var headerRight = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { _summaryText, _hfAccountButton },
+        };
+
         var header = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
@@ -126,9 +163,9 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
             Margin = new Thickness(20, 16, 20, 10),
         };
         Grid.SetColumn(headerLeft, 0);
-        Grid.SetColumn(_summaryText, 1);
+        Grid.SetColumn(headerRight, 1);
         header.Children.Add(headerLeft);
-        header.Children.Add(_summaryText);
+        header.Children.Add(headerRight);
 
         // ---- System & Storage Strip ----
         Control gpuIcon = StartupIcons.Make(StartupIcons.Chip, ThemeColors.Neutral[10], 16);
@@ -243,35 +280,6 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
             Child = systemGrid,
         };
 
-        // ---- Missing VC++ Runtime Warning ----
-        _vcRuntimeBanner = new Border
-        {
-            IsVisible = false,
-            Margin = new Thickness(20, 0, 20, 10),
-            Padding = new Thickness(12, 8),
-            CornerRadius = new CornerRadius(8),
-            Background = ThemeColors.Warning[2],
-            BorderBrush = ThemeColors.Warning[4],
-            BorderThickness = new Thickness(1),
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Children =
-                {
-                    StartupIcons.Make(StartupIcons.Warning, ThemeColors.Warning[11], 15),
-                    new TextBlock
-                    {
-                        Text = "Microsoft Visual C++ 2015–2022 Redistributable (x64) was not found in System32. Install it if Python workers fail to load.",
-                        FontSize = 11.5,
-                        Foreground = ThemeColors.Warning[11],
-                        TextWrapping = TextWrapping.Wrap,
-                        VerticalAlignment = VerticalAlignment.Center,
-                    },
-                },
-            },
-        };
-
         // ---- Filter Bar ----
         _filterRow = new StackPanel
         {
@@ -312,11 +320,9 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
 
         SetDock(header, Dock.Top);
         SetDock(systemStrip, Dock.Top);
-        SetDock(_vcRuntimeBanner, Dock.Top);
         SetDock(filterBar, Dock.Top);
         Children.Add(header);
         Children.Add(systemStrip);
-        Children.Add(_vcRuntimeBanner);
         Children.Add(filterBar);
         Children.Add(scrollViewer);
 
@@ -325,6 +331,7 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
 
         UpdateStorageReadout();
         UpdateGpuStrip();
+        UpdateHfAccountButton();
         RebuildAll();
     }
 
@@ -345,6 +352,7 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
     {
         AiInstallService.Instance.RefreshFromDisk();
         UpdateStorageReadout();
+        UpdateHfAccountButton();
         _ = AiInstallService.Instance.EnsureHardwareProbedAsync();
         RebuildAll();
     }
@@ -404,7 +412,6 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
     private void UpdateGpuStrip()
     {
         AiHardwareInfo hw = AiInstallService.Instance.Hardware;
-        _vcRuntimeBanner.IsVisible = !hw.HasVcRuntime;
 
         switch (hw.Status)
         {
@@ -920,13 +927,13 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
         if (snap.State == AiPackageState.Paused)
         {
             Button resumeBtn = CreateButton(
-                StartupIcons.Labeled(StartupIcons.Play, "Resume", ThemeColors.Neutral[15], 13, 7, 12.5),
+                StartupIcons.Labeled(StartupIcons.Play, "Resume", ThemeColors.OnStrong, 13, 7, 12.5),
                 fill: ThemeColors.Primary[8],
                 fillHover: ThemeColors.Primary[9],
                 fillPressed: ThemeColors.Primary[7],
                 border: Brushes.Transparent,
                 borderHover: Brushes.Transparent,
-                foreground: ThemeColors.Neutral[15],
+                foreground: ThemeColors.OnStrong,
                 height: 34,
                 padding: new Thickness(12, 0),
                 radius: 7,
@@ -942,20 +949,20 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
         if (snap.State == AiPackageState.Failed)
         {
             Button retryBtn = CreateButton(
-                StartupIcons.Labeled(StartupIcons.Refresh, "Retry", ThemeColors.Neutral[15], 13, 7, 12.5),
+                StartupIcons.Labeled(StartupIcons.Refresh, "Retry", ThemeColors.OnStrong, 13, 7, 12.5),
                 fill: ThemeColors.Primary[8],
                 fillHover: ThemeColors.Primary[9],
                 fillPressed: ThemeColors.Primary[7],
                 border: Brushes.Transparent,
                 borderHover: Brushes.Transparent,
-                foreground: ThemeColors.Neutral[15],
+                foreground: ThemeColors.OnStrong,
                 height: 34,
                 padding: new Thickness(12, 0),
                 radius: 7,
                 semiBold: true);
             retryBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
             retryBtn.HorizontalContentAlignment = HorizontalAlignment.Center;
-            retryBtn.Click += (_, _) => AiInstallService.Instance.StartInstall(spec.Id, isRepair: false);
+            retryBtn.Click += async (_, _) => await StartInstallWithAuthCheckAsync(spec, snap, isRepair: false);
 
             if (!string.IsNullOrWhiteSpace(snap.LogPath) && File.Exists(snap.LogPath))
             {
@@ -985,13 +992,13 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
         if (snap.State == AiPackageState.NotInstalled)
         {
             Button installBtn = CreateButton(
-                StartupIcons.Labeled(StartupIcons.Download, "Install", ThemeColors.Neutral[15], 14, 8, 12.5),
+                StartupIcons.Labeled(StartupIcons.Download, "Install", ThemeColors.OnStrong, 14, 8, 12.5),
                 fill: ThemeColors.Primary[8],
                 fillHover: ThemeColors.Primary[9],
                 fillPressed: ThemeColors.Primary[7],
                 border: Brushes.Transparent,
                 borderHover: Brushes.Transparent,
-                foreground: ThemeColors.Neutral[15],
+                foreground: ThemeColors.OnStrong,
                 height: 34,
                 padding: new Thickness(14, 0),
                 radius: 7,
@@ -1002,7 +1009,7 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
             installBtn.Opacity = compat.CanInstall ? 1.0 : 0.45;
             if (!compat.CanInstall)
                 ToolTip.SetTip(installBtn, compat.Tooltip);
-            installBtn.Click += (_, _) => AiInstallService.Instance.StartInstall(spec.Id, isRepair: false);
+            installBtn.Click += async (_, _) => await StartInstallWithAuthCheckAsync(spec, snap, isRepair: false);
             return installBtn;
         }
 
@@ -1188,6 +1195,7 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
         AiPackageId.Tts => (StartupIcons.Mic, ThemeColors.Warning),
         AiPackageId.Transcribe => (StartupIcons.Captions, ThemeColors.Primary),
         AiPackageId.ImageGen => (StartupIcons.Sparkles, ThemeColors.Danger),
+        AiPackageId.SlowMo => (StartupIcons.Sparkles, ThemeColors.Cyan),
         _ => (StartupIcons.Sparkles, ThemeColors.Primary),
     };
 
@@ -1199,6 +1207,57 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
         AiCompatLevel.Unsupported => ThemeColors.Danger,
         _ => ThemeColors.Neutral,
     };
+
+    private void UpdateHfAccountButton()
+    {
+        bool connected = AiHfAuth.HasToken();
+        _hfAccountButtonText.Text = connected ? "Hugging Face: Connected" : "Hugging Face";
+        IBrush fg = connected ? ThemeColors.Success[11] : ThemeColors.Neutral[13];
+        IBrush fill = connected ? ThemeColors.Success[2] : ThemeColors.Neutral[3];
+        IBrush fillHover = connected ? ThemeColors.Success[3] : ThemeColors.Neutral[4];
+        IBrush fillPressed = connected ? ThemeColors.Success[4] : ThemeColors.Neutral[5];
+        IBrush border = connected ? ThemeColors.Success[4] : ThemeColors.Neutral[5];
+        IBrush borderHover = connected ? ThemeColors.Success[6] : ThemeColors.Neutral[7];
+
+        _hfAccountButtonText.Foreground = fg;
+        _hfAccountButton.Background = fill;
+        _hfAccountButton.BorderBrush = border;
+        _hfAccountButton.Foreground = fg;
+        _hfAccountButton.Resources["ButtonBackground"] = fill;
+        _hfAccountButton.Resources["ButtonBackgroundPointerOver"] = fillHover;
+        _hfAccountButton.Resources["ButtonBackgroundPressed"] = fillPressed;
+        _hfAccountButton.Resources["ButtonBorderBrush"] = border;
+        _hfAccountButton.Resources["ButtonBorderBrushPointerOver"] = borderHover;
+        _hfAccountButton.Resources["ButtonBorderBrushPressed"] = borderHover;
+        _hfAccountButton.Resources["ButtonForeground"] = fg;
+        _hfAccountButton.Resources["ButtonForegroundPointerOver"] = fg;
+        _hfAccountButton.Resources["ButtonForegroundPressed"] = fg;
+    }
+
+    private async System.Threading.Tasks.Task StartInstallWithAuthCheckAsync(AiPackageSpec spec, AiPackageSnapshot snap, bool isRepair)
+    {
+        if (!string.IsNullOrWhiteSpace(spec.GatedRepoId))
+        {
+            bool looksLikeAuthFailure = snap.State == AiPackageState.Failed
+                && (snap.ErrorText?.Contains("gated", StringComparison.OrdinalIgnoreCase) == true
+                    || snap.ErrorText?.Contains("401", StringComparison.Ordinal) == true
+                    || snap.ErrorText?.Contains("403", StringComparison.Ordinal) == true);
+
+            if (!AiHfAuth.HasToken() || looksLikeAuthFailure)
+            {
+                bool ok = await AiHfAuthDialog.ShowAsync(
+                    TopLevel.GetTopLevel(this) as Window,
+                    spec.ModelName,
+                    spec.GatedRepoId);
+                if (!_disposed)
+                    UpdateHfAccountButton();
+                if (!ok)
+                    return;
+            }
+        }
+
+        AiInstallService.Instance.StartInstall(spec.Id, isRepair);
+    }
 
     private static void OpenLogFile(string logPath)
     {

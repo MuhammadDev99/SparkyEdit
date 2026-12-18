@@ -30,6 +30,7 @@ public sealed class AssetHandle
         {
             VideoAsset v => v.Metadata?.Duration.TotalSeconds ?? 0,
             AudioAsset a => a.Metadata?.Duration.TotalSeconds ?? 0,
+            CustomAsset c => c.Manifest?.Duration ?? 0,
             SequenceAsset s => Ui.Run(() => s.DurationFrames / Math.Max(1.0, s.Timeline.FrameRate.ToFps())),
             _ => 0,
         };
@@ -40,6 +41,7 @@ public sealed class AssetHandle
         {
             VideoAsset v => v.Metadata?.Width ?? 0,
             ImageAsset i => i.Metadata?.Width ?? 0,
+            CustomAsset c => c.Manifest?.Width ?? 0,
             _ => 0,
         };
 
@@ -48,6 +50,7 @@ public sealed class AssetHandle
         {
             VideoAsset v => v.Metadata?.Height ?? 0,
             ImageAsset i => i.Metadata?.Height ?? 0,
+            CustomAsset c => c.Manifest?.Height ?? 0,
             _ => 0,
         };
 
@@ -68,6 +71,7 @@ public sealed class AssetHandle
             PrimitiveAsset => "Shape",
             AdjustmentAsset => "Adjustment Layer",
             ModelAsset => "Model",
+            CustomAsset => "Custom",
             _ => "Other",
         };
 }

@@ -63,7 +63,6 @@ check("static cache skips layers with a node (host flag)", "pass.IsHost || pass.
 def parse(passes, src):
     errs = []
     if len(passes) > 8: return ["too many"]
-    if "sparky:pad" in src: return ["pad"]
     maxx = 2 if "sparky:matte" in src else 3
     code = strip(src)
     seen = {}
@@ -87,8 +86,8 @@ check("rules: missing entry refused", parse([{"name": "a", "entry": "Nope"}], sr
 check("rules: scale out of range refused", parse([{"name": "a", "entry": "A", "scale": 2}], src2) != [] and parse([{"name": "a", "entry": "A", "scale": 0.01}], src2) != [])
 check("rules: 4 extras refused", parse([{"name": f"p{i}", "entry": "A"} for i in range(4)] + [{"name": "z", "entry": "A", "extra": ["p0", "p1", "p2", "p3"]}], src2) != [])
 check("rules: entry in a comment does not count", parse([{"name": "a", "entry": "B"}], "// float4 B(EffectInput e)\n" + src2) != [])
-check("rules: 9 passes refused, sparky:pad refused", parse([{"name": f"p{i}", "entry": "A"} for i in range(9)], src2) != [] and parse([{"name": "a", "entry": "A"}], "// sparky:pad\n" + src2) != [])
-check("C# mirrors the same errors (named pass, earlier-only, scale, extras, pad)", all(x in cs for x in ["must be \\\"source\\\" or an EARLIER pass", "\\\"scale\\\" must be between", "at most {maxExtras}", "cannot carry sparky:pad", "the shader does not define float4"]))
+check("rules: 9 passes refused, sparky:pad allowed", parse([{"name": f"p{i}", "entry": "A"} for i in range(9)], src2) != [] and parse([{"name": "a", "entry": "A"}], "// sparky:pad\n" + src2) == [])
+check("C# mirrors the same errors (named pass, earlier-only, scale, extras)", all(x in cs for x in ["must be \\\"source\\\" or an EARLIER pass", "\\\"scale\\\" must be between", "at most {maxExtras}", "the shader does not define float4"]))
 check("EffectLibrary: parse, marker, no strength wrapper, project JSON", all(x in lib for x in ["EffectPasses.Parse(o[\"passes\"], source)", "EffectPasses.Marker", "!IsMultiPass ? WithStrength(Shader, HasMask)", "EffectPasses.ToJson(Passes)"]))
 check("MCP: passes in the schema and accepted without Effect()", '"passes": { "type": "array"' in mcp and 'def["passes"] == null && !Regex.IsMatch' in mcp)
 check("guide has the MULTI PASS section", "2e. MULTI PASS EFFECTS" in guide and "FetchPass(SPARKY_PASS_" in guide)

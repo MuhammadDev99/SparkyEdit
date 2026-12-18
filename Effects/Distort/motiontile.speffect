@@ -1,0 +1,14 @@
+{
+  "id": "motiontile",
+  "name": "Motion Tile",
+  "description": "Infinite wrap-around and mirrored edge tiling with scale and alternating-row phase shift, for seamless shakes, slides, and kaleidoscopic grids.",
+  "category": "Distort",
+  "shader": "motiontile.hlsl",
+  "params": [
+    { "name": "Offset X", "default": 0, "min": -400, "max": 400, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Offset Y", "default": 0, "min": -400, "max": 400, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Tile Scale", "default": 100, "min": 10, "max": 400, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mirror Edges", "type": "checkbox", "default": 1 },
+    { "name": "Phase Shift", "default": 0, "min": -100, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

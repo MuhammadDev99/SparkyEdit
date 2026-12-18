@@ -44,7 +44,7 @@ public static class TrackOffset
         ParamValue nudge = SceneBuilder.ParamCore(clip, link, "offset", localFrame, scrub);
         double dx = nudge.X, dy = nudge.Y;
 
-        Entry? entry = Resolve(clip, SmoothOf(clip, link, scrub), DelayOf(clip, link, scrub));
+        Entry? entry = Resolve(clip, SmoothOf(clip, link, localFrame, scrub), DelayOf(clip, link, localFrame, scrub));
         if (entry?.X != null && entry.Y != null && entry.X.Length > 0)
         {
             int i = Math.Clamp(localFrame, 0, entry.X.Length - 1);
@@ -53,7 +53,7 @@ public static class TrackOffset
 
             // Two point track: the clip also turns and grows about the middle of the points, so where it sits relative to them changes too.
             // New position = middle now + (turn and scale) applied to (own position - middle at the first tracked frame); the part that is only the middle's own move was added above.
-            (double degrees, double ratio) = PairMotion(clip, link, entry, i, strength);
+            (double degrees, double ratio) = PairMotion(clip, link, localFrame, entry, i, strength);
             if (degrees != 0.0 || ratio != 1.0)
             {
                 double cw = Math.Max(1, entry.Width), ch = Math.Max(1, entry.Height);
@@ -77,7 +77,7 @@ public static class TrackOffset
         if (!TryPair(clip, localFrame, scrub, out EffectRef link, out Entry? entry, out int i, out double strength))
             return rotation;
 
-        (double degrees, _) = PairMotion(clip, link, entry!, i, strength);
+        (double degrees, _) = PairMotion(clip, link, localFrame, entry!, i, strength);
         return degrees == 0.0 ? rotation : new ParamValue(rotation.X, rotation.Y, rotation.Z + degrees, rotation.W);
     }
 
@@ -87,7 +87,7 @@ public static class TrackOffset
         if (!TryPair(clip, localFrame, scrub, out EffectRef link, out Entry? entry, out int i, out double strength))
             return scale;
 
-        (_, double ratio) = PairMotion(clip, link, entry!, i, strength);
+        (_, double ratio) = PairMotion(clip, link, localFrame, entry!, i, strength);
         return ratio == 1.0 ? scale : new ParamValue(scale.X * ratio, scale.Y * ratio, scale.Z, scale.W);
     }
 
@@ -104,11 +104,11 @@ public static class TrackOffset
         return ClipEffects.IsEnabled(clip.Effects, link) && ClipEffects.Get(clip.Effects, link, TrackLinks.AdditiveKey, 0).AsBool;
     }
 
-    private static int SmoothOf(TlClip clip, EffectRef link, EffectScrubSession? scrub)
-        => (int)Math.Round(Math.Max(0.0, SceneBuilder.ParamCore(clip, link, "smooth", 0, scrub).X));
+    private static int SmoothOf(TlClip clip, EffectRef link, int localFrame, EffectScrubSession? scrub)
+        => (int)Math.Round(Math.Max(0.0, SceneBuilder.ParamCore(clip, link, "smooth", localFrame, scrub).X));
 
-    private static int DelayOf(TlClip clip, EffectRef link, EffectScrubSession? scrub)
-        => (int)Math.Round(SceneBuilder.ParamCore(clip, link, "delay", 0, scrub).X);
+    private static int DelayOf(TlClip clip, EffectRef link, int localFrame, EffectScrubSession? scrub)
+        => (int)Math.Round(SceneBuilder.ParamCore(clip, link, "delay", localFrame, scrub).X);
 
     /// <summary>The clip's entry when its track is a two point track that reaches the clip; <paramref name="index"/> is the clip-local frame, kept inside the arrays.</summary>
     private static bool TryPair(TlClip clip, int localFrame, EffectScrubSession? scrub, out EffectRef link, out Entry? entry, out int index, out double strength)
@@ -119,7 +119,7 @@ public static class TrackOffset
         if (!IsAdditive(clip, out link))
             return false;
 
-        entry = Resolve(clip, SmoothOf(clip, link, scrub), DelayOf(clip, link, scrub));
+        entry = Resolve(clip, SmoothOf(clip, link, localFrame, scrub), DelayOf(clip, link, localFrame, scrub));
         if (entry?.Rot == null || entry.Scl == null || entry.Rot.Length == 0)
             return false;
 
@@ -129,13 +129,13 @@ public static class TrackOffset
     }
 
     /// <summary>How far the clip turns (degrees) and by what factor it grows at sample <paramref name="i"/>, with Strength and the two switches of the Tracking effect applied. (0, 1) = nothing.</summary>
-    private static (double Degrees, double Ratio) PairMotion(TlClip clip, EffectRef link, Entry entry, int i, double strength)
+    private static (double Degrees, double Ratio) PairMotion(TlClip clip, EffectRef link, int localFrame, Entry entry, int i, double strength)
     {
         if (entry.Rot == null || entry.Scl == null)
             return (0.0, 1.0);
 
-        double degrees = ClipEffects.Get(clip.Effects, link, TrackLinks.RotateKey, 0).AsBool ? entry.Rot[i] * strength : 0.0;
-        double ratio = ClipEffects.Get(clip.Effects, link, TrackLinks.ScaleKey, 0).AsBool ? Math.Pow(entry.Scl[i], strength) : 1.0;
+        double degrees = ClipEffects.Get(clip.Effects, link, TrackLinks.RotateKey, localFrame).AsBool ? entry.Rot[i] * strength : 0.0;
+        double ratio = ClipEffects.Get(clip.Effects, link, TrackLinks.ScaleKey, localFrame).AsBool ? Math.Pow(entry.Scl[i], strength) : 1.0;
         return (degrees, double.IsFinite(ratio) && ratio > 0.0 ? ratio : 1.0);
     }
 

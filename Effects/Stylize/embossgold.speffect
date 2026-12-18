@@ -1,0 +1,46 @@
+{
+  "id": "embossgold",
+  "name": "Stamped Wax Relief",
+  "description": "Deep sculptural bas-relief embossing with directional rim lighting and satin wax sheen.",
+  "category": "Stylize",
+  "shader": "embossgold.hlsl",
+  "params": [
+    {
+      "name": "Wax Color",
+      "type": "color",
+      "default": [
+        0.68,
+        0.14,
+        0.18,
+        1.0
+      ]
+    },
+    {
+      "name": "Depth",
+      "default": 75,
+      "min": 10,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "default": 45,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "\u00b0",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

@@ -10,10 +10,11 @@
 inline constexpr const char* kBlendPS = R"(
 Texture2D g_Backdrop;
 Texture2D g_Source;
+Texture2D g_Matte;
 
 cbuffer BlendConstants
 {
-    float4 g_Blend; // x = mode (see above)
+    float4 g_Blend; // x = mode (see above), y = matteMode (0..4), z = matteCaptured (0/1)
 };
 
 struct PSIn
@@ -115,6 +116,16 @@ float4 main(in PSIn i) : SV_TARGET
     int2   px  = int2(i.Pos.xy);
     float3 cb  = g_Backdrop.Load(int3(px, 0)).rgb;
     float4 src = g_Source.Load(int3(px, 0));      // premultiplied
+    int    matteMode = (int)(g_Blend.y + 0.5);
+    if (matteMode > 0)
+    {
+        float4 m = g_Blend.z > 0.5 ? g_Matte.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
+        float  mask = (matteMode == 1) ? saturate(m.a)
+                    : (matteMode == 2) ? (1.0 - saturate(m.a))
+                    : (matteMode == 3) ? saturate(dot(m.rgb, float3(0.299, 0.587, 0.114)))
+                    : (1.0 - saturate(dot(m.rgb, float3(0.299, 0.587, 0.114))));
+        src *= mask;
+    }
     float  a   = saturate(src.a);
     if (a <= 0.0)
         return float4(cb, 1.0);

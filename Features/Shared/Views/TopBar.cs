@@ -13,17 +13,27 @@ using System;
 using System.Collections.Generic;
 
 /// <summary>
-/// The strip above the whole top area: one icon per panel of the left cell (grouped: media | effects | text and audio | tools), then the windows (Export, Sketchfab, Scene, Settings) on the right.
+/// The strip above the whole top area: one icon per tool panel (grouped: media | effects | text and audio | tools), the other dock panels (Export Queue),
+/// then the windows (Export, Sketchfab, Scene Viewer, Settings, ...) on the right.
+/// <para>
+/// Every panel and window icon is a toggle: it opens what is closed and closes what is open, and it never touches anything else, so any number of panels and windows can be open at once.
+/// An icon is lit when its panel is on screen / its window is open. That state is always read from the dock layout or the window, never stored here, so closing something any other way
+/// (the panel's x, a shortcut, the window's own close button) keeps the icons right. Export is the one exception: it is modal, so it can only be opened from here.
+/// </para>
 /// Hovering an icon shows its name. The strip sits above the native viewer (which covers any Avalonia control drawn over it), never on top of it.
 /// </summary>
-public sealed class TopBar : Border
+internal sealed class TopBar : Border
 {
-    private readonly LeftPanelHost _host;
+    private readonly DockWorkspaceManager _workspace;
     private readonly Dictionary<LeftPanelTab, IconButton> _tabs = new();
+    private readonly List<(IconButton Button, Func<bool> IsOn)> _toggles = new();
 
-    public TopBar(LeftPanelHost host, Action openExport, Action openSketchfab, Action openScene, Action openSettings, Action openShortcuts)
+    /// <param name="workspace">Owns the panels: every panel icon toggles one of its panels.</param>
+    /// <param name="openExport">Export is modal, so it is an action and not a toggle.</param>
+    /// <param name="toggleDev">Only passed when started with run.py (SPARKYEDIT_DEV=1), never in the shipped binary.</param>
+    public TopBar(DockWorkspaceManager workspace, Action openExport, Action? toggleDev = null)
     {
-        _host = host;
+        _workspace = workspace;
         Height = 40;
         Background = ThemeColors.Neutral[2];
         BorderBrush = ThemeColors.Neutral[4];
@@ -32,37 +42,47 @@ public sealed class TopBar : Border
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Spacing = 2 };
 
         // Media
-        AddTab(left, LeftPanelTab.Assets, "Assets", Icons.Assets);
-        AddTab(left, LeftPanelTab.Record, "Record", Icons.Record);
-        AddTab(left, LeftPanelTab.Script, "Script", Icons.Script);
+        AddTool(left, LeftPanelTab.Assets, Icons.Assets);
+        AddTool(left, LeftPanelTab.Record, Icons.Record);
+        AddTool(left, LeftPanelTab.Script, Icons.Script);
         left.Children.Add(Divider());
         // Effects
-        AddTab(left, LeftPanelTab.EffectsLibrary, "Effects", Icons.Effects);
-        AddTab(left, LeftPanelTab.Effects, "Effect Controls", Icons.EffectControls);
-        AddTab(left, LeftPanelTab.Transitions, "Transitions", Icons.Transitions);
-        AddTab(left, LeftPanelTab.TransitionControls, "Transition Controls", Icons.TransitionControls);
+        AddTool(left, LeftPanelTab.EffectsLibrary, Icons.Effects);
+        AddTool(left, LeftPanelTab.Effects, Icons.EffectControls);
+        AddTool(left, LeftPanelTab.Transitions, Icons.Transitions);
+        AddTool(left, LeftPanelTab.TransitionControls, Icons.TransitionControls);
         left.Children.Add(Divider());
         // Text and audio
-        AddTab(left, LeftPanelTab.TextStyle, "Text Style", Icons.TextStyle);
-        AddTab(left, LeftPanelTab.Fonts, "Fonts (Ctrl+Shift+F)", Icons.Fonts);
-        AddTab(left, LeftPanelTab.Tts, "Text to Speech", Icons.TextToSpeech);
-        AddTab(left, LeftPanelTab.Transcribe, "Captions", Icons.Transcribe);
-        AddTab(left, LeftPanelTab.Silence, "Trim Silence", Icons.Silence);
-        AddTab(left, LeftPanelTab.VocalIsolator, "Vocal Isolator", Icons.VocalIsolator);
+        AddTool(left, LeftPanelTab.TextStyle, Icons.TextStyle);
+        AddTool(left, LeftPanelTab.Fonts, Icons.Fonts, "Fonts (Ctrl+Shift+F)");
+        AddTool(left, LeftPanelTab.Tts, Icons.TextToSpeech);
+        AddTool(left, LeftPanelTab.Transcribe, Icons.Transcribe);
+        AddTool(left, LeftPanelTab.Silence, Icons.Silence);
+        AddTool(left, LeftPanelTab.VocalIsolator, Icons.VocalIsolator);
         left.Children.Add(Divider());
         // Tools
-        AddTab(left, LeftPanelTab.Track, "Track", Icons.Track);
-        AddTab(left, LeftPanelTab.Roto, "Rotoscoping", Icons.Roto);
-        AddTab(left, LeftPanelTab.Particles, "Particles", Icons.Particles);
-        AddTab(left, LeftPanelTab.ImageGen, "Image Gen", Icons.ImageGen);
-        AddTab(left, LeftPanelTab.DepthGen, "Depth Generation", Icons.DepthGen);
+        AddTool(left, LeftPanelTab.Track, Icons.Track);
+        AddTool(left, LeftPanelTab.Roto, Icons.Roto);
+        AddTool(left, LeftPanelTab.Particles, Icons.Particles);
+        AddTool(left, LeftPanelTab.CustomElements, Icons.CustomElements);
+        AddTool(left, LeftPanelTab.Materials, Icons.Materials);
+        AddTool(left, LeftPanelTab.ImageGen, Icons.ImageGen);
+        AddTool(left, LeftPanelTab.DepthGen, Icons.DepthGen);
+        AddTool(left, LeftPanelTab.SlowMo, Icons.SlowMo);
+        left.Children.Add(Divider());
+        // Other panels
+        AddPanel(left, DockPresets.ViewerId, "Viewer\nThe preview of the timeline.", Icons.Viewer);
+        AddPanel(left, DockPresets.TimelineId, "Timeline\nTracks and clips.", Icons.Timeline);
+        AddPanel(left, DockPresets.ExportQueueId, "Export Queue\nBackground exports and their progress.", Icons.ExportQueue);
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Spacing = 2 };
+        if (toggleDev != null)
+            right.Children.Add(ActionButton(null, "Dev panel\nDebug tests (only in dev runs).", toggleDev, glyph: "🐞"));
         right.Children.Add(ActionButton(Icons.Export, "Export (Ctrl+E)\nExport the timeline to a video file. Right click the viewer to copy the current frame.", openExport));
-        right.Children.Add(ActionButton(Icons.Sketchfab, "Sketchfab (Ctrl+Shift+M)\nDownload 3D models from Sketchfab.", openSketchfab));
-        right.Children.Add(ActionButton(Icons.Scene, "Scene Viewer (Ctrl+Shift+V)", openScene));
-        right.Children.Add(ActionButton(Icons.Keyboard, "Keyboard Shortcuts (Ctrl+Shift+K)\nSee and change the keys of the Timeline, Effect Controls and Viewer.", openShortcuts));
-        right.Children.Add(ActionButton(Icons.Settings, "Settings (Ctrl+,)", openSettings));
+        AddToggle(right, Icons.Sketchfab, null, "Sketchfab (Ctrl+Shift+M)\nDownload 3D models from Sketchfab.", () => SketchfabWindow.Instance.IsOpen, SketchfabWindow.Instance.Toggle);
+        AddPanel(right, DockPresets.SceneViewerId, "Scene Viewer (Ctrl+Shift+V)", Icons.Scene);
+        AddToggle(right, Icons.Keyboard, null, "Keyboard Shortcuts (Ctrl+Shift+K)\nSee and change the keys of the Timeline, Effect Controls and Viewer.", () => ShortcutsWindow.Instance.IsOpen, ShortcutsWindow.Instance.Toggle);
+        AddToggle(right, Icons.Settings, null, "Settings (Ctrl+,)", () => SettingsWindow.Instance.IsOpen, SettingsWindow.Instance.Toggle);
 
         var row = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(right, Dock.Right);
@@ -70,29 +90,50 @@ public sealed class TopBar : Border
         row.Children.Add(left);
         Child = row;
 
-        _host.TabChanged += Highlight;
-        Highlight(_host.ActiveTab);
+        // The icons only mirror the state of the panels and windows: any change of it (from here or from anywhere else) refreshes them all
+        _workspace.LayoutChanged += Refresh;
+        SketchfabWindow.Instance.OpenChanged += Refresh;
+        ShortcutsWindow.Instance.OpenChanged += Refresh;
+        SettingsWindow.Instance.OpenChanged += Refresh;
+        Refresh();
     }
 
-    /// <summary>Shows or hides the small dot on a tab icon (Effect Controls: the selected clips have non-default effects).</summary>
+    /// <summary>Shows or hides the small dot on a tool icon (Effect Controls: the selected clips have non-default effects).</summary>
     public void SetDot(LeftPanelTab tab, bool visible)
     {
         if (_tabs.TryGetValue(tab, out IconButton? button))
             button.ShowDot = visible;
     }
 
-    private void Highlight(LeftPanelTab active)
+    /// <summary>Lights every icon whose panel is on screen or whose window is open.</summary>
+    private void Refresh()
     {
-        foreach (KeyValuePair<LeftPanelTab, IconButton> pair in _tabs)
-            pair.Value.IsActive = pair.Key == active;
+        foreach ((IconButton button, Func<bool> isOn) in _toggles)
+            button.IsActive = isOn();
     }
 
-    private void AddTab(Panel parent, LeftPanelTab tab, string name, string pathData)
+    private void AddTool(Panel parent, LeftPanelTab tab, string pathData, string? tip = null)
     {
-        var button = new IconButton(pathData, null, name);
-        button.Click += () => _host.ShowTab(tab);
-        _tabs[tab] = button;
+        string id = ToolPanels.IdOf(tab);
+        string title = tip ?? ToolPanels.TitleOf(tab);
+        _tabs[tab] = AddPanel(parent, id, title, pathData);
+    }
+
+    /// <summary>An icon that toggles one dock panel (see <see cref="DockWorkspaceManager.TogglePanel"/>).</summary>
+    private IconButton AddPanel(Panel parent, string panelId, string tip, string pathData) =>
+        AddToggle(parent, pathData, null, tip, () => _workspace.IsPanelVisible(panelId), () => _workspace.TogglePanel(panelId));
+
+    private IconButton AddToggle(Panel parent, string? pathData, string? glyph, string tip, Func<bool> isOn, Action toggle)
+    {
+        var button = new IconButton(pathData, glyph, tip);
+        button.Click += () =>
+        {
+            toggle();
+            Refresh();
+        };
+        _toggles.Add((button, isOn));
         parent.Children.Add(button);
+        return button;
     }
 
     private static IconButton ActionButton(string? pathData, string tip, Action onClick, string? glyph = null)
@@ -175,6 +216,8 @@ public sealed class TopBar : Border
             get => _active;
             set
             {
+                if (_active == value)
+                    return;
                 _active = value;
                 Restyle();
             }
@@ -223,8 +266,47 @@ public sealed class TopBar : Border
     }
 
     /// <summary>Stroke icons on a 24 x 24 grid (SVG path syntax), drawn by <see cref="IconButton"/> at 20 px.</summary>
-    private static class Icons
+    internal static class Icons
     {
+        private static readonly Dictionary<string, string> ById = BuildMap();
+
+        /// <summary>The stroke icon of a dock panel (the top bar button's icon, also shown on the panel's tab), or null for an unknown id.</summary>
+        public static string? For(string panelId) => ById.TryGetValue(panelId, out string? path) ? path : null;
+
+        private static Dictionary<string, string> BuildMap()
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            void Tool(LeftPanelTab tab, string path) => map[ToolPanels.IdOf(tab)] = path;
+            Tool(LeftPanelTab.Assets, Assets);
+            Tool(LeftPanelTab.Record, Record);
+            Tool(LeftPanelTab.Script, Script);
+            Tool(LeftPanelTab.EffectsLibrary, Effects);
+            Tool(LeftPanelTab.Effects, EffectControls);
+            Tool(LeftPanelTab.Transitions, Transitions);
+            Tool(LeftPanelTab.TransitionControls, TransitionControls);
+            Tool(LeftPanelTab.TextStyle, TextStyle);
+            Tool(LeftPanelTab.Fonts, Fonts);
+            Tool(LeftPanelTab.Tts, TextToSpeech);
+            Tool(LeftPanelTab.Transcribe, Transcribe);
+            Tool(LeftPanelTab.Silence, Silence);
+            Tool(LeftPanelTab.VocalIsolator, VocalIsolator);
+            Tool(LeftPanelTab.Track, Track);
+            Tool(LeftPanelTab.Roto, Roto);
+            Tool(LeftPanelTab.Particles, Particles);
+            Tool(LeftPanelTab.CustomElements, CustomElements);
+            Tool(LeftPanelTab.Materials, Materials);
+            Tool(LeftPanelTab.ImageGen, ImageGen);
+            Tool(LeftPanelTab.DepthGen, DepthGen);
+            Tool(LeftPanelTab.SlowMo, SlowMo);
+            map[DockPresets.ExportQueueId] = ExportQueue;
+            map[DockPresets.SceneViewerId] = Scene;
+            map[DockPresets.ViewerId] = Viewer;
+            map[DockPresets.TimelineId] = Timeline;
+            return map;
+        }
+
+        public const string Viewer = "M3 5h18v12H3z M8 21h8 M12 17v4 M10 9l5 3-5 3z";
+        public const string Timeline = "M3 6h9v3H3z M8 11h13v3H8z M3 16h11v3H3z";
         public const string Assets = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
         public const string Record = "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M6 11a6 6 0 0 0 12 0 M12 17v4 M9 21h6";
         public const string Script = "M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6";
@@ -241,8 +323,13 @@ public sealed class TopBar : Border
         public const string Track = "M7 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0 M12 2v5 M12 17v5 M2 12h5 M17 12h5";
         public const string Roto = "M12 4c5 0 8 5 5 10c-2 4-8 6-11 2c-3-4 1-12 6-12z M10.7 4a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0 M15.7 14a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0 M4.7 16a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0";
         public const string Particles = "M5 15a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M12 8a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0 M16 16a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0 M7 6a1 1 0 1 0 2 0a1 1 0 1 0-2 0";
+        public const string CustomElements = "M3 3h8v8H3z M13 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0 M3 21l4.5-8L12 21z M14 14h7v7h-7z";
+        public const string Materials = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 3c2.5 2.5 4 5.5 4 9s-1.5 6.5-4 9 M3 12h18";
         public const string ImageGen = "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M4 16l5-5 4 4 2-2 5 5 M14.5 9a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0";
         public const string DepthGen = "M4 5h16v14H4z M7 8.5h10v7H7z M10 11h4v2h-4z";
+        public const string SlowMo = "M12 6v6l4 2 M4.9 4.9a10 10 0 1 1-1.9 5.1 M3 4v4h4";
+        // A list with a download arrow
+        public const string ExportQueue = "M4 6h11 M4 12h7 M4 18h7 M17 11v8 M14 16l3 3 3-3";
         public const string Export = "M12 15V3 M7 8l5-5 5 5 M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4";
         public const string Sketchfab = "M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9";
         public const string Settings = "M19.00 10.32 L21.51 10.72 L21.51 13.28 L19.00 13.68 L18.14 15.76 L19.63 17.82 L17.82 19.63 L15.76 18.14 L13.68 19.00 L13.28 21.51 L10.72 21.51 L10.32 19.00 L8.24 18.14 L6.18 19.63 L4.37 17.82 L5.86 15.76 L5.00 13.68 L2.49 13.28 L2.49 10.72 L5.00 10.32 L5.86 8.24 L4.37 6.18 L6.18 4.37 L8.24 5.86 L10.32 5.00 L10.72 2.49 L13.28 2.49 L13.68 5.00 L15.76 5.86 L17.82 4.37 L19.63 6.18 L18.14 8.24 z M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0";

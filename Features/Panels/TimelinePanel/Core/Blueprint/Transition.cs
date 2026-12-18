@@ -1,6 +1,7 @@
 namespace SparkyEdit.TimelinePanel.Core;
 
 using SparkyEdit.AssetPanel;
+using System;
 using System.Collections.Generic;
 
 public enum TransitionType
@@ -67,22 +68,11 @@ public sealed record TransitionSettings(float P0, float P1, float P2, float P3, 
 {
     public const int MaxParams = 4;
 
-    /// <summary>The most values any transition has: a pair transition (<c>"mode": "pair"</c>, Stage 03) has up to this many; a layer transition keeps <see cref="MaxParams"/>.</summary>
-    public const int MaxPairParams = 15;
+    /// <summary>The most values any picture transition has (layer, pair, or scene): 128 floats.</summary>
+    public const int MaxPairParams = 128;
 
-    // Values 5..15 (indices 4..14) of a pair transition. Init-only members of the record (not positional), so every existing constructor call still compiles, equality by value includes them, and a
-    // layer transition simply leaves them at 0.
-    public float P4 { get; init; }
-    public float P5 { get; init; }
-    public float P6 { get; init; }
-    public float P7 { get; init; }
-    public float P8 { get; init; }
-    public float P9 { get; init; }
-    public float P10 { get; init; }
-    public float P11 { get; init; }
-    public float P12 { get; init; }
-    public float P13 { get; init; }
-    public float P14 { get; init; }
+    // Values 5..128 (indices 4..127) stored compactly and trimmed of trailing zeros (null when all 0) so small transitions allocate nothing extra.
+    private float[]? _extra { get; init; }
 
     /// <summary>Level of the transition's sound effect in percent (100 = as generated; the default, which is stored as nothing). See <c>TransitionSfx.MaxVolume</c> for the top.</summary>
     public const float DefaultSoundVolume = 100f;
@@ -95,47 +85,107 @@ public sealed record TransitionSettings(float P0, float P1, float P2, float P3, 
             1 => P1,
             2 => P2,
             3 => P3,
-            4 => P4,
-            5 => P5,
-            6 => P6,
-            7 => P7,
-            8 => P8,
-            9 => P9,
-            10 => P10,
-            11 => P11,
-            12 => P12,
-            13 => P13,
-            14 => P14,
+            >= MaxParams and < MaxPairParams => _extra != null && (index - MaxParams) < _extra.Length ? _extra[index - MaxParams] : 0f,
             _ => 0f,
         };
 
-    public TransitionSettings WithParam(int index, float value) =>
-        index switch
-        {
-            0 => this with { P0 = value },
-            1 => this with { P1 = value },
-            2 => this with { P2 = value },
-            3 => this with { P3 = value },
-            4 => this with { P4 = value },
-            5 => this with { P5 = value },
-            6 => this with { P6 = value },
-            7 => this with { P7 = value },
-            8 => this with { P8 = value },
-            9 => this with { P9 = value },
-            10 => this with { P10 = value },
-            11 => this with { P11 = value },
-            12 => this with { P12 = value },
-            13 => this with { P13 = value },
-            14 => this with { P14 = value },
-            _ => this,
-        };
+    public TransitionSettings WithParam(int index, float value)
+    {
+        if (index < 0 || index >= MaxPairParams)
+            return this;
+        if (index == 0) return this with { P0 = value };
+        if (index == 1) return this with { P1 = value };
+        if (index == 2) return this with { P2 = value };
+        if (index == 3) return this with { P3 = value };
+        if (this[index] == value)
+            return this;
+
+        int slot = index - MaxParams;
+        int len = Math.Max(_extra?.Length ?? 0, slot + 1);
+        var next = new float[len];
+        if (_extra != null)
+            Array.Copy(_extra, next, _extra.Length);
+        next[slot] = value;
+        return this with { _extra = TrimExtra(next) };
+    }
 
     public static TransitionSettings From(IReadOnlyList<float> values, SpeedCurve? curve = null)
     {
-        var settings = new TransitionSettings(values.Count > 0 ? values[0] : 0f, values.Count > 1 ? values[1] : 0f, values.Count > 2 ? values[2] : 0f, values.Count > 3 ? values[3] : 0f, curve);
-        for (int i = MaxParams; i < MaxPairParams && i < values.Count; i++)
-            settings = settings.WithParam(i, values[i]);
-        return settings;
+        float p0 = values.Count > 0 ? values[0] : 0f;
+        float p1 = values.Count > 1 ? values[1] : 0f;
+        float p2 = values.Count > 2 ? values[2] : 0f;
+        float p3 = values.Count > 3 ? values[3] : 0f;
+        float[]? extra = null;
+        int count = Math.Min(values.Count, MaxPairParams);
+        if (count > MaxParams)
+        {
+            var raw = new float[count - MaxParams];
+            for (int i = MaxParams; i < count; i++)
+                raw[i - MaxParams] = values[i];
+            extra = TrimExtra(raw);
+        }
+        return new TransitionSettings(p0, p1, p2, p3, curve) { _extra = extra };
+    }
+
+    private static float[]? TrimExtra(float[]? arr)
+    {
+        if (arr == null)
+            return null;
+        int last = arr.Length - 1;
+        while (last >= 0 && arr[last] == 0f)
+            last--;
+        if (last < 0)
+            return null;
+        if (last == arr.Length - 1)
+            return arr;
+        var trimmed = new float[last + 1];
+        Array.Copy(arr, trimmed, last + 1);
+        return trimmed;
+    }
+
+    public bool Equals(TransitionSettings? other)
+    {
+        if (other is null)
+            return false;
+        if (ReferenceEquals(this, other))
+            return true;
+        if (P0 != other.P0 || P1 != other.P1 || P2 != other.P2 || P3 != other.P3
+            || !Equals(Curve, other.Curve)
+            || !string.Equals(Sound, other.Sound, StringComparison.Ordinal)
+            || SoundVolume != other.SoundVolume
+            || SoundStretch != other.SoundStretch)
+            return false;
+
+        int aLen = _extra?.Length ?? 0;
+        int bLen = other._extra?.Length ?? 0;
+        if (aLen != bLen)
+            return false;
+        for (int i = 0; i < aLen; i++)
+        {
+            if (_extra![i] != other._extra![i])
+                return false;
+        }
+        return true;
+    }
+
+    public override int GetHashCode()
+    {
+        var h = new HashCode();
+        h.Add(P0);
+        h.Add(P1);
+        h.Add(P2);
+        h.Add(P3);
+        h.Add(Curve);
+        h.Add(Sound, StringComparer.Ordinal);
+        h.Add(SoundVolume);
+        h.Add(SoundStretch);
+        if (_extra != null)
+        {
+            h.Add(_extra.Length);
+            for (int i = 0; i < _extra.Length; i++)
+                h.Add(_extra[i]);
+        }
+        return h.ToHashCode();
     }
 }
 

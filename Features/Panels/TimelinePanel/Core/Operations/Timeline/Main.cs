@@ -218,7 +218,85 @@ public partial class TimelineOperations : ITimelineOperations
         TimelineContext.Instance.RefreshTabs?.Invoke();
     }
 
-    public void SetFrameRate(FrameRate frameRate, Timeline? timeline = null) { }
+    public void SetFrameRate(FrameRate frameRate, Timeline? timeline = null)
+    {
+        Timeline target = timeline ?? ActiveTimeline;
+        SetSettings(target.Width, target.Height, frameRate, target);
+    }
+
+    public void SetSettings(int width, int height, FrameRate frameRate, Timeline? timeline = null)
+    {
+        Timeline target = timeline ?? ActiveTimeline;
+        int w = Math.Clamp((width + 1) / 2 * 2, 16, 8192);
+        int h = Math.Clamp((height + 1) / 2 * 2, 16, 8192);
+        if (target.Width == w && target.Height == h && target.FrameRate == frameRate)
+            return;
+
+        using var _ = ChangeTracker.Track(target, "Sequence Settings");
+        double oldFps = target.FrameRate.ToFps();
+        double newFps = frameRate.ToFps();
+
+        target.Width = w;
+        target.Height = h;
+        target.FrameRate = frameRate;
+
+        if (Math.Abs(newFps - oldFps) > 1e-6 && oldFps > 0.0 && newFps > 0.0)
+        {
+            double ratio = newFps / oldFps;
+            target.PlayheadPosition = Math.Max(0, (int)Math.Round(target.PlayheadPosition * ratio));
+            if (target.WorkAreaIn is int wi)
+                target.WorkAreaIn = Math.Max(0, (int)Math.Round(wi * ratio));
+            if (target.WorkAreaOut is int wo)
+                target.WorkAreaOut = Math.Max(0, (int)Math.Round(wo * ratio));
+
+            for (int m = 0; m < target.Markers.Count; m++)
+            {
+                Marker mk = target.Markers[m];
+                mk.Start = Math.Max(0, (int)Math.Round(mk.Start * ratio));
+            }
+
+            foreach (Track tr in target.Tracks)
+            {
+                foreach (Clip clip in tr.Clips)
+                {
+                    clip.Start = Math.Max(0, (int)Math.Round(clip.Start * ratio));
+                    clip.Duration = Math.Max(1, (int)Math.Round(clip.Duration * ratio));
+                    clip.SourceIn = Math.Max(0, (int)Math.Round(clip.SourceIn * ratio));
+                    if (clip.Effects != null)
+                        clip.Effects = RescaleEffects(clip.Effects, ratio);
+                }
+            }
+        }
+    }
+
+    private static ClipEffects RescaleEffects(ClipEffects effects, double ratio)
+    {
+        var items = new List<EffectInstance>(effects.Items.Count);
+        foreach (EffectInstance inst in effects.Items)
+        {
+            bool isRamp = string.Equals(inst.Ref.DefId, ClipEffects.SpeedRampDefId, StringComparison.Ordinal);
+            var entries = new List<ParamEntry>(inst.Entries.Count);
+            foreach (ParamEntry entry in inst.Entries)
+            {
+                ParamValue stat = entry.Static;
+                if (isRamp && string.Equals(entry.Key, SpeedRamp.SourceSpanKey, StringComparison.Ordinal) && stat.X >= 1.0)
+                    stat = new ParamValue(Math.Max(1.0, Math.Round(stat.X * ratio)));
+
+                KeyframeTrack? track = entry.Track;
+                if (track != null && track.Keys.Count > 0)
+                {
+                    var scaledKeys = new List<Keyframe>(track.Keys.Count);
+                    foreach (Keyframe k in track.Keys)
+                        scaledKeys.Add(k with { Frame = Math.Max(0, (int)Math.Round(k.Frame * ratio)) });
+                    track = new KeyframeTrack(scaledKeys);
+                }
+
+                entries.Add(new ParamEntry(entry.Key, stat, track, entry.KeysOn));
+            }
+            items.Add(new EffectInstance(inst.Ref, inst.Enabled, entries));
+        }
+        return new ClipEffects(items);
+    }
 
     public int GetDuration(Timeline? timeline = null) => GetLastClipFrame(timeline) ?? 0;
 

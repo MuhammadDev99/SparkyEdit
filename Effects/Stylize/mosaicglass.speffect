@@ -1,0 +1,54 @@
+{
+  "id": "mosaicglass",
+  "name": "Byzantine Tile Mosaic",
+  "description": "Hand-laid square ceramic tesserae with irregular mortar grout lines and slight tile tilt.",
+  "category": "Stylize",
+  "shader": "mosaicglass.hlsl",
+  "params": [
+    {
+      "name": "Grout Color",
+      "type": "color",
+      "default": [
+        0.16,
+        0.15,
+        0.14,
+        1.0
+      ]
+    },
+    {
+      "name": "Tile Count",
+      "default": 36,
+      "min": 8,
+      "max": 120,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Grout Width",
+      "default": 14,
+      "min": 0,
+      "max": 45,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Tilt",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

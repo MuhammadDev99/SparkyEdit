@@ -98,6 +98,8 @@ internal static class TimelineMenus
             Item("Add Marker at Playhead", markers.Add, H(ShortcutAction.AddMarker)),
             Item("Close All Gaps", commands.CloseAllGaps, null, TimelineEditor.Gaps.GetAll().Count > 0),
             Sep,
+            Item("Sequence Settings...", commands.SequenceSettings),
+            Sep,
             Item("Zoom to Fit", commands.ZoomToFit, H(ShortcutAction.ZoomToFit)),
             SnappingItem(commands),
             SelectTypeItem(commands),
@@ -206,6 +208,10 @@ internal static class TimelineMenus
             anyFx |= selected[i].FxEnabled;
         }
 
+        // Stacked clips are offered the way back (next to each other); anything else, also a mixed layout, is stacked
+        bool canArrange = several && TimelineEditor.Clips.CanArrange(selected);
+        bool stacked = canArrange && TimelineEditor.Clips.AreStacked(selected);
+
         // Nesting: sequence clips can be unnested; a sequence that several clips play can be made unique for the selected ones
         bool anySequence = false;
         for (int i = 0; i < selected.Count; i++)
@@ -283,12 +289,14 @@ internal static class TimelineMenus
             Item(anyViewLocked ? (several ? "Unlock Clips in Viewers" : "Unlock Clip in Viewers") : (several ? "Lock Clips in Viewers" : "Lock Clip in Viewers"), clips.ToggleViewLock),
             Item("Link / Unlink", clips.ToggleLink, H(ShortcutAction.ToggleClipLink), several),
             Item("Group / Ungroup", clips.ToggleGroup, H(ShortcutAction.ToggleClipGroup), several),
+            Item(stacked ? "Place Clips Next to Each Other" : "Stack Clips", clips.ToggleStack, null, canArrange),
             Sep,
             Item(openable is SparkyEdit.AssetPanel.ProjectAsset ? "Open Project" : "Open Sequence", () => TimelineContext.Instance.OpenTimelineTab?.Invoke(openable!.Timeline), null, openable != null),
             Item(several ? "Nest Clips" : "Nest Clip", clips.Nest, H(ShortcutAction.NestClips)),
             Item(several ? "Unnest Sequences" : "Unnest Sequence", clips.UnNest, H(ShortcutAction.UnNestClips), anySequence),
             .. makeUniqueItems,
             Item(several ? "Change Sequence Names..." : "Change Sequence Name...", clips.RenameSequences, null, anySequence || anyProject),
+            Item("Sequence Settings...", clips.SequenceSettings, null, anySequence || anyProject),
             Sep,
             Item("Split at Playhead", clips.SplitAtPlayhead, H(ShortcutAction.SplitAtPlayhead)),
             Item(several ? "Set In/Out to Selection" : "Set In/Out to Clip", timeline.MarkSelection, H(ShortcutAction.MarkInOutSelectedClips)),

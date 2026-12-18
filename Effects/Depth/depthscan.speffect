@@ -1,0 +1,18 @@
+{
+  "id": "depthscan",
+  "name": "Depth LiDAR Scan",
+  "description": "Sweeps a glowing 3D LiDAR pulse wave and topographical elevation contours through scene depth. Needs depth from the Depth panel. Set Speed > 0 for an automatic sweep or Speed = 0 to keyframe Scan Depth manually.",
+  "category": "Depth",
+  "shader": "depthscan.hlsl",
+  "params": [
+    { "name": "Scan Color",    "type": "color", "default": [0.1, 0.92, 1.0, 1.0] },
+    { "name": "Scan Depth",    "default": 35,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",         "default": 35,  "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Pulse Width",   "default": 14,  "min": 2, "max": 50,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contour Lines", "default": 18,  "min": 0, "max": 60,  "step": 1, "decimals": 0 },
+    { "name": "Line Glow",     "default": 80,  "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Trail Fade",    "default": 55,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Darken Scene",  "default": 35,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grid Overlay",  "default": 30,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

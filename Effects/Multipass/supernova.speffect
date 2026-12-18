@@ -1,0 +1,20 @@
+{
+  "id": "supernova",
+  "name": "Prismatic Supernova Rays",
+  "description": "Volumetric rainbow-dispersed god-rays bursting radially out of bright highlights in linear HDR.",
+  "category": "Light",
+  "shader": "supernova.hlsl",
+  "passes": [
+    { "name": "bright", "entry": "Bright", "scale": 0.5, "input": "source", "format": "r11g11b10f" },
+    { "name": "rays",   "entry": "Rays",   "scale": 0.5, "input": "bright", "format": "r11g11b10f" },
+    { "name": "final",  "entry": "Final",  "scale": 1.0, "input": "source", "extra": ["rays"] }
+  ],
+  "params": [
+    { "name": "Centre",     "type": "point", "default": [0.5, 0.45] },
+    { "name": "Threshold",  "default": 55,  "min": 0,  "max": 140, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Ray Length", "default": 80,  "min": 10, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity",  "default": 130, "min": 0,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Rainbow",    "default": 75,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Decay",      "default": 90,  "min": 40, "max": 98,  "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

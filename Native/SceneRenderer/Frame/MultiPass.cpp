@@ -110,7 +110,7 @@ std::string SRRenderer::FormatPlanNamed(const PassPlan& plan, const int* fxIds) 
     return s.empty() ? "none" : s;
 }
 
-bool SRRenderer::RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBinding* inSrb, ITexture* inTex, IBuffer* cb, float inLayout, float inHd, float alpha, int curW, int curH, float inRoomX, float inRoomY, MultiPassResult& out)
+bool SRRenderer::RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBinding* inSrb, ITexture* inTex, IBuffer* cb, float inLayout, float inHd, float alpha, int outW, int outH, float inRoomX, float inRoomY, float outRoomX, float outRoomY, MultiPassResult& out)
 {
     out = MultiPassResult{};
     if (fx < 0 || fx >= kMaxFx)
@@ -125,7 +125,7 @@ bool SRRenderer::RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBindi
         out.Why = "the effect has no pass table";
         return false;
     }
-    if (!Device || !Ctx || !Pso || !Dummy || !inSrb || !cb || curW <= 0 || curH <= 0)
+    if (!Device || !Ctx || !Pso || !Dummy || !inSrb || !cb || outW <= 0 || outH <= 0)
     {
         out.Why = "the picture the multi pass effect reads is not available";
         return false;
@@ -171,21 +171,21 @@ bool SRRenderer::RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBindi
         }
     }
 
-    if (w.Effect != effectId || w.BaseW != curW || w.BaseH != curH || w.Count != n)
+    if (w.Effect != effectId || w.BaseW != outW || w.BaseH != outH || w.Count != n)
     {
         RefCntAutoPtr<IBuffer> keepCb = w.Cb;
         w        = MultiWork{};
         w.Cb     = keepCb;
         w.Effect = effectId;
-        w.BaseW  = curW;
-        w.BaseH  = curH;
+        w.BaseW  = outW;
+        w.BaseH  = outH;
         w.Count  = n;
         w.LastFrame = FrameId;
         for (int i = first; i < n; ++i)
         {
             const SubPass& sp = effect.Passes[(size_t)i];
-            w.W[i]            = PassDim(curW, sp.Scale);
-            w.H[i]            = PassDim(curH, sp.Scale);
+            w.W[i]            = PassDim(outW, sp.Scale);
+            w.H[i]            = PassDim(outH, sp.Scale);
             TextureDesc td;
             td.Name      = "Sparky multi pass texture";
             td.Type      = RESOURCE_DIM_TEX_2D;
@@ -206,16 +206,18 @@ bool SRRenderer::RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBindi
         }
     }
 
-    // ---- the picture the node reads, as a texture, when a pass needs it that way (source + extras)
-    bool needSrcTex = false;
+    // ---- the picture the node reads, as a texture, when a pass needs it that way (source + extras, or when padding from inRoom to outRoom)
+    const bool needPad    = std::fabs(outRoomX - inRoomX) > 1e-4f || std::fabs(outRoomY - inRoomY) > 1e-4f;
+    bool       needSrcTex = needPad;
     for (int i = first; i < n; ++i)
     {
         const SubPass& sp = effect.Passes[(size_t)i];
         if (degraded ? (sp.ExtraCount > 0 || sp.Input >= 0) : (sp.Input < 0 && sp.ExtraCount > 0))
             needSrcTex = true;
     }
-    ITexture*   srcTex = inTex;
+    ITexture*   srcTex = needPad ? nullptr : inTex;
     const float noP[4] = {0.f, 0.f, 0.f, 0.f};
+    const float padP[4] = {outRoomX, outRoomY, 0.f, 0.f};
     if (needSrcTex && !srcTex)
     {
         if (!EnsureBlurPipelines())
@@ -223,14 +225,14 @@ bool SRRenderer::RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBindi
             out.Why = "the convert pipeline of the multi pass effect could not be built";
             return false;
         }
-        if (!w.SrcCopy || w.SrcCopy->GetDesc().Width != (Uint32)curW || w.SrcCopy->GetDesc().Height != (Uint32)curH)
+        if (!w.SrcCopy || w.SrcCopy->GetDesc().Width != (Uint32)outW || w.SrcCopy->GetDesc().Height != (Uint32)outH)
         {
             w.SrcCopy.Release();
             TextureDesc td;
             td.Name      = "Sparky multi pass source copy";
             td.Type      = RESOURCE_DIM_TEX_2D;
-            td.Width     = (Uint32)curW;
-            td.Height    = (Uint32)curH;
+            td.Width     = (Uint32)outW;
+            td.Height    = (Uint32)outH;
             td.MipLevels = 1;
             td.Format    = TEX_FORMAT_RGBA16_FLOAT;
             td.BindFlags = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
@@ -243,8 +245,8 @@ bool SRRenderer::RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBindi
                 return false;
             }
         }
-        const float p1[4] = {(float)curW, (float)curH, (float)curW, (float)curH};
-        BlurRun(BlurConvertPso, inSrb, cb, w.SrcCopy.RawPtr(), curW, curH, inLayout, inHd, alpha, noP, p1);
+        const float p1[4] = {(float)outW, (float)outH, (float)outW, (float)outH};
+        BlurRun(BlurConvertPso, inSrb, cb, w.SrcCopy.RawPtr(), outW, outH, inLayout, inHd, alpha, needPad ? padP : noP, p1);
         srcTex = w.SrcCopy.RawPtr();
     }
 
@@ -294,7 +296,7 @@ bool SRRenderer::RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBindi
             for (int k = 0; k < sp.ExtraCount; ++k)
                 ex[k] = w.Tex[sp.Extra[k]].RawPtr();
         }
-        const bool              direct = in == nullptr && sp.ExtraCount == 0; // reads the node's input binding as it is
+        const bool              direct = !needPad && in == nullptr && sp.ExtraCount == 0; // reads the node's input binding as it is
         IShaderResourceBinding* srb    = nullptr;
         IBuffer*                cbuf   = cb;
         float                   layout = inLayout, hd = inHd, alp = alpha;
@@ -338,12 +340,12 @@ bool SRRenderer::RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBindi
             FillAuxConsts(*c, d);
             c->FxIn[0]  = d.FxTime;
             c->FxIn[1]  = d.FxAspect;
-            c->FxIn[2]  = inRoomX;
-            c->FxIn[3]  = inRoomY;
-            c->Trans[0] = inRoomX;
-            c->Trans[1] = inRoomY;
-            c->Trans[2] = 1.f / (float)w.W[i];
-            c->Trans[3] = 1.f / (float)w.H[i];
+            c->FxIn[2]  = outRoomX;
+            c->FxIn[3]  = outRoomY;
+            c->Trans[0] = outRoomX;
+            c->Trans[1] = outRoomY;
+            c->Trans[2] = (1.f + 2.f * outRoomX) / (float)w.W[i];
+            c->Trans[3] = (1.f + 2.f * outRoomY) / (float)w.H[i];
             for (int f = 0; f < kFxFloats; ++f)
                 c->FxP[0][f] = d.FxParams[fx][f];
             if (d.FxMasks)
@@ -354,6 +356,10 @@ bool SRRenderer::RunMultiPassNode(const DrawCmd& d, int fx, IShaderResourceBindi
             }
         }
         Ctx->SetPipelineState(pso[(size_t)i]);
+        {
+            const int oneFx = fx; // this pass runs one effect, in slot 0
+            UploadFxExt(d, &oneFx, 1);
+        }
         const bool thirdExtra = !direct && sp.ExtraCount >= 3;
         if (usesAux)
             BindDrawAux(srb, d); // the depth / matte picture of this draw (no-op without)

@@ -370,15 +370,13 @@ internal static class McpAudio
         if (!canRun)
             return McpResult.Error(preErr!);
 
-        string pythonExe = Environment.GetEnvironmentVariable("SPARKY_QWEN_TTS_PYTHON")
-            ?? @"C:\Users\PC\Desktop\TTS\qwen3-tts\.venv\Scripts\python.exe";
-        string scriptPath = Environment.GetEnvironmentVariable("SPARKY_QWEN_TTS_SCRIPT")
-            ?? @"C:\Users\PC\Desktop\TTS\qwen3-tts\design_voice.py";
+        string? pythonExe = Environment.GetEnvironmentVariable("SPARKY_QWEN_TTS_PYTHON");
+        string? scriptPath = Environment.GetEnvironmentVariable("SPARKY_QWEN_TTS_SCRIPT");
 
-        if (!File.Exists(pythonExe))
-            return McpResult.Error($"Qwen3-TTS Python executable not found at '{pythonExe}'.");
-        if (!File.Exists(scriptPath))
-            return McpResult.Error($"Qwen3-TTS design script not found at '{scriptPath}'.");
+        if (string.IsNullOrWhiteSpace(pythonExe) || !File.Exists(pythonExe))
+            return McpResult.Error("Qwen3-TTS Python executable not configured or not found. Set SPARKY_QWEN_TTS_PYTHON.");
+        if (string.IsNullOrWhiteSpace(scriptPath) || !File.Exists(scriptPath))
+            return McpResult.Error("Qwen3-TTS design script not configured or not found. Set SPARKY_QWEN_TTS_SCRIPT.");
 
         string tempWav = Path.Combine(AiPanelUi.WorkTempFolder(), $"mcp_voicedesign_{Guid.NewGuid():N}.wav");
         try
@@ -391,6 +389,7 @@ internal static class McpAudio
                 RedirectStandardError = true,
                 CreateNoWindow = true,
             };
+            GpuCatalog.ApplyAiGpu(psi); // Settings > Graphics > AI GPU
             psi.ArgumentList.Add(scriptPath);
             psi.ArgumentList.Add("--instruct");
             psi.ArgumentList.Add(instruct);

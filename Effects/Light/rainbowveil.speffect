@@ -1,0 +1,15 @@
+{
+  "id": "rainbowveil",
+  "name": "Prismatic Rainbow Veil",
+  "description": "Silky photographer's prism-held-over-lens spectral light leak drifting softly across the frame.",
+  "category": "Light",
+  "shader": "rainbowveil.hlsl",
+  "params": [
+    { "name": "Intensity", "default": 75,  "min": 0,   "max": 200, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Scale",     "default": 2.5, "min": 0.8, "max": 8.0, "step": 0.2, "decimals": 1 },
+    { "name": "Speed",     "default": 45,  "min": 0,   "max": 200, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Angle",     "default": 28,  "min": -90, "max": 90,  "step": 1,   "unit": "°", "decimals": 0 },
+    { "name": "Spread",    "default": 65,  "min": 15,  "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Warmth",    "default": 25,  "min": -50, "max": 50,  "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

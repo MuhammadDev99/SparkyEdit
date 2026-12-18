@@ -50,7 +50,9 @@ internal sealed class AudioEngine : IDisposable
     private readonly object _sync = new();
     private WasapiOut? _out;
     private IWavePosition? _position;
+    private NativeAudioOutput? _nativeOut;
     private volatile bool _deviceLost;
+    private string _openedDeviceName = string.Empty;
 
     // ---- guarded by _sync (the audio thread renders under the same lock) ----
     private AudioPlan _plan = AudioPlan.Empty;
@@ -75,12 +77,51 @@ internal sealed class AudioEngine : IDisposable
     private AudioEngine()
     {
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Dispose();
+        SparkyEdit.Features.SettingsStore.Instance.Changed += s =>
+        {
+            string preferred = s.AudioOutputDevice ?? string.Empty;
+            if (preferred != _openedDeviceName)
+            {
+                _deviceLost = true;
+                bool idle;
+                lock (_sync)
+                    idle = !_playing;
+                if (idle)
+                    CloseDevice();
+            }
+        };
     }
 
     /// <summary>Opens the audio device if needed. False when there is none (playback then falls back to a wall clock without sound).</summary>
     public bool EnsureOpen()
     {
-        if (_out != null && !_deviceLost)
+        string preferred = SparkyEdit.Features.SettingsStore.Instance.Current.AudioOutputDevice ?? string.Empty;
+        bool deviceChanged = preferred != _openedDeviceName;
+
+        if (!OperatingSystem.IsWindows())
+        {
+            if (_nativeOut != null && !_deviceLost && !deviceChanged)
+                return true;
+            CloseDevice();
+            try
+            {
+                _deviceLost = false;
+                string? devName = string.IsNullOrEmpty(preferred) ? null : preferred;
+                var nativeOut = new NativeAudioOutput(devName, SampleRate, 2, LatencyMs, OnNativeRender);
+                nativeOut.Start();
+                _nativeOut = nativeOut;
+                _openedDeviceName = preferred;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Audio device could not be opened: " + ex.Message);
+                CloseDevice();
+                return false;
+            }
+        }
+
+        if (_out != null && !_deviceLost && !deviceChanged)
             return true;
 
         CloseDevice();
@@ -88,7 +129,30 @@ internal sealed class AudioEngine : IDisposable
         {
             _deviceLost = false;
             Pump pump = new(this);
-            WasapiOut device = new(AudioClientShareMode.Shared, true, LatencyMs);
+            WasapiOut device;
+            if (!string.IsNullOrEmpty(preferred))
+            {
+                MMDevice? chosen = null;
+                using (var enumerator = new MMDeviceEnumerator())
+                {
+                    foreach (MMDevice d in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+                    {
+                        if (string.Equals(d.FriendlyName, preferred, StringComparison.Ordinal))
+                        {
+                            chosen = d;
+                            break;
+                        }
+                        d.Dispose();
+                    }
+                }
+                device = chosen != null
+                    ? new WasapiOut(chosen, AudioClientShareMode.Shared, true, LatencyMs)
+                    : new WasapiOut(AudioClientShareMode.Shared, true, LatencyMs);
+            }
+            else
+            {
+                device = new WasapiOut(AudioClientShareMode.Shared, true, LatencyMs);
+            }
             device.PlaybackStopped += (_, e) =>
             {
                 if (e.Exception != null)
@@ -98,6 +162,7 @@ internal sealed class AudioEngine : IDisposable
             device.Play();
             _out = device;
             _position = device as IWavePosition;
+            _openedDeviceName = preferred;
             return true;
         }
         catch (Exception ex)
@@ -114,7 +179,18 @@ internal sealed class AudioEngine : IDisposable
         _out = null;
         _position = null;
         try { device?.Dispose(); } catch { /* the device may already be gone */ }
+        NativeAudioOutput? nativeOut = _nativeOut;
+        _nativeOut = null;
+        try { nativeOut?.Dispose(); } catch { }
+        lock (_sync)
+        {
+            _writtenFrames = 0;
+            _lastRaw = -1;
+            _smoothValid = false;
+        }
     }
+
+    private bool IsDeviceReady => (_out != null || _nativeOut != null) && !_deviceLost;
 
     /// <summary>Hands over a new plan (after an edit, or before playing). Safe while playing.</summary>
     public void SetPlan(AudioPlan plan)
@@ -144,7 +220,7 @@ internal sealed class AudioEngine : IDisposable
     /// </summary>
     public void Scrub(double timelineSeconds, int direction, int frames)
     {
-        if (_out == null || _deviceLost)
+        if (!IsDeviceReady)
             return;
 
         lock (_sync)
@@ -195,7 +271,7 @@ internal sealed class AudioEngine : IDisposable
     /// <summary>Starts (or re-anchors after a seek) audio at the given timeline time. The clock reads that time once it is heard.</summary>
     public bool Start(double timelineSeconds)
     {
-        if (_out == null || _deviceLost)
+        if (!IsDeviceReady)
             return false;
 
         // The 3D speakers (live GPU streams) restart at this point first, and the first hops are waited for (<= ~200 ms), so the speaker does not start silent. Not under the lock: the audio thread keeps going meanwhile.
@@ -274,7 +350,7 @@ internal sealed class AudioEngine : IDisposable
     public bool TryGetClock(out double timelineSeconds)
     {
         timelineSeconds = 0.0;
-        if (_out == null || _deviceLost)
+        if (!IsDeviceReady)
             return false;
 
         double raw = DevicePlayedSeconds();
@@ -285,7 +361,7 @@ internal sealed class AudioEngine : IDisposable
             if (!_playing)
                 return false;
 
-            if (_position != null)
+            if (_position != null || _nativeOut != null)
             {
                 if (raw != _lastRaw)
                 {
@@ -323,8 +399,24 @@ internal sealed class AudioEngine : IDisposable
         }
     }
 
+    private unsafe void OnNativeRender(IntPtr dstPtr, int frames)
+    {
+        if (frames <= 0 || dstPtr == IntPtr.Zero)
+            return;
+        var span = new Span<float>((void*)dstPtr, frames * 2);
+        span.Clear();
+        lock (_sync)
+        {
+            Render(span, frames);
+            _writtenFrames += frames;
+        }
+    }
+
     private double DevicePlayedSeconds()
     {
+        if (_nativeOut != null)
+            return _nativeOut.PlayedFrames / (double)SampleRate;
+
         IWavePosition? position = _position;
         if (position != null)
         {

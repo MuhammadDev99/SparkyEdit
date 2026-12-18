@@ -2,7 +2,7 @@ namespace SparkyEdit.Features;
 
 using System;
 
-/// <summary>Stable package IDs matching SparkyEdit's 6 optional local AI workers.</summary>
+/// <summary>Stable package IDs matching SparkyEdit's 7 optional local AI workers.</summary>
 public static class AiPackageId
 {
     public const string Roto = "roto";
@@ -11,6 +11,7 @@ public static class AiPackageId
     public const string Tts = "tts";
     public const string Transcribe = "transcribe";
     public const string ImageGen = "image-gen";
+    public const string SlowMo = "slow-mo";
 }
 
 /// <summary>PyTorch wheel index selected automatically from local GPU hardware and driver version.</summary>
@@ -55,7 +56,6 @@ public sealed record AiHardwareInfo(
     double VramGb,
     double DriverVersion,
     double ComputeCap,
-    bool HasVcRuntime,
     AiComputeProfile Profile);
 
 public sealed record AiCompatInfo(
@@ -91,7 +91,9 @@ public sealed record AiPackageSpec(
     AiWeightTarget[] Weights,
     string SmokeTestCode,
     string[] RequiredFiles,
-    bool UsesRepoDir);
+    bool UsesRepoDir,
+    string? GatedRepoId = null,
+    string? PostInstallCode = null);
 
 public sealed record AiInstallReceipt
 {

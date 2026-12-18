@@ -1,0 +1,62 @@
+{
+  "id": "anamorphicblur",
+  "name": "Anamorphic Oval Bokeh",
+  "description": "Vertically stretched elliptical bokeh emulating 2x anamorphic cinema lenses in linear HDR.",
+  "category": "Blur",
+  "shader": "anamorphicblur.hlsl",
+  "passes": [
+    {
+      "name": "bokeh",
+      "entry": "Bokeh",
+      "scale": 0.5,
+      "input": "source"
+    },
+    {
+      "name": "final",
+      "entry": "Final",
+      "scale": 1.0,
+      "input": "source",
+      "extra": [
+        "bokeh"
+      ]
+    }
+  ],
+  "params": [
+    {
+      "name": "Radius",
+      "default": 14.0,
+      "min": 1.0,
+      "max": 35.0,
+      "step": 0.5,
+      "unit": "px",
+      "decimals": 1
+    },
+    {
+      "name": "Squeeze",
+      "default": 2.2,
+      "min": 1.0,
+      "max": 4.0,
+      "step": 0.1,
+      "unit": "x",
+      "decimals": 1
+    },
+    {
+      "name": "Highlight Boost",
+      "default": 85,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

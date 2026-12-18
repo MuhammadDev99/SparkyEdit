@@ -1,0 +1,15 @@
+{
+  "id": "opart",
+  "name": "Kinetic Op-Art Illusion",
+  "description": "1960s Bridget Riley optical-illusion undulating wave stripes modulated by image luminance.",
+  "category": "Stylize",
+  "shader": "opart.hlsl",
+  "params": [
+    { "name": "Color 1",   "type": "color", "default": [0.04, 0.04, 0.06, 1.0] },
+    { "name": "Color 2",   "type": "color", "default": [0.96, 0.96, 0.94, 1.0] },
+    { "name": "Frequency", "default": 38,  "min": 8, "max": 120, "step": 1, "decimals": 0 },
+    { "name": "Warp",      "default": 75,  "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",     "default": 45,  "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",       "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

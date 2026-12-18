@@ -1,0 +1,36 @@
+{
+  "id": "ektar",
+  "name": "Ektar Print",
+  "description": "Punchy warm negative print emulation with clean skin tones and sunlit reds.",
+  "category": "Color",
+  "shader": "ektar.hlsl",
+  "params": [
+    {
+      "name": "Warmth",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Punch",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Print Fade",
+      "default": 10,
+      "min": 0,
+      "max": 50,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

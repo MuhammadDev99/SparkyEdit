@@ -138,7 +138,7 @@ public static class ParticleTexturePickerWindow
         var browse = new Button { Content = "Browse..." };
         browse.Click += async (_, _) =>
         {
-            IReadOnlyList<IStorageFile> files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            IReadOnlyList<IStorageFile> files = await window.StorageProvider.OpenFilePickerSafeAsync(new FilePickerOpenOptions
             {
                 Title = "Particle texture",
                 AllowMultiple = false,

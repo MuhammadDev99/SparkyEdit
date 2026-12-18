@@ -7,11 +7,16 @@ Copy the contents of this zip over your source tree (it adds `Features/Mcp/`, `t
 Nothing else changes: it uses Newtonsoft.Json and `System.Net.HttpListener`, both already available.
 
 ## Run
-    SparkyEdit.exe                       MCP server + input tools enabled by default on http://127.0.0.1:47600/mcp
+    SparkyEdit.exe                       MCP server + input tools enabled by default on http://127.0.0.1:47600/mcp (Simple 10-tool mode)
+    SparkyEdit.exe --mcp-mode=full       expose all 54 legacy granular tools (or SPARKY_MCP_MODE=full)
+    SparkyEdit.exe --mcp-allow-code      enable opt-in Python/Node clip scripts (or SPARKY_MCP_ALLOW_CODE=1)
     SparkyEdit.exe --no-mcp              disable the MCP server
     SparkyEdit.exe --no-mcp-input        disable mouse / keyboard tools
     --mcp-port=N                         another port
     SPARKY_MCP_TOKEN=secret              (environment) require "Authorization: Bearer secret"
+
+### Simple Mode (default — 10 generic tools)
+By default SparkyEdit exposes 11 generic, file-first tools (`state`, `import`, `place`, `preview`, `listen`, `create_visual`, `create_audio`, `script`, `roto`, `undo`, `export`). AI agents get `projectDir` from `state`, write real C++/Python/Rust/Node/HLSL/GLSL/FFmpeg generators directly into `<projectDir>/gen/` or `<projectDir>/fx/`, and use `import` to load or hot-reload media and shaders in-place. Pass `--mcp-mode=full` to expose every granular tool below.
 
 Environment variables work too: SPARKY_MCP=0, SPARKY_MCP_PORT, SPARKY_MCP_INPUT=0.
 A project must be open in the editor (the startup window has to be passed first).
@@ -52,7 +57,7 @@ Check it: `python tools/mcp_smoke_test.py` (add `--edit` to also run a script, s
 - Input tools only act after the editor really has the focus; Alt+F4 is refused; they never touch other programs' windows.
 
 ## What an AI cannot do through MCP (and the documented workaround)
-- Roto / smart brush, the Record panel, the speed-curve editor, masks on built-in effects: panel-only, no script call. The guides tell the AI to use the hands tools or to tell the user, and never to pretend. (Particles, adjustment layers, nesting, part-of-text styling and masks on shader effects are scriptable: `AddParticle`, `AddAdjustment`, `Nest`/`UnNest`, `StyleText`, `mask.*`.)
+- Roto / smart brush, the Record panel, the speed-curve editor, masks on built-in effects: panel-only, no script call. The guides tell the AI to use the hands tools or to tell the user, and never to pretend. (Particles, adjustment layers, nesting, part-of-text styling, masks on shader effects and shared transforms are scriptable: `AddParticle`, `AddAdjustment`, `Nest`/`UnNest`, `StyleText`, `mask.*`, `Sparky.SharedTransforms`; the viewer's "Edit group" handle is panel-only.)
 - Use a font installed in the same session (the Text tool lists fonts at start; restart SparkyEdit).
 - Choose export folders or read arbitrary files (fixed folders; `Sparky.Assets.Import(path)` for user files).
 If you add a script API or tool for any of these, add it to `Features/Panels/ScriptPanel/Docs/ScriptGuide.md` (and `ScriptGuide.cs`, same text) and to `Features/Mcp/McpGuide.cs`.

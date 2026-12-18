@@ -462,11 +462,16 @@ inline uint64_t NowNs()
 inline bool DetailOn()
 {
     static const bool on = [] {
+#ifdef _WIN32
         char   buf[16] = {};
         size_t n       = 0;
         if (getenv_s(&n, buf, sizeof(buf), "SPARKYEDIT_SHADOW_PERF_DETAIL") != 0 || n == 0)
             return true;
         return std::atoi(buf) != 0;
+#else
+        const char* v = std::getenv("SPARKYEDIT_SHADOW_PERF_DETAIL");
+        return (!v || !*v) ? true : (std::atoi(v) != 0);
+#endif
     }();
     return on;
 }

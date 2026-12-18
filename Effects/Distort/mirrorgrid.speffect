@@ -1,0 +1,16 @@
+{
+  "id": "mirrorgrid",
+  "name": "Mirror Wall Grid",
+  "description": "Splits the frame into beveled mirror glass tiles with independent tile offsets, zoom, and subtle animated sway.",
+  "category": "Distort",
+  "shader": "mirrorgrid.hlsl",
+  "params": [
+    { "name": "Columns",   "default": 6,   "min": 2,  "max": 20,  "step": 1, "decimals": 0 },
+    { "name": "Offset",    "default": 45,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Tile Zoom", "default": 115, "min": 80, "max": 180, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Bevel",     "default": 50,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Gap",       "default": 8,   "min": 0,  "max": 35,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Animate",   "default": 30,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",       "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

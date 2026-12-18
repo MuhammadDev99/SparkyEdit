@@ -1,0 +1,36 @@
+{
+  "id": "ambernoir",
+  "name": "Amber Noir",
+  "description": "Dark moody noir grade with deep obsidian shadows and molten amber highlights.",
+  "category": "Color",
+  "shader": "ambernoir.hlsl",
+  "params": [
+    {
+      "name": "Shadow Crush",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Amber Mix",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Original Color",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

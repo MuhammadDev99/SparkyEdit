@@ -1,4 +1,5 @@
-﻿using Avalonia.Controls;
+﻿using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -6,6 +7,7 @@ using SparkyEdit.Features;
 using SparkyEdit.Themes;
 using SparkyEdit.TimelinePanel;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace SparkyEdit;
@@ -17,17 +19,65 @@ public class MainWindow : Window
     private bool _exitingFromTray;
     private bool _promptingDownloadClose;
     private bool _thumbnailDone;
+    private DockWorkspaceManager? _workspace;
 
-    private static void OpenSceneViewer()
+    /// <summary>Puts the editor window where it was when it closed last time (the screen included), if that place is still on a screen.</summary>
+    private void RestoreWindowPlace()
     {
-        if (OperatingSystem.IsWindows())
+        string[] parts = SettingsStore.Instance.Current.MainWindowPlace.Split(',');
+        if (parts.Length != 5
+            || !int.TryParse(parts[0], out int x) || !int.TryParse(parts[1], out int y)
+            || !int.TryParse(parts[2], out int w) || !int.TryParse(parts[3], out int h) || w < 400 || h < 300)
+            return;
+
+        bool maximized = parts[4] == "1";
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Position = new PixelPoint(x, y);
+        Width = w;
+        Height = h;
+
+        Opened += (_, _) =>
+        {
+            // The screen may be gone since (a monitor unplugged): then the system places the window
+            var strip = new PixelRect(Position.X, Position.Y, Math.Max(1, w), 40);
+            bool onScreen = Screens.All.Any(sc => sc.WorkingArea.Intersect(strip) is { Width: >= 100, Height: >= 20 });
+            if (!onScreen)
+            {
+                WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                if (Screens.Primary is { } primary)
+                    Position = new PixelPoint(primary.WorkingArea.X + 60, primary.WorkingArea.Y + 60);
+                return;
+            }
+            if (Position.X != x || Position.Y != y)
+                Position = new PixelPoint(x, y); // asked again: the window manager may have placed it by itself
+            if (maximized)
+                WindowState = WindowState.Maximized;
+        };
+    }
+
+    private void SaveWindowPlace()
+    {
+        if (WindowState == WindowState.Minimized || ClientSize.Width < 400 || ClientSize.Height < 300)
+            return;
+        string place = $"{Position.X},{Position.Y},{(int)ClientSize.Width},{(int)ClientSize.Height},{(WindowState == WindowState.Maximized ? 1 : 0)}";
+        SettingsStore.Instance.Update(s => s with { MainWindowPlace = place });
+    }
+
+    private void OpenSceneViewer()
+    {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
+            return;
+        if (_workspace != null)
+            // Toggle, the same as the TopBar button (the Scene Viewer renders by itself, so closing it is the way to see what the Viewer alone costs)
+            _workspace.TogglePanel(DockPresets.SceneViewerId);
+        else
             SparkyEdit.SceneViewerPanel.SceneViewerWindow.Instance.Show();
     }
 
     private static void OpenExport()
     {
         global::SparkyEdit.AssetPanel.TextStyleTarget.Clear(); // a marked word is a helper of the Text Style tab, never part of an export
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
             SparkyEdit.Features.ExportWindow.Instance.Show();
     }
 
@@ -38,6 +88,7 @@ public class MainWindow : Window
         Width = 1280;
         Height = 720;
         Background = ThemeColors.Neutral[0];
+        RestoreWindowPlace();
 
         // Settings are already loaded by AppLauncher (the startup window needs them first); they are saved on exit
         AutoSaver.Instance.Start();
@@ -47,8 +98,11 @@ public class MainWindow : Window
         Opened += (_, _) => SparkyLogger.ShowWindow();
 #endif
 
-        // Scene Viewer: its own window (the editor has no room for it); opened with the editor, reopened with the button / Ctrl+Shift+V
-        Opened += (_, _) => OpenSceneViewer();
+        // Dev harness (SPARKYEDIT_DEV=1 only): runs a benchmark by itself when SPARKYEDIT_DEV_AUTORUN is set
+        if (SparkyEdit.Dev.DevPanel.IsEnabled)
+            Opened += (_, _) => SparkyEdit.Dev.DevPanel.AutoRunIfRequested(this);
+
+        // Scene Viewer: opened on demand (Ctrl+Shift+V or TopBar), or automatically when included in the active workspace preset
 
         // Closing: unsaved project changes and active AI downloads are checked first, then the thumbnail and settings are flushed
         Closing += (_, e) =>
@@ -57,6 +111,10 @@ public class MainWindow : Window
             {
                 AiModels.AiModelsWindow.Instance.Close();
                 SettingsWindow.Instance.Close();
+                SaveWindowPlace();
+                _workspace?.SaveLayout();
+                _workspace?.Shutdown();
+                SaveService.Instance.OnCleanShutdown();
                 FlushAllSettings();
                 return;
             }
@@ -85,7 +143,17 @@ public class MainWindow : Window
             }
             AiModels.AiModelsWindow.Instance.Close();
             SettingsWindow.Instance.Close();
+            SaveWindowPlace();
+            _workspace?.SaveLayout();
+            _workspace?.Shutdown();
+            SaveService.Instance.OnCleanShutdown();
             FlushAllSettings();
+        };
+
+        Closed += (_, _) =>
+        {
+            if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+                desktop.Shutdown();
         };
 
         // Title: "name* - SparkyEdit" (the star = unsaved changes)
@@ -94,22 +162,14 @@ public class MainWindow : Window
 
         var mainLayout = new Grid
         {
-            RowDefinitions = new RowDefinitions("6*, 4*")
-        };
-
-        // Top 60%: Viewer / Bins Placeholder
-        var topArea = new Border
-        {
-            Background = ThemeColors.Neutral[1],
-            BorderBrush = ThemeColors.Neutral[3],
-            BorderThickness = new Avalonia.Thickness(0, 0, 0, 1),
+            RowDefinitions = new RowDefinitions("Auto, *")
         };
 
         // The viewer is a native (GPU) window that always covers Avalonia controls drawn over it, so the icon bar (TopBar) gets its own strip above the whole top area
         var previewMonitor = new SparkyEdit.ViewerPanel.CameraViewerWindow();
         var previewArea = new Grid { Children = { previewMonitor } };
 
-        // Left: asset panel (drag the splitter to resize). Right: preview monitor.
+        // Asset panel <-> timeline: the panel only raises events / asks questions, the timeline side does the editing
         var assetPanel = new AssetPanel.AssetPanelControl();
 
         // Asset panel <-> timeline: the panel only raises events / asks questions, the timeline side does the editing
@@ -122,19 +182,8 @@ public class MainWindow : Window
 
         // Sketchfab window -> asset panel: a finished download goes through the normal import (zip unpacking, duplicate check, progress card)
         SketchfabWindow.Instance.ImportHandler = assetPanel.ImportAsync;
-        var topGrid = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(430, GridUnitType.Pixel) { MinWidth = 280 },
-                new ColumnDefinition(4, GridUnitType.Pixel),
-                new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 200 },
-            },
-        };
-        // The bar between the left panels and the viewer (sets the column width from the pointer's place: no jitter next to the native viewer window)
-        var splitter = new ColumnSplitter(topGrid, sizedColumn: 0, otherColumn: 2) { Width = 4, Background = ThemeColors.Neutral[3] };
 
-        // Effect controls: a tab beside the asset panel (same column, so nothing overlaps the native viewer)
+        // Effect controls: a dock panel of its own (docked, so nothing overlaps the native viewer)
         var effectControls = new global::SparkyEdit.EffectControlsPanel.EffectControlsPanelControl(
             global::SparkyEdit.TimelinePanel.Features.EffectCommands.Instance
         );
@@ -150,9 +199,16 @@ public class MainWindow : Window
         var textStyle = new global::SparkyEdit.AssetPanel.TextStylePanelControl();
         // Particles: smoke, clouds, gas, steam. A new emitter goes through the asset panel's own import, so it is a normal asset
         var particlePanel = new global::SparkyEdit.ParticlePanel.ParticlePanelControl(paths => assetPanel.ImportAsync(paths));
+        // Custom Elements: ready-made animated elements (time counter, procedural tree, fireworks), each one a custom clip imported through the asset panel
+        var customElementsPanel = new global::SparkyEdit.CustomElementsPanel.CustomElementsPanelControl(paths => assetPanel.ImportAsync(paths));
+        var materialsPanel = new global::SparkyEdit.MaterialsPanel.MaterialsPanelControl(
+            onMaterialEdited: id => assetPanel.RefreshCardThumbnail(id),
+            onMaterialCreated: id => assetPanel.SelectAsset(id),
+            importImageAsync: path => assetPanel.ImportAsync([path]));
+        assetPanel.SelectionChanged += assets => materialsPanel.SetSelectedAssets(assets);
         var scriptPanel = new global::SparkyEdit.ScriptPanel.ScriptPanelControl();
         // Record: record a microphone, keep the channel you want, add it to the assets
-        var recordPanel = OperatingSystem.IsWindows() ? (Control)new global::SparkyEdit.RecordPanel.RecordPanelControl() : new Border();
+        var recordPanel = (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) ? (Control)new global::SparkyEdit.RecordPanel.RecordPanelControl() : new Border();
         // Track: follow a point of a video clip (a logo ...) and pin another clip to it
         var trackPanel = new global::SparkyEdit.TrackPanel.TrackPanelControl();
         // Rotoscoping: keyframed vector/spline alpha cutout masks on the selected clip
@@ -171,38 +227,56 @@ public class MainWindow : Window
         var depthPanel = new global::SparkyEdit.DepthPanel.DepthPanelControl();
         // Vocal Isolator: Inworld Voice Isolator splits audio clips into Vocals and Noise stems
         var vocalIsolatorPanel = new global::SparkyEdit.VocalIsolatorPanel.VocalIsolatorPanelControl();
-        var leftHost = new global::SparkyEdit.EffectControlsPanel.LeftPanelHost(assetPanel, effectsPanel, effectControls, transitionsPanel, transitionControls, textStyle, particlePanel, scriptPanel, recordPanel, trackPanel, rotoPanel, ttsPanel, transcribePanel, imageGenPanel, fontsPanel, silencePanel, depthPanel, vocalIsolatorPanel);
+        // AI Slow-Mo: RIFE v4.6 frame interpolation for Speed Ramp clips
+        var slowMoPanel = new global::SparkyEdit.SlowMoPanel.SlowMoPanelControl();
+        // One long-lived control per tool panel; each is registered below as a dock panel of its own
+        var toolControls = new System.Collections.Generic.Dictionary<global::SparkyEdit.EffectControlsPanel.LeftPanelTab, Control>
+        {
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Assets] = assetPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.EffectsLibrary] = effectsPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Effects] = effectControls,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Transitions] = transitionsPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.TransitionControls] = transitionControls,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.TextStyle] = textStyle,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Particles] = particlePanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.CustomElements] = customElementsPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Materials] = materialsPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Script] = scriptPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Record] = recordPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Track] = trackPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Roto] = rotoPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Tts] = ttsPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Transcribe] = transcribePanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.ImageGen] = imageGenPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Fonts] = fontsPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Silence] = silencePanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.DepthGen] = depthPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.VocalIsolator] = vocalIsolatorPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.SlowMo] = slowMoPanel,
+        };
 
         // An SRT card of the Assets panel (double click) opens its captions in the editor of the Transcribe tab
         assetPanel.OpenCaptionsRequested += jsonPath =>
         {
-            leftHost.ShowTranscribe();
+            _workspace?.FocusOrOpenPanel(global::SparkyEdit.EffectControlsPanel.ToolPanels.IdOf(global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Transcribe));
             transcribePanel.OpenEditor(jsonPath);
         };
 
-        Grid.SetColumn(leftHost, 0);
-        Grid.SetColumn(splitter, 1);
-        Grid.SetColumn(previewArea, 2);
-        topGrid.Children.Add(leftHost);
-        topGrid.Children.Add(splitter);
-        topGrid.Children.Add(previewArea);
-        // Icon bar above both columns: the panel icons of the left cell, then Export / Sketchfab / Scene / Settings
-        var topBar = new global::SparkyEdit.Features.TopBar(leftHost, OpenExport, () => SketchfabWindow.Instance.Show(), OpenSceneViewer, () => SettingsWindow.Instance.Show(), () => global::SparkyEdit.Features.ShortcutsWindow.Instance.Show());
+        // The workspace owns the panels; it is made before the top bar, whose icons toggle them
+        var workspace = new DockWorkspaceManager(this);
+        _workspace = workspace;
+
+        // Icon bar above the workspace: one toggle per panel and window, plus Export (layouts live in Settings > General)
+        var topBar = new global::SparkyEdit.Features.TopBar(workspace, OpenExport, SparkyEdit.Dev.DevPanel.IsEnabled ? () => SparkyEdit.Dev.DevPanel.Toggle(this) : null);
         effectControls.HasEffectsChanged += has => topBar.SetDot(global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Effects, has);
         Grid.SetRow(topBar, 0);
-        Grid.SetRow(topGrid, 1);
-        topArea.Child = new Grid
-        {
-            RowDefinitions = new RowDefinitions("Auto,*"),
-            Children = { topBar, topGrid },
-        };
 
-        // Ctrl+, opens the settings from anywhere in the window (tunnel: before the timeline sees the key)
+        // Ctrl+, toggles the settings from anywhere in the window (tunnel: before the timeline sees the key)
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.OemComma && e.KeyModifiers == KeyModifiers.Control)
             {
-                SettingsWindow.Instance.Show();
+                SettingsWindow.Instance.Toggle();
                 e.Handled = true;
                 return;
             }
@@ -217,7 +291,7 @@ public class MainWindow : Window
             // Ctrl+Shift+K: the Keyboard Shortcuts window (fixed, so a bad remapping can never lock the user out of it)
             if (e.Key == Key.K && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
             {
-                global::SparkyEdit.Features.ShortcutsWindow.Instance.Show();
+                global::SparkyEdit.Features.ShortcutsWindow.Instance.Toggle();
                 e.Handled = true;
                 return;
             }
@@ -232,14 +306,22 @@ public class MainWindow : Window
 
             if (e.Key == Key.M && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
             {
-                SketchfabWindow.Instance.Show();
+                SketchfabWindow.Instance.Toggle();
                 e.Handled = true;
                 return;
             }
 
             if (e.Key == Key.F && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
             {
-                leftHost.ShowFonts();
+                _workspace?.TogglePanel(global::SparkyEdit.EffectControlsPanel.ToolPanels.IdOf(global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Fonts));
+                e.Handled = true;
+                return;
+            }
+
+            // Ctrl+Shift+0: reset layout to the default Editing workspace
+            if (e.Key == Key.D0 && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+            {
+                ResetLayout();
                 e.Handled = true;
                 return;
             }
@@ -274,11 +356,23 @@ public class MainWindow : Window
                     break;
             }
         }, RoutingStrategies.Tunnel);
-        Grid.SetRow(topArea, 0);
 
-        // Bottom 40%: Timeline Panel
         var timelinePanel = new TimelinePanelControl();
-        Grid.SetRow(timelinePanel, 1);
+
+        foreach (var info in global::SparkyEdit.EffectControlsPanel.ToolPanels.All)
+        {
+            Control control = toolControls[info.Tab];
+            workspace.Register(new DockPanelDescriptor(info.Id, info.Title, () => control, Required: false, KeepAlive: true, Group: DockPresets.ToolsGroup));
+        }
+        workspace.Register(new DockPanelDescriptor(DockPresets.ViewerId, "Viewer", () => previewArea, Required: false, KeepAlive: true));
+        workspace.Register(new DockPanelDescriptor(DockPresets.TimelineId, "Timeline", () => timelinePanel, Required: false, KeepAlive: true));
+        workspace.Register(new DockPanelDescriptor(DockPresets.SceneViewerId, "Scene Viewer", () => new SparkyEdit.SceneViewerPanel.SceneViewerPanelControl(), Required: false));
+        workspace.Register(new DockPanelDescriptor(DockPresets.ExportQueueId, "Export Queue", () => new ExportQueuePanelControl(), Required: false));
+        // A selected word stays marked only while the Text Style panel is on screen
+        string textStyleId = global::SparkyEdit.EffectControlsPanel.ToolPanels.IdOf(global::SparkyEdit.EffectControlsPanel.LeftPanelTab.TextStyle);
+        workspace.LayoutChanged += () => global::SparkyEdit.AssetPanel.TextStyleTarget.Enabled = workspace.IsPanelVisible(textStyleId);
+        workspace.LoadFromSettings();
+        Grid.SetRow(workspace.MainHost, 1);
 
         // Notification overlay: spans all rows, renders on top, transparent to hits below
         var notificationOverlay = new NotificationView
@@ -298,17 +392,19 @@ public class MainWindow : Window
         Grid.SetRow(contextMenuOverlay, 0);
         Grid.SetRowSpan(contextMenuOverlay, 2);
 
-        mainLayout.Children.Add(topArea);
-        mainLayout.Children.Add(timelinePanel);
+        mainLayout.Children.Add(topBar);
+        mainLayout.Children.Add(workspace.MainHost);
         mainLayout.Children.Add(notificationOverlay);
         mainLayout.Children.Add(contextMenuOverlay); // Must be LAST to render on top
-        Content = mainLayout;
+        Content = UiScale.Wrap(this, mainLayout); // follows the interface scale of the settings
 
         // Highest priority: while a menu is open it gets first pick of every press, drag and wheel
         InputDispatcher.Instance.Register(ContextMenuInput.Instance, priority: 200);
 
         /*Test();*/
     }
+
+    private void ResetLayout() => _workspace?.ApplyPreset("Editing");
 
     private void UpdateTitle() =>
         Title = $"{ProjectContext.Instance.Name}{(SaveService.Instance.IsDirty ? "*" : string.Empty)} - SparkyEdit";

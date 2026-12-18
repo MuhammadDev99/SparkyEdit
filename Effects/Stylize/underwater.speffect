@@ -1,0 +1,16 @@
+{
+  "id": "underwater",
+  "name": "Underwater Abyss",
+  "description": "Submerged underwater camera look with fluid refraction, animated caustic sunbeams, teal-cyan water absorption, and floating motes.",
+  "category": "Stylize",
+  "shader": "underwater.hlsl",
+  "params": [
+    { "name": "Water Tint", "type": "color", "default": [0.08, 0.62, 0.72, 1.0] },
+    { "name": "Depth Tint", "default": 65,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Wave",       "default": 35,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Caustics",   "default": 60,  "min": 0, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",      "default": 80,  "min": 0, "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Bubbles",    "default": 40,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",        "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

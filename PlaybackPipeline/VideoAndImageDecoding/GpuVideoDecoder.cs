@@ -3,6 +3,23 @@ namespace SparkyEdit.PlaybackPipeline.VideoAndImageDecoding;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
+
+/// <summary>What one open video decodes with, right now (Linux; mirrors VD_DEC_* in VideoDecoder.h).</summary>
+public enum ClipDecoderKind { Unknown = 0, NvdecDirect = 1, FfmpegCuda = 2, FfmpegVaapi = 3, Cpu = 4 }
+
+/// <summary>The live decoder of one open video. <see cref="Reason"/> says why it is not on NVDEC direct (empty when it is). <see cref="IdleMs"/>: ms since a picture was last requested from it, -1 = never.</summary>
+public readonly record struct ClipDecoderInfo(string Path, ClipDecoderKind Kind, string Reason, int IdleMs)
+{
+    public static string KindName(ClipDecoderKind k) => k switch
+    {
+        ClipDecoderKind.NvdecDirect => "NVDEC direct",
+        ClipDecoderKind.FfmpegCuda  => "FFmpeg CUDA",
+        ClipDecoderKind.FfmpegVaapi => "FFmpeg VAAPI",
+        ClipDecoderKind.Cpu         => "CPU",
+        _                           => "unknown",
+    };
+}
 
 /// <summary>Thrown when VideoDecoder.dll could not start or open a file. The message comes from the DLL.</summary>
 public sealed class GpuVideoException(string message) : Exception(message);
@@ -120,6 +137,11 @@ public sealed class GpuVideoDecoder : IDisposable
 
     private readonly object _gate = new();
     private readonly List<GpuVideoClip> _clips = [];
+    // Separate from _gate on purpose: a decode holds _gate for milliseconds, and the HUD must be able to ask "what decodes this clip" without waiting for it. Held only for a native
+    // read of a few bytes. Close / Dispose take it around vd_close / vd_destroy, so a query never touches a freed clip. Lock order: _gate, then _kindGate; never the other way.
+    private readonly object _kindGate = new();
+    private readonly List<GpuVideoClip> _kindClips = [];
+    private bool _kindUnsupported;
     private IntPtr _handle;
 
     static GpuVideoDecoder()
@@ -194,6 +216,8 @@ public sealed class GpuVideoDecoder : IDisposable
                 throw new GpuVideoException(Error());
             GpuVideoClip result = new(this, clip, path, info);
             _clips.Add(result);
+            lock (_kindGate)
+                _kindClips.Add(result);
             return result;
         }
     }
@@ -278,14 +302,52 @@ public sealed class GpuVideoDecoder : IDisposable
             vd_texture_release(texture);
     }
 
+    /// <summary>
+    /// What every open video decodes with RIGHT NOW (Linux only; empty elsewhere or when the DLL predates the call). Read from the native clip state, which is recomputed at every change
+    /// (open, NVDEC direct stopped, hardware to CPU), so this cannot say "NVDEC direct" for a clip that fell back. Never waits for a decode.
+    /// </summary>
+    public List<ClipDecoderInfo> QueryClipDecoders()
+    {
+        List<ClipDecoderInfo> list = [];
+        if (!OperatingSystem.IsLinux() || _kindUnsupported)
+            return list;
+        byte[] buf = new byte[320];
+        lock (_kindGate)
+        {
+            foreach (GpuVideoClip c in _kindClips)
+            {
+                if (c.Handle == IntPtr.Zero)
+                    continue;
+                int kind, idle;
+                try
+                {
+                    kind = vd_clip_decoder(c.Handle, buf, buf.Length, out idle);
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    _kindUnsupported = true;
+                    return [];
+                }
+                int n = Array.IndexOf(buf, (byte)0);
+                string reason = Encoding.UTF8.GetString(buf, 0, n < 0 ? buf.Length : n);
+                list.Add(new ClipDecoderInfo(c.Path, Enum.IsDefined((ClipDecoderKind)kind) ? (ClipDecoderKind)kind : ClipDecoderKind.Unknown, reason, idle));
+            }
+        }
+        return list;
+    }
+
     internal void Close(GpuVideoClip clip)
     {
         lock (_gate)
         {
             if (clip.Handle == IntPtr.Zero) return;
-            if (_handle != IntPtr.Zero)          // after Dispose the DLL already closed it
-                vd_close(clip.Handle);
-            clip.Handle = IntPtr.Zero;
+            lock (_kindGate)
+            {
+                if (_handle != IntPtr.Zero)          // after Dispose the DLL already closed it
+                    vd_close(clip.Handle);
+                clip.Handle = IntPtr.Zero;
+                _kindClips.Remove(clip);
+            }
             _clips.Remove(clip);
         }
     }
@@ -295,10 +357,14 @@ public sealed class GpuVideoDecoder : IDisposable
         lock (_gate)
         {
             if (_handle == IntPtr.Zero) return;
-            foreach (GpuVideoClip c in _clips) c.Handle = IntPtr.Zero;   // vd_destroy closes them
-            _clips.Clear();
-            vd_destroy(_handle);
-            _handle = IntPtr.Zero;
+            lock (_kindGate)
+            {
+                foreach (GpuVideoClip c in _clips) c.Handle = IntPtr.Zero;   // vd_destroy closes them
+                _clips.Clear();
+                _kindClips.Clear();
+                vd_destroy(_handle);
+                _handle = IntPtr.Zero;
+            }
         }
     }
 
@@ -346,6 +412,89 @@ public sealed class GpuVideoDecoder : IDisposable
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void vd_close(IntPtr c);
+
+    /// <summary>Linux: live decoder of one clip (VD_DEC_*). `reason` gets the text of why it is not on NVDEC direct.</summary>
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int vd_clip_decoder(IntPtr c, [Out] byte[] reason, int reasonLen, out int idleMs);
+
+    /// <summary>Linux zero copy: the NV12 picture stays in VRAM (a CUDA allocation the renderer imports through an fd). Mirrors VdDevFrame in VideoDecoder.h (72 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DevFrame
+    {
+        public double Pts;
+        public int Width, Height;
+        public double DisplayAspect;
+        public int Layout;          // 1 = NV12
+        public int Fd;              // belongs to the decoder: never close it
+        public ulong Id;            // identifies the allocation
+        public ulong Alloc, Bytes;
+        public uint Pitch, UvOffset;
+        public ulong PicId;         // changes with every picture written into the allocation
+    }
+
+    private static bool s_devEntryPoints = true;
+    private byte[]? _deviceUuid;
+    private bool _deviceUuidAsked;
+
+    /// <summary>
+    /// Linux, NVIDIA: the picture at <paramref name="seconds"/> as a VRAM picture, nothing copied to the CPU. False = no device picture possible for this clip (software decode, 10 bit,
+    /// zero copy off) or a failure: use <see cref="GetFrame"/> for the same time (it does not decode again).
+    /// </summary>
+    public bool GetDevFrame(GpuVideoClip clip, double seconds, out DevFrame frame)
+    {
+        frame = default;
+        if (!OperatingSystem.IsLinux() || !s_devEntryPoints)
+            return false;
+        lock (_gate)
+        {
+            if (_handle == IntPtr.Zero || clip.Handle == IntPtr.Zero)
+                return false;
+            try
+            {
+                int rc = vd_get_frame_dev(_handle, clip.Handle, seconds, out frame);
+                if (rc == 0)
+                    return true;
+                if (rc < 0)
+                    LastError = Error();
+            }
+            catch (EntryPointNotFoundException)
+            {
+                s_devEntryPoints = false; // an older VideoDecoder library
+            }
+            frame = default;
+            return false;
+        }
+    }
+
+    /// <summary>UUID of the GPU the decoder runs on, or null when there is no zero copy path (the renderer compares it with its own Vulkan device).</summary>
+    public byte[]? DeviceUuid
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_deviceUuidAsked || _handle == IntPtr.Zero || !OperatingSystem.IsLinux() || !s_devEntryPoints)
+                    return _deviceUuid;
+                _deviceUuidAsked = true;
+                try
+                {
+                    byte[] id = new byte[16];
+                    _deviceUuid = vd_device_uuid(_handle, id) == 0 ? id : null;
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    s_devEntryPoints = false;
+                }
+                return _deviceUuid;
+            }
+        }
+    }
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int vd_get_frame_dev(IntPtr d, IntPtr c, double seconds, out DevFrame frame);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int vd_device_uuid(IntPtr d, [Out] byte[] uuidOut);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern int vd_get_frame(IntPtr d, IntPtr c, double seconds, out GpuVideoFrame frame);

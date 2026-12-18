@@ -35,10 +35,19 @@ internal sealed class EffectSectionView : Border
     private bool _updating;
     private TextBlock? _textureName;
     private Border? _textureClear;
+    private LinkRow? _linkRow; // the Link effect's Target / Source pickers and graph
+    private readonly MatteSourceRow? _matteRow;
+    private readonly MaterialRow? _materialRow;
+    private readonly List<IControlRow> _controlRows = []; // the custom controls of the effect (EffectControl): a curve editor per "curve" control, a LUT list per "lut" control
 
     public IReadOnlyList<ParamRowView> Rows => _rowViews;
 
-    public EffectSectionView(EffectDef def, IParamEditor editor)
+    public IReadOnlyList<IControlRow> ControlRows => _controlRows;
+
+    /// <param name="onRemove">Set for a section that is not an effect of the Effects panel but can still be taken off (a shared transform): the trash button calls it.</param>
+    /// <param name="showPower">false = no on/off switch.</param>
+    /// <param name="topRow">An extra control row above the parameter rows (the pivot mode of a shared transform).</param>
+    public EffectSectionView(EffectDef def, IParamEditor editor, Action? onRemove = null, bool showPower = true, Control? topRow = null)
     {
         _def = def;
         _fx = def.Ref;
@@ -98,12 +107,13 @@ internal sealed class EffectSectionView : Border
         {
             if (!e.GetCurrentPoint(titleBox).Properties.IsLeftButtonPressed)
                 return;
-            bool collapsed = EffectControlsContext.Instance.CollapsedSections.Contains(_def.Id);
-            EffectControlsContext.Instance.SetCollapsed(_def.Id, !collapsed);
+            bool collapsed = EffectControlsContext.Instance.CollapsedSections.Contains(_def.SectionKey);
+            EffectControlsContext.Instance.SetCollapsed(_def.SectionKey, !collapsed);
             e.Handled = true;
         };
 
         _toggle = new PowerStateButton(ToggleState.On) { Margin = new Thickness(0, 0, 2, 0) };
+        _toggle.IsVisible = showPower;
         ToolTip.SetTip(_toggle, "Turn " + def.Name + " on or off");
         _toggle.StateChanged += state =>
         {
@@ -132,10 +142,16 @@ internal sealed class EffectSectionView : Border
         headerGrid.Children.Add(_reset);
 
         // An effect of the Effects panel sits only on the clips it was applied to: it can be taken off again (undo brings it back, with its values and keyframes)
-        if (def.IsApplied)
+        if (def.IsApplied || onRemove != null)
         {
-            _remove = new RemoveIconButton("Remove " + def.Name + " from the selected clips");
-            _remove.Click += () => _editor.RemoveEffect(_fx);
+            _remove = new RemoveIconButton(onRemove != null ? "Take the selected clips out of this group (they go back to their own movement)" : "Remove " + def.Name + " from the selected clips");
+            _remove.Click += () =>
+            {
+                if (onRemove != null)
+                    onRemove();
+                else
+                    _editor.RemoveEffect(_fx);
+            };
             Grid.SetColumn(_remove, 3);
             headerGrid.Children.Add(_remove);
 
@@ -180,6 +196,39 @@ internal sealed class EffectSectionView : Border
         // The Chroma Key can learn the screen from what is painted over it: Paint Background / Paint Subject buttons on top of the rows
         if (def.Id == SparkyEdit.EffectsPanel.ShaderEffectDefinition.IdPrefix + "chromakey")
             _rows.Children.Insert(0, new ChromaKeyPaintRow(_fx, editor));
+
+        // The Link effect picks its Target and Source from lists (parameters of this clip / of every clip), and draws what it does
+        if (def.Library is { IsLink: true })
+        {
+            _linkRow = new LinkRow(_fx, editor);
+            _rows.Children.Insert(0, _linkRow);
+        }
+
+        if (def.Id == EffectRegistry.Opacity.Id)
+        {
+            _matteRow = new MatteSourceRow(_fx, editor);
+            _rows.Children.Add(_matteRow);
+        }
+
+        if (def.Id == EffectRegistry.Material.Id)
+        {
+            _materialRow = new MaterialRow(_fx, editor);
+            _rows.Children.Insert(0, _materialRow);
+        }
+
+        // The custom controls the effect declares ("controls" in its .speffect) come first, in the order they are declared
+        if (def.Library is { Controls.Count: > 0 } library)
+        {
+            for (int i = library.Controls.Count - 1; i >= 0; i--)
+            {
+                Control row = global::SparkyEdit.EffectControlsPanel.ControlRows.Create(_fx, editor, library.Controls[i]);
+                _controlRows.Insert(0, (IControlRow)row);
+                _rows.Children.Insert(0, row);
+            }
+        }
+
+        if (topRow != null)
+            _rows.Children.Insert(0, topRow);
 
         var stack = new StackPanel();
         stack.Children.Add(_headerStrip);
@@ -261,7 +310,7 @@ internal sealed class EffectSectionView : Border
         {
             if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } provider)
                 return;
-            var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
+            var files = await provider.OpenFilePickerSafeAsync(new FilePickerOpenOptions
             {
                 Title = "Particle texture (smoke_4x4.png = a sprite sheet of 4 x 4 pictures)",
                 AllowMultiple = false,
@@ -291,7 +340,7 @@ internal sealed class EffectSectionView : Border
 
     public void ApplyCollapsed()
     {
-        bool collapsed = EffectControlsContext.Instance.CollapsedSections.Contains(_def.Id);
+        bool collapsed = EffectControlsContext.Instance.CollapsedSections.Contains(_def.SectionKey);
         _rows.IsVisible = !collapsed;
         _headerStrip.BorderThickness = collapsed ? new Thickness(0) : new Thickness(0, 0, 0, 1);
         _chevron.Collapsed = collapsed;
@@ -304,17 +353,21 @@ internal sealed class EffectSectionView : Border
     public void SetActiveParam(EffectRef fx, string key)
     {
         bool mine = _fx == fx;
+        foreach (IControlRow control in _controlRows)
+            control.SetActiveParam(fx, key);
         foreach (ParamRowView row in _rowViews)
             row.IsActiveParam = mine && row.Def.Key == key;
     }
 
     public void AbortScrub()
     {
+        foreach (IControlRow control in _controlRows)
+            control.AbortScrub();
         foreach (ParamRowView row in _rowViews)
             row.AbortScrub();
     }
 
-    public void Update(SectionModel section, bool readOnly)
+    public void Update(SectionModel section, bool readOnly, int localFrame = 0)
     {
         _updating = true;
         try
@@ -330,6 +383,11 @@ internal sealed class EffectSectionView : Border
         if (_remove != null)
             _remove.IsActive = !readOnly;
         RefreshTextureRow();
+        _linkRow?.Refresh();
+        _matteRow?.Refresh();
+        _materialRow?.Refresh();
+        foreach (IControlRow control in _controlRows)
+            control.Update(section, localFrame, readOnly);
         _reset.CanReset = section.IsModified && !readOnly;
         _reset.CanDelete = section.HasKeys && !readOnly;
         bool effectOn = section.Enabled != ToggleState.Off;

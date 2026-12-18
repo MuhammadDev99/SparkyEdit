@@ -1,0 +1,17 @@
+{
+  "id": "woodcut",
+  "name": "Woodcut Engraving",
+  "description": "Carved linocut and woodblock engraving: turns luminance into variable-width wavy engraving lines on textured paper.",
+  "category": "Stylize",
+  "shader": "woodcut.hlsl",
+  "params": [
+    { "name": "Ink Color",   "type": "color", "default": [0.08, 0.06, 0.05, 1.0] },
+    { "name": "Paper Color", "type": "color", "default": [0.95, 0.91, 0.82, 1.0] },
+    { "name": "Line Count",  "default": 64,  "min": 16,  "max": 180, "step": 1, "decimals": 0 },
+    { "name": "Angle",       "default": 12,  "min": -90, "max": 90,  "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Wave",        "default": 35,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",    "default": 125, "min": 50,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Paper Grain", "default": 30,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

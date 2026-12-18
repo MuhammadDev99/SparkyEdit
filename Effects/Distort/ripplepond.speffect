@@ -1,0 +1,43 @@
+{
+  "id": "ripplepond",
+  "name": "Concentric Water Ripples",
+  "description": "Expanding pebble/raindrop water ripples from a movable center with surface highlights.",
+  "category": "Distort",
+  "shader": "ripplepond.hlsl",
+  "params": [
+    {
+      "name": "Centre",
+      "type": "point",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "name": "Amplitude",
+      "default": 45,
+      "min": 0,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Frequency",
+      "default": 24,
+      "min": 4,
+      "max": 80,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Speed",
+      "default": 85,
+      "min": 0,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

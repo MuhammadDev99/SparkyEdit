@@ -1,0 +1,56 @@
+{
+  "id": "neonwash",
+  "name": "Bi-Color Studio Gels",
+  "description": "Dual opposing directional studio color gels washing across the scene.",
+  "category": "Light",
+  "shader": "neonwash.hlsl",
+  "params": [
+    {
+      "name": "Left Gel",
+      "type": "color",
+      "default": [
+        0.08,
+        0.85,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Right Gel",
+      "type": "color",
+      "default": [
+        1.0,
+        0.18,
+        0.65,
+        1.0
+      ]
+    },
+    {
+      "name": "Intensity",
+      "default": 75,
+      "min": 0,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "default": 0,
+      "min": -90,
+      "max": 90,
+      "step": 1,
+      "unit": "\u00b0",
+      "decimals": 0
+    },
+    {
+      "name": "Softness",
+      "default": 65,
+      "min": 10,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

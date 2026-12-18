@@ -1,0 +1,15 @@
+{
+  "id": "origami",
+  "name": "Origami Paper Fold",
+  "description": "Geometric folded-paper origami creases dividing the frame into alternating shaded triangular planes with facet warp.",
+  "category": "Distort",
+  "shader": "origami.hlsl",
+  "params": [
+    { "name": "Fold Count",  "default": 8,   "min": 2,   "max": 24,  "step": 1, "decimals": 0 },
+    { "name": "Fold Depth",  "default": 55,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Warp",        "default": 40,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Crease Glow", "default": 35,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Angle",       "default": 15,  "min": -90, "max": 90,  "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

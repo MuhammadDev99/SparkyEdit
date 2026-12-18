@@ -1,0 +1,14 @@
+{
+  "id": "petzval",
+  "name": "Petzval Swirly Bokeh",
+  "description": "19th-century Petzval / Helios lens emulation keeping the center sharp while tangentially swirling the outer background bokeh.",
+  "category": "Blur",
+  "shader": "petzval.hlsl",
+  "params": [
+    { "name": "Swirl Amount",    "default": 65, "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Center Sharp",    "default": 35, "min": 5,  "max": 85,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Highlight Boost", "default": 75, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Vignette",        "default": 30, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",             "default": 100,"min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

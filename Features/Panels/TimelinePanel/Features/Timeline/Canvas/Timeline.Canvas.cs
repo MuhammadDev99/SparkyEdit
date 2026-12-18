@@ -11,7 +11,6 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-[SupportedOSPlatform("windows")]
 public class VeldridTimelineCanvas : TimelineCanvas
 {
     private IntPtr _hwnd = IntPtr.Zero;
@@ -69,12 +68,26 @@ public class VeldridTimelineCanvas : TimelineCanvas
     /// </summary>
     private (uint Width, uint Height) GetNativePixelSize()
     {
-        if (_hwnd != IntPtr.Zero && GetClientRect(_hwnd, out RECT rect))
+        if (_hwnd != IntPtr.Zero)
         {
-            int w = rect.right - rect.left;
-            int h = rect.bottom - rect.top;
-            if (w > 0 && h > 0)
-                return ((uint)w, (uint)h);
+            if (OperatingSystem.IsWindows() && GetClientRect(_hwnd, out RECT rect))
+            {
+                int w = rect.right - rect.left;
+                int h = rect.bottom - rect.top;
+                if (w > 0 && h > 0)
+                    return ((uint)w, (uint)h);
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                if (_linuxPixelW > 0 && _linuxPixelH > 0)
+                    return ((uint)_linuxPixelW, (uint)_linuxPixelH);
+                if (SparkyEdit.Features.LinuxX11.TryGetWindowSize(_hwnd, out int lw, out int lh))
+                {
+                    _linuxPixelW = lw;
+                    _linuxPixelH = lh;
+                    return ((uint)lw, (uint)lh);
+                }
+            }
         }
 
         double dpi = DpiScale; // implicit float → double widening, no cast needed
@@ -92,18 +105,40 @@ public class VeldridTimelineCanvas : TimelineCanvas
         if (_renderer == null) return;
 
         var (w, h) = GetNativePixelSize();
-        if (w == _lastPixelW && h == _lastPixelH)
-            return;
-
-        _renderer.Resize(w, h);
-        _lastPixelW = w;
-        _lastPixelH = h;
+        // Linux with an oversized window: the swap chain keeps the window's size, only the visible part follows the control (no resize while a panel is dragged)
+        SparkyEdit.Features.LinuxRenderChild? child = _renderChild;
+        var (sw, sh) = child != null ? child.AllocSize : (w, h);
+        if (sw != _lastPixelW || sh != _lastPixelH)
+        {
+            long probe = SparkyEdit.Dev.DevProbe.Begin();
+            _renderer.Resize(sw, sh);
+            SparkyEdit.Dev.DevProbe.End("timeline.swapchain-resize", probe);
+            _lastPixelW = sw;
+            _lastPixelH = sh;
+        }
+        if (child != null)
+            _renderer.SetVisibleSize(w, h);
     }
 
     /// <summary>Raised after every rendered frame (viewport size, scroll offsets and layout are up to date). Drives the scrollbars.</summary>
     public event Action? Rendered;
 
     private bool _renderQueued;
+    private long _lastRenderTicks;
+    private DispatcherTimer? _paceTimer;
+    private int _linuxPixelW, _linuxPixelH;
+    private static readonly int s_linuxMaxFps = InitLinuxMaxFps();
+
+    private static int InitLinuxMaxFps()
+    {
+        if (!OperatingSystem.IsLinux())
+            return 0;
+        string? env = Environment.GetEnvironmentVariable("SPARKYEDIT_TIMELINE_MAX_FPS");
+        // 60 was a ceiling under every display: on a 144 / 165 Hz monitor the timeline (scroll, playhead, drag) ran at 60 while the rest of the window ran at the display's rate.
+        // Rendering is demand driven (Invalidate coalesces to one frame per request burst), so a high ceiling costs nothing while idle; it only stops a very fast input stream
+        // from rendering more frames than any display shows. 0 = no cap.
+        return int.TryParse(env, out int fps) && fps >= 0 ? fps : 240;
+    }
 
     /// <summary>
     /// Coalesces render requests: a single input event can call Invalidate() several times
@@ -113,11 +148,36 @@ public class VeldridTimelineCanvas : TimelineCanvas
     {
         if (_renderQueued) return;
         _renderQueued = true;
+
+        int maxFps = s_linuxMaxFps;
+        if (maxFps > 0 && _lastRenderTicks != 0)
+        {
+            double minIntervalMs = 1000.0 / maxFps;
+            double elapsedMs = System.Diagnostics.Stopwatch.GetElapsedTime(_lastRenderTicks).TotalMilliseconds;
+            double remainingMs = minIntervalMs - elapsedMs;
+            if (remainingMs >= 1.0)
+            {
+                _paceTimer ??= new DispatcherTimer(DispatcherPriority.Render);
+                _paceTimer.Interval = TimeSpan.FromMilliseconds(remainingMs);
+                _paceTimer.Tick -= OnPaceTimerTick;
+                _paceTimer.Tick += OnPaceTimerTick;
+                _paceTimer.Start();
+                return;
+            }
+        }
+
         Dispatcher.UIThread.Post(() =>
         {
             _renderQueued = false;
             RenderNow();
         }, DispatcherPriority.Render);
+    }
+
+    private void OnPaceTimerTick(object? sender, EventArgs e)
+    {
+        _paceTimer?.Stop();
+        _renderQueued = false;
+        RenderNow();
     }
 
     /// <summary>Immediate, synchronous render (used for resize so a stale frame is never shown).</summary>
@@ -126,6 +186,7 @@ public class VeldridTimelineCanvas : TimelineCanvas
         if (_hwnd == IntPtr.Zero || Bounds.Width <= 0 || Bounds.Height <= 0)
             return;
 
+        _lastRenderTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         EnsureRenderer();
         if (_renderer == null)
             return;
@@ -151,11 +212,16 @@ public class VeldridTimelineCanvas : TimelineCanvas
 
         if (_renderer == null)
         {
+            EnsureRenderChild();
+            SparkyEdit.Features.LinuxRenderChild? child = _renderChild;
+            var (sw, sh) = child != null ? child.AllocSize : (w, h);
             _renderer = new VeldridTimelineRenderer();
-            _renderer.Initialize(_hwnd, w, h, DpiScale);
+            _renderer.Initialize(child?.Xid ?? _hwnd, sw, sh, DpiScale);
             _renderer.WaveformDataLoaded += () => Dispatcher.UIThread.Post(() => Invalidate(), DispatcherPriority.Render);
-            _lastPixelW = w;
-            _lastPixelH = h;
+            if (child != null)
+                _renderer.SetVisibleSize(w, h);
+            _lastPixelW = sw;
+            _lastPixelH = sh;
         }
         else
         {
@@ -164,6 +230,56 @@ public class VeldridTimelineCanvas : TimelineCanvas
     }
 
     #region Avalonia NativeControlHost Lifecycle
+
+    private TopLevel? _linuxTopLevel;
+    private SparkyEdit.Features.LinuxRenderChild? _renderChild; // Linux: the oversized X window the swap chain presents into (see LinuxRenderChild); null = _hwnd itself
+
+    /// <summary>Linux, before the renderer exists: the window its swap chain will belong to.</summary>
+    private void EnsureRenderChild()
+    {
+        if (_renderChild != null || _renderer != null || !SparkyEdit.Features.LinuxRenderChild.Enabled || _hwnd == IntPtr.Zero || _linuxPixelW <= 0 || _linuxPixelH <= 0)
+            return;
+        (int capW, int capH) = SparkyEdit.Features.LinuxRenderChild.TopLevelPixels(this);
+        _renderChild = SparkyEdit.Features.LinuxRenderChild.Create(_hwnd, _linuxPixelW, _linuxPixelH, capW, capH, timelineDiag: true);
+    }
+    private SettleRedraw? _settle; // repairs a first frame lost while the X11 window was still settling (see SettleRedraw)
+
+    private void OnLinuxLayoutOrScaleChanged(object? sender, EventArgs e)
+    {
+        if (OperatingSystem.IsLinux() && _hwnd != IntPtr.Zero)
+        {
+            bool changed = SparkyEdit.Features.LinuxX11.SyncControlHost(this, _hwnd);
+            if (changed || _linuxPixelW <= 0 || _linuxPixelH <= 0)
+            {
+                // The size we just gave the window needs no round trip to the X server (Xwayland: to the compositor); ask it only when we never set one
+                if (SparkyEdit.Features.LinuxX11.TryGetLastHostSize(_hwnd, out int lw, out int lh)
+                    || SparkyEdit.Features.LinuxX11.TryGetWindowSize(_hwnd, out lw, out lh))
+                {
+                    _linuxPixelW = lw;
+                    _linuxPixelH = lh;
+                }
+            }
+            if (_renderChild != null && _linuxPixelW > 0 && _linuxPixelH > 0)
+            {
+                (int capW, int capH) = SparkyEdit.Features.LinuxRenderChild.TopLevelPixels(this);
+                if (_renderChild.Update(_linuxPixelW, _linuxPixelH, capW, capH))
+                    changed = true; // outgrown (or the top level shrank): the swap chain follows in RenderNow
+            }
+            if (changed)
+                _settle?.Kick(); // the window just moved / resized: the frames right after that can be lost
+
+            // The window now has its new size and _linuxPixelW/H say so: this is the one moment a frame of the new size can be drawn. Draw it now, not through Invalidate():
+            // that one waits for the frame-rate ceiling, so a panel being dragged showed every size a frame late. A renderer that does not exist yet is still created
+            // through Invalidate (see OnSizeChanged: not on an unmapped surface).
+            if (changed && _renderer != null)
+            {
+                using (SparkyEdit.Dev.Perf.PerfRecorder.Span("Timeline.ResizeRender")) // UI thread: swapchain resize + a full frame, once per layout step
+                    RenderNow();
+            }
+            else if (changed || _renderer == null)
+                Invalidate();
+        }
+    }
 
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
     {
@@ -182,12 +298,28 @@ public class VeldridTimelineCanvas : TimelineCanvas
             // The cursor can change without any mouse message (e.g. Shift pressed / released): push it to the HWND
             CursorService.Instance.CursorChanged += OnServiceCursorChanged;
         }
+        else if (OperatingSystem.IsLinux())
+        {
+            LayoutUpdated += OnLinuxLayoutOrScaleChanged;
+            _linuxTopLevel = TopLevel.GetTopLevel(this);
+            if (_linuxTopLevel != null)
+                _linuxTopLevel.ScalingChanged += OnLinuxLayoutOrScaleChanged;
+            SparkyEdit.Features.LinuxX11.SyncControlHost(this, _hwnd);
+            if (SparkyEdit.Features.LinuxX11.TryGetWindowSize(_hwnd, out int lw, out int lh))
+            {
+                _linuxPixelW = lw;
+                _linuxPixelH = lh;
+            }
+        }
 
         // The timeline is drawn on the GPU (TimelinePalette): redraw in the new colours when the light / dark theme changes
         global::SparkyEdit.Themes.ThemeColors.Changed += OnThemeChanged;
 
-        // ⚡ Trigger first render immediately once the native HWND handle is created
+        // ⚡ Trigger first render immediately once the native HWND handle is created. On Linux the window is created again every time the
+        // panel is re-parented (a dock operation) and the first frames can be drawn before it is mapped: a few more redraws repair that.
         Dispatcher.UIThread.Post(() => Invalidate(), DispatcherPriority.Loaded);
+        if (OperatingSystem.IsLinux())
+            (_settle ??= new SettleRedraw(Invalidate)).Kick();
         return handle;
     }
 
@@ -205,11 +337,29 @@ public class VeldridTimelineCanvas : TimelineCanvas
             SetWindowLongPtr(_hwnd, GWLP_WNDPROC, _prevWndProc);
             _prevWndProc = IntPtr.Zero;
         }
+        else if (OperatingSystem.IsLinux())
+        {
+            LayoutUpdated -= OnLinuxLayoutOrScaleChanged;
+            if (_linuxTopLevel != null)
+            {
+                _linuxTopLevel.ScalingChanged -= OnLinuxLayoutOrScaleChanged;
+                _linuxTopLevel = null;
+            }
+        }
 
+        _paceTimer?.Stop();
+        _paceTimer = null;
+        _settle?.Cancel();
         _renderer?.Dispose();
         _renderer = null;
+        _renderChild?.Destroy(); // after the renderer (and its swap chain) is gone
+        _renderChild = null;
+        _renderQueued = false;
         _lastPixelW = 0;
         _lastPixelH = 0;
+        _linuxPixelW = 0;
+        _linuxPixelH = 0;
+        _hwnd = IntPtr.Zero;
 
         base.DestroyNativeControlCore(control);
     }
@@ -221,8 +371,14 @@ public class VeldridTimelineCanvas : TimelineCanvas
         if (_hwnd == IntPtr.Zero || e.NewSize.Width <= 0 || e.NewSize.Height <= 0)
             return;
 
-        // RenderNow() self-syncs the swapchain to the true HWND pixel size
-        RenderNow();
+        // OnSizeChanged can fire during the initial layout pass before the native window is shown/mapped;
+        // deferring the first renderer creation via Invalidate() avoids initializing Vulkan on an unmapped surface.
+        if (_renderer == null)
+            Invalidate();
+        else if (OperatingSystem.IsLinux())
+            return; // the X window is not resized yet, so a frame drawn now is at the OLD size (a wasted frame, and a swapchain resize to nothing). OnLinuxLayoutOrScaleChanged runs right after this layout pass, resizes the window and draws the frame of the new size.
+        else
+            RenderNow();
     }
 
     #endregion
@@ -275,11 +431,14 @@ public class VeldridTimelineCanvas : TimelineCanvas
 
     private float GetDpiScale()
     {
-        if (!OperatingSystem.IsWindows() || _hwnd == IntPtr.Zero)
-            return 1.0f;
-
-        uint dpi = GetDpiForWindow(_hwnd);
-        return dpi == 0 ? 1.0f : dpi / 96.0f;
+        if (OperatingSystem.IsWindows())
+        {
+            if (_hwnd == IntPtr.Zero)
+                return 1.0f;
+            uint dpi = GetDpiForWindow(_hwnd);
+            return (dpi == 0 ? 1.0f : dpi / 96.0f) * (float)UiScale.Of(this); // x the interface scale: the layout size is in unscaled units
+        }
+        return (float)((TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0) * UiScale.Of(this));
     }
 
     private IntPtr HookWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -329,7 +488,9 @@ public class VeldridTimelineCanvas : TimelineCanvas
 
                 if (uw != _lastPixelW || uh != _lastPixelH)
                 {
+                    long probe = SparkyEdit.Dev.DevProbe.Begin();
                     _renderer.Resize(uw, uh);
+                    SparkyEdit.Dev.DevProbe.End("timeline.swapchain-resize", probe);
                     _lastPixelW = uw;
                     _lastPixelH = uh;
                 }
@@ -548,6 +709,16 @@ public class VeldridTimelineCanvas : TimelineCanvas
         {
             Timeline = new Timeline { Id = 0, Name = "Placeholder" },
         };
+
+    public void SetCaptureBackBuffer(bool enabled) => _renderer?.SetCaptureBackBuffer(enabled);
+
+    public bool TryCopyBackBuffer(ref byte[]? bgra, out int width, out int height)
+    {
+        if (_renderer != null)
+            return _renderer.TryCopyBackBuffer(ref bgra, out width, out height);
+        width = height = 0;
+        return false;
+    }
 
     #endregion
 }

@@ -14,7 +14,7 @@ What it produces (all under docs/ai/generated/):
     modules.md           every module: files, lines, languages, namespaces, biggest types
     files/<module>.md    one page per module: every file with its line count, namespace, types and one-line summary
     symbols.tsv          one line per type / method / property: GREP THIS, do not read it
-    pinvoke.md           C# [DllImport] declarations <-> native exports (SceneRenderer, VideoDecoder, AudioRT, Tracker)
+    pinvoke.md           C# [DllImport] declarations <-> native exports (SceneRenderer, VideoDecoder, AudioRT, AudioIO, Tracker)
     mcp_tools.md         every MCP tool the editor exposes: name, file:line, first sentence of its description
     content_catalog.md   every .speffect / .sptrans / .spparticle: id, category, shader, parameters
     deps.md              which module uses which (from `using` lines and qualified names)
@@ -38,8 +38,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "docs" / "ai" / "generated"
 
-SKIP_DIRS = {".git", ".vs", ".idea", "bin", "obj", "node_modules", "__pycache__", "build", "out",
+SKIP_DIRS = {".git", ".vs", ".idea", "bin", "obj", "node_modules", "__pycache__", "build", "out", "dist",
              "third_party", "thirdparty", "thirdparties", "external", "lib", "packages"}
+SKIP_FILES = {"miniaudio.h"}
 SKIP_PATH_PARTS = {("docs", "ai", "generated")}
 CODE_EXT = {".cs", ".cpp", ".h", ".hpp", ".c", ".cu", ".py", ".hlsl", ".axaml", ".vert", ".frag"}
 CONTENT_EXT = {".speffect", ".sptrans", ".spparticle"}
@@ -57,10 +58,12 @@ def discover() -> list[Path]:
     for dirpath, dirnames, filenames in os.walk(ROOT):
         dp = Path(dirpath)
         parts = dp.relative_to(ROOT).parts
-        dirnames[:] = sorted(d for d in dirnames if d.lower() not in SKIP_DIRS and not d.startswith("cmake-build"))
+        dirnames[:] = sorted(d for d in dirnames if d.lower() not in SKIP_DIRS and not d.startswith(("cmake-build", "build-")))
         if any(parts[: len(s)] == s for s in SKIP_PATH_PARTS):
             continue
         for fn in sorted(filenames):
+            if fn.lower() in SKIP_FILES:
+                continue
             found.append(dp / fn)
     return found
 
@@ -681,7 +684,7 @@ def out_pinvoke(repo: Repo) -> str:
             continue
         for m in re.finditer(r'const\s+string\s+(\w+)\s*=\s*"([^"]+)"', t):
             consts[(path, m.group(1))] = m.group(2)
-    own_dlls = {"SceneRenderer", "VideoDecoder", "AudioRT", "Tracker"}
+    own_dlls = {"SceneRenderer", "VideoDecoder", "AudioRT", "AudioIO", "Tracker"}
     def is_own(d: str) -> bool:
         return Path(d).stem.lower() in {x.lower() for x in own_dlls}
     for path, t in repo.texts.items():
@@ -876,7 +879,7 @@ def out_deps(repo: Repo) -> str:
 
 def out_selftests(repo: Repo) -> str:
     o = ["# Command-line self tests (generated)", "",
-         "`SparkyEdit.exe <flag> [args]` runs a test without opening the editor (wired in `Program.cs`). Most need no media files and no GPU.", "",
+         "`SparkyEdit <flag> [args]` (or `SparkyEdit.exe <flag> [args]` on Windows) runs a test without opening the editor (wired in `Program.cs`). Most need no media files and no GPU.", "",
          "| flag | class | file | Python reference compared against | what it checks (class summary) |", "|---|---|---|---|---|"]
     for path, t in sorted(repo.texts.items()):
         if not path.startswith("Dev/SelfTests/"):
@@ -972,7 +975,7 @@ def out_envvars(repo: Repo) -> str:
                 found[m.group(1)].append((path, i + 1, note))
     o = ["# Environment variables (generated)", "",
          "Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*` MCP, AI workers, logging). "
-         "Set them before starting SparkyEdit.exe. Format: name - first use, count; comment found next to it (if any).", ""]
+         "Set them before starting SparkyEdit / SparkyEdit.exe. Format: name - first use, count; comment found next to it (if any).", ""]
     for name in sorted(found):
         uses = found[name]
         note = next((n for (_, _, n) in uses if n), "")
@@ -990,7 +993,7 @@ Run `python tools/gen_ai_index.py --check` to see whether it is stale.
 | where is class/method X? | `grep -w X docs/ai/generated/symbols.tsv` (columns: kind, name, container, path:line, access, signature-or-summary) |
 | everything inside one module | `docs/ai/generated/files/<module with / replaced by _>.md` |
 | how big is each part, which module owns which namespace | `modules.md`, `deps.md` |
-| a native call (`SR_*`, VideoDecoder, AudioRT) from either side | `pinvoke.md` |
+| a native call (`SR_*`, VideoDecoder, AudioRT, AudioIO) from either side | `pinvoke.md` |
 | which MCP tool does X | `mcp_tools.md` |
 | which effect / transition / particle preset exists, its parameters | `content_catalog.md` |
 | how to test something without the GUI | `selftests.md` |

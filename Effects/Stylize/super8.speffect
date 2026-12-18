@@ -1,0 +1,17 @@
+{
+  "id": "super8",
+  "name": "Vintage Super-8 Film Gate",
+  "description": "1970s Kodak Super-8 home movie look with rounded film gate, sprocket hole, warm Kodachrome toning, gate weave, and grain.",
+  "category": "Stylize",
+  "shader": "super8.hlsl",
+  "params": [
+    { "name": "Gate Border", "default": 75,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Sprocket",    "type": "checkbox", "default": 1 },
+    { "name": "Warmth",      "default": 65,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Weave",       "default": 45,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grain",       "default": 50,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Dust",        "default": 40,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",       "default": 100, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

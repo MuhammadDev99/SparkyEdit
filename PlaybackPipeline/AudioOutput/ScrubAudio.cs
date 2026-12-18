@@ -45,6 +45,7 @@ internal sealed class ScrubAudio
                 _dirty = true;
         };
         SceneListener.Changed += () => _dirty = true; // the 3D listener (Scene Viewer camera) moved
+        TrackMixSignal.Changed += () => _dirty = true; // a track's gain / pan / mute / solo was changed in the Audio Mixer
     }
 
     /// <summary>Call every tick with the frame the viewer is showing (the preview frame while the needle is dragged).</summary>

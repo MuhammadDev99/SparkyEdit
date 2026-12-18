@@ -1,0 +1,13 @@
+{
+  "id": "spinblur",
+  "name": "Radial Spin Blur",
+  "description": "Circular rotational motion blur around a movable center point in linear light.",
+  "category": "Blur",
+  "shader": "spinblur.hlsl",
+  "params": [
+    { "name": "Angle", "default": 18, "min": 0, "max": 90, "step": 0.5, "unit": "°", "decimals": 1 },
+    { "name": "Samples", "default": 24, "min": 8, "max": 48, "step": 1, "decimals": 0 },
+    { "name": "Centre", "type": "point", "default": [0.5, 0.5], "min": 0.0, "max": 1.0, "step": 0.01, "decimals": 2 },
+    { "name": "Edge Mode", "type": "dropdown", "choices": ["Clamp", "Mirror", "Transparent"], "default": 0 }
+  ]
+}

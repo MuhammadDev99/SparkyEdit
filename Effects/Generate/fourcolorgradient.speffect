@@ -1,0 +1,15 @@
+{
+  "id": "fourcolorgradient",
+  "name": "4-Color Gradient",
+  "description": "Animated four-corner mesh gradient for modern motion-design backgrounds and vibrant color washes.",
+  "category": "Generate",
+  "shader": "fourcolorgradient.hlsl",
+  "params": [
+    { "name": "Top Left", "type": "color", "default": [0.98, 0.22, 0.45, 1.0] },
+    { "name": "Top Right", "type": "color", "default": [0.18, 0.72, 1.0, 1.0] },
+    { "name": "Bottom Left", "type": "color", "default": [0.42, 0.14, 0.92, 1.0] },
+    { "name": "4th Corner Hue", "default": 42, "min": 0, "max": 360, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Motion Speed", "default": 60, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Blend", "default": 85, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

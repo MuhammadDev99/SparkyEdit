@@ -1,0 +1,36 @@
+{
+  "id": "stainedwood",
+  "name": "Woodburn Relief",
+  "description": "Pyrography wood-grain relief that burns image shadows into warm organic timber rings.",
+  "category": "Stylize",
+  "shader": "stainedwood.hlsl",
+  "params": [
+    {
+      "name": "Grain Scale",
+      "default": 22,
+      "min": 6,
+      "max": 60,
+      "step": 1,
+      "unit": "",
+      "decimals": 0
+    },
+    {
+      "name": "Burn Depth",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Color Stain",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

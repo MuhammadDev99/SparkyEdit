@@ -459,6 +459,7 @@ public sealed class AssetCard : Border
         RotoItemAsset r => TimeSpan.FromSeconds(r.Roto.Seconds),
         CaptionItemAsset c => TimeSpan.FromSeconds(c.DurationSec),
         DepthItemAsset d => TimeSpan.FromSeconds(d.DurationSec),
+        CustomAsset c => TimeSpan.FromSeconds(c.Manifest?.Duration ?? 0),
         _ => TimeSpan.Zero,
     };
 
@@ -474,6 +475,13 @@ public sealed class AssetCard : Border
     private string DurationText() => Duration > TimeSpan.Zero ? AssetFormat.Duration(Duration) : string.Empty;
 
     /// <summary>Resolution for video / images, sample rate for audio.</summary>
+    /// <summary>"Shared transform" and how many clips have it (counted when the card's text is built).</summary>
+    private static string SharedTransformInfo(SharedTransformAsset asset)
+    {
+        int members = global::SparkyEdit.TimelinePanel.Core.SharedTransforms.MembersOf(asset).Count;
+        return members == 0 ? "Shared transform" : $"Shared transform · {members} clip{(members == 1 ? string.Empty : "s")}";
+    }
+
     private string DetailText() => Asset switch
     {
         VideoAsset { Metadata: { Width: > 0, Height: > 0 } m } => $"{m.Width}×{m.Height}",
@@ -487,10 +495,14 @@ public sealed class AssetCard : Border
         ModelAsset => "3D model",
         TextAsset t => $"{t.FontFamily} {t.FontSize:0.#}px",
         AdjustmentAsset => "Adjustment layer",
+        SharedTransformAsset st => SharedTransformInfo(st),
+        MaterialAsset m => $"PBR · M {m.Metallic:0.##} · R {m.Roughness:0.##}",
         TrackItemAsset t => $"{t.Track.GoodFrames} of {t.Track.FrameCount} frames",
         RotoItemAsset r => $"{r.Roto.CoveredFrames} frames",
         CaptionItemAsset c => $"{c.CueCount} caption{(c.CueCount == 1 ? string.Empty : "s")}{(c.IsEdited ? " · edited" : string.Empty)}",
         DepthItemAsset d => d.IsImage ? "Image depth" : $"{d.CoveredFrames} of {d.TotalFrames} frames",
+        CustomAsset c when c.Manifest != null => $"{c.Manifest.Width}×{c.Manifest.Height} · Custom",
+        CustomAsset => "Custom clip",
         _ => string.Empty,
     };
 
@@ -664,8 +676,16 @@ public sealed class AssetCard : Border
             return;
         }
 
-        if (Asset is AdjustmentAsset or CaptionItemAsset or DepthItemAsset)
+        if (Asset is AdjustmentAsset or SharedTransformAsset or CaptionItemAsset or DepthItemAsset)
             return; // no picture: the card keeps its icon
+
+        if (Asset is MaterialAsset mat)
+        {
+            _image.Stretch = Stretch.Uniform;
+            SetPreview(SparkyEdit.Features.PbrSphereThumbnail.Render(mat, 160));
+            _glyph.IsVisible = false;
+            return;
+        }
 
         if (Asset is PrimitiveAsset { Shape: PrimitiveShape.Sun or PrimitiveShape.Light or PrimitiveShape.Camera or PrimitiveShape.Sky })
             return; // a light / the camera / the sky has no picture: the sun / bulb / camera / sky icon stays

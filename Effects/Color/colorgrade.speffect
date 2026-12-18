@@ -1,0 +1,19 @@
+{
+  "id": "colorgrade",
+  "name": "Color Grade",
+  "description": "Primary color grading: exposure, contrast, highlights, shadows, temperature, tint, saturation, and 3-way lift/gamma/gain.",
+  "category": "Color",
+  "shader": "colorgrade.hlsl",
+  "params": [
+    { "name": "Exposure", "default": 0, "min": -4, "max": 4, "unit": "EV", "step": 0.05, "decimals": 2 },
+    { "name": "Contrast", "default": 100, "min": 0, "max": 200, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Highlights", "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Shadows", "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Temperature", "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Tint", "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Saturation", "default": 100, "min": 0, "max": 200, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Lift", "default": 0, "min": -50, "max": 50, "step": 1, "decimals": 0 },
+    { "name": "Gamma", "default": 100, "min": 25, "max": 200, "unit": "%", "step": 1, "decimals": 0 },
+    { "name": "Gain", "default": 100, "min": 0, "max": 200, "unit": "%", "step": 1, "decimals": 0 }
+  ]
+}

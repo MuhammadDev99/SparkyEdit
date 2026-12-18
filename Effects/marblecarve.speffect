@@ -1,0 +1,36 @@
+{
+  "id": "marblecarve",
+  "name": "Marble Relief",
+  "description": "Chiseled Carrara marble bas-relief with directional stone lighting and mineral veining.",
+  "category": "Stylize",
+  "shader": "marblecarve.hlsl",
+  "params": [
+    {
+      "name": "Chisel Depth",
+      "default": 140,
+      "min": 20,
+      "max": 300,
+      "step": 5,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Marble Veins",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Light Angle",
+      "default": 45,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "deg",
+      "decimals": 0
+    }
+  ]
+}

@@ -43,6 +43,7 @@ Log(Sparky.Catalog());    // every effect + parameter, transition, text preset, 
 | Asset info | `Id, Name, Type, Path, Duration, Width, Height, HasAudio` (`Type` is `"Video"`, `"Audio"`, `"Image"`, `"Text"`, `"Sequence"`, `"Shape"`, `"Model"`, `"Adjustment Layer"` or `"Other"`) |
 | More clip info | `AssetId`, `LinkId`, `StartFrame`, `EndFrame`, `DurationFrames` (frame numbers: only for converting, plan in seconds) |
 | Tracks | `Sparky.Tracks.Count`, `.IsEnabled(track)`, `.IsLocked(track)` |
+| Shared transforms | `Sparky.SharedTransforms.All`, `.Find("name")`, `.Create("name")`; a group has `Id, Name, Members` |
 | Frames <-> seconds | `Sparky.Timeline.ToFrames(seconds)`, `Sparky.Timeline.ToSeconds(frames)` |
 | Markers / transitions | `Sparky.Markers.All` (each has `Id, Time, Name, Color`), `Sparky.Transitions.All`, `Sparky.Transitions.Of(clip)` |
 
@@ -340,7 +341,7 @@ Presets write keyframes over the clip: **set the clip's length first**, then app
 ## Transitions
 
 ```csharp
-Sparky.Transitions.Between(a, b, "crossdissolve", seconds: 1);  // a and b: same track, same type, TOUCHING (a.End == b.Start)
+Sparky.Transitions.Between(a, b, "crossdissolve", seconds: 1);  // a and b: same track, compatible 2D (or both audio), TOUCHING (a.End == b.Start)
 Sparky.Transitions.In(clip, "crossdissolve", 0.5);              // on the head of one clip
 Sparky.Transitions.Out(clip, "crossdissolve", 0.5);             // on the tail
 var t = Sparky.Transitions.In(clip, "slide", 1); t.Set("Softness", 0.3);
@@ -379,6 +380,22 @@ Sparky.Timeline.SetPlayhead(10);
 ```
 
 Locked tracks cannot be edited: unlock them first if you must change them.
+
+## Shared transforms (move several clips as one)
+
+A shared transform is ONE movement (position, rotation, scale, pivot) that many clips share. Each clip keeps its own track, blend mode, trim and own animation; the group's movement is applied on top. Use it instead of copying the same keyframes onto every clip. A clip is in at most one group; a second group is a second `Create`.
+
+```csharp
+var g = Sparky.SharedTransforms.Create("Frame group");
+g.Add(photo, label, arrow);              // throws if a clip is on a locked track or has no Transform (audio, adjustment layer)
+g.Animate("position");                   // starts keyframing; the next Set at a time adds the first key
+g.SetPosition(-30, 0, 0.0);              // x, y in % of the canvas, at second 0 of the TIMELINE
+g.SetPosition(0, 0, 0.6);
+g.SetRotation(8).SetPivot(-20, 10);      // degrees; the pivot is the point it turns and scales about
+g.Remove(arrow);                         // the arrow goes back to its own movement
+```
+
+Units: Position and Pivot are % of the canvas, Rotation is degrees, Scale is % (`SetScale(x, y, t)` or `SetUniformScale(p, t)`). Times are seconds of the TIMELINE, not of a clip: a clip that starts later joins the movement already in progress. A value that is not animated is just set (its time is ignored). Read back with `GetPosition(t)`, `GetRotation(t)`, `GetScale(t)`, `GetPivot(t)`; list with `Sparky.SharedTransforms.All` or `.Find("name")`.
 
 ## Patterns
 
@@ -420,7 +437,7 @@ for (double at = c.Start + 10; at < end; at += 10)
 1. Using frames instead of seconds.
 2. Measuring keyframe `time` from the timeline instead of the clip start.
 3. Putting a video with audio on track 0 (its audio needs the track below).
-4. `Between` on clips that do not touch, sit on different tracks or have different types.
+4. `Between` on clips that do not touch, sit on different tracks or mix audio with non-audio.
 5. Applying text presets before setting the final clip length.
 6. Inventing names. Unknown names throw errors that list the valid ones: read the message and fix the name.
 7. Trusting a stale handle's `Start`/`End` after moving or trimming it.

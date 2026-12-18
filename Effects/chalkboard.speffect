@@ -1,0 +1,46 @@
+{
+  "id": "chalkboard",
+  "name": "Chalkboard Sketch",
+  "description": "Hand-drawn dusty chalk outlines on a matte slate blackboard.",
+  "category": "Stylize",
+  "shader": "chalkboard.hlsl",
+  "params": [
+    {
+      "name": "Chalk Strength",
+      "default": 150,
+      "min": 30,
+      "max": 300,
+      "step": 5,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Slate Dust",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Pastel Color",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Board Color",
+      "type": "color",
+      "default": [
+        0.08,
+        0.13,
+        0.11,
+        1.0
+      ]
+    }
+  ]
+}

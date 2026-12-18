@@ -87,7 +87,7 @@ internal sealed class SceneFramePacket
     public float[]? Geo0, Geo1;
     public int Geo0Count, Geo1Count;
 
-    public HudOp Toolbar, Snap, Stats, Tip;
+    public HudOp Toolbar, More, Snap, Stats, Tip;
 
     /// <summary>Count this frame in the viewer's fps counter (something besides the counters themselves changed).</summary>
     public bool CountForStats;
@@ -133,6 +133,7 @@ internal sealed class SceneFramePacket
             }
         }
         Toolbar = HudOp.Merge(older.Toolbar, Toolbar);
+        More = HudOp.Merge(older.More, More);
         Snap = HudOp.Merge(older.Snap, Snap);
         Stats = HudOp.Merge(older.Stats, Stats);
         Tip = HudOp.Merge(older.Tip, Tip);

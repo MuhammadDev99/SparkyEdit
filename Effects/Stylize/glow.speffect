@@ -1,13 +1,22 @@
 {
   "id": "glow",
   "name": "Glow",
-  "description": "Bright areas bleed a soft halo (bloom). The halo spills out past the picture's own edges.",
+  "description": "Cinematic optical bloom: bright areas emit a multi-octave linear-HDR halo with soft highlight rolloff, optional anamorphic streak, and subtle lens dispersion. Spills smoothly past the picture's own edges.",
   "category": "Stylize",
   "shader": "glow.hlsl",
+  "passes": [
+    { "name": "bright", "entry": "Bright", "scale": 0.5,    "input": "source", "format": "r11g11b10f" },
+    { "name": "down1",  "entry": "Down",   "scale": 0.25,   "input": "bright", "format": "r11g11b10f" },
+    { "name": "down2",  "entry": "Down",   "scale": 0.125,  "input": "down1",  "format": "r11g11b10f" },
+    { "name": "down3",  "entry": "Down",   "scale": 0.0625, "input": "down2",  "format": "r11g11b10f" },
+    { "name": "up2",    "entry": "Up2",    "scale": 0.125,  "input": "down3",  "extra": ["down2"], "format": "r11g11b10f" },
+    { "name": "up1",    "entry": "Up1",    "scale": 0.25,   "input": "up2",    "extra": ["down1"], "format": "r11g11b10f" },
+    { "name": "final",  "entry": "Final",  "scale": 1.0,    "input": "source", "extra": ["bright", "up1", "up2"] }
+  ],
   "params": [
     {
       "name": "Threshold",
-      "default": 60,
+      "default": 55,
       "min": 0,
       "max": 100,
       "step": 1,
@@ -16,18 +25,54 @@
     },
     {
       "name": "Radius",
-      "default": 3,
+      "default": 4.0,
       "min": 0.2,
-      "max": 12,
+      "max": 25,
       "step": 0.1,
       "unit": "%",
       "decimals": 1
     },
     {
       "name": "Intensity",
-      "default": 80,
+      "default": 100,
       "min": 0,
       "max": 300,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Falloff",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Anamorphic",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Saturation",
+      "default": 115,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Chromatic",
+      "default": 15,
+      "min": 0,
+      "max": 100,
       "step": 1,
       "unit": "%",
       "decimals": 0

@@ -30,6 +30,9 @@ internal readonly record struct RawShot(byte[]? Rgb, int Width, int Height, stri
     public static RawShot Fail(string error) => new(null, 0, 0, string.Empty, error);
 }
 
+/// <summary>Optional 1:1 pixel crop rectangle in canvas coordinates.</summary>
+internal readonly record struct CropRect(int X, int Y, int Width, int Height);
+
 /// <summary>
 /// "What does the video look like at time T": renders the timeline frame through the SAME path as an export (VideoSurface.RenderAndRead), so the picture is exact:
 /// project resolution, no letterbox, no editor controls. Nothing is shown in the viewer and the playhead does not move (restoreShownPicture puts the viewer's picture back).
@@ -38,25 +41,19 @@ internal static class FrameCapture
 {
     private sealed record Plan(RenderScene Scene, List<LayerSource> Sources, VideoSurface Surface, int Frame, double Seconds);
 
-    public static async Task<ShotResult> CaptureAsync(double? seconds, int maxWidth, bool useProxy)
+    public static async Task<ShotResult> CaptureAsync(double? seconds, int maxWidth, bool useProxy, CropRect? crop = null)
     {
-        if (!OperatingSystem.IsWindows())
-            return ShotResult.Fail("Frame capture is only available on Windows.");
-
         (Plan? plan, string? problem) = await Dispatcher.UIThread.InvokeAsync(() => MakePlan(seconds, useProxy));
         if (plan == null)
             return ShotResult.Fail(problem ?? "The frame could not be planned.");
 
         // Render thread work happens inside RenderAndRead; keep the UI thread free meanwhile.
-        return await Task.Run(() => Render(plan, maxWidth, useProxy));
+        return await Task.Run(() => Render(plan, maxWidth, useProxy, crop));
     }
 
     /// <summary>Like <see cref="CaptureAsync"/> but returns the pixels (RGB, at most <paramref name="maxWidth"/> wide) instead of a PNG. Used by screenshot_strip and the project thumbnail (seconds null = the playhead).</summary>
     public static async Task<RawShot> CaptureRawAsync(double? seconds, int maxWidth, bool useProxy)
     {
-        if (!OperatingSystem.IsWindows())
-            return RawShot.Fail("Frame capture is only available on Windows.");
-
         (Plan? plan, string? problem) = await Dispatcher.UIThread.InvokeAsync(() => MakePlan(seconds, useProxy));
         if (plan == null)
             return RawShot.Fail(problem ?? "The frame could not be planned.");
@@ -97,15 +94,15 @@ internal static class FrameCapture
         return (new Plan(scene, sources, surface, frame, frame / fps), null);
     }
 
-    private static ShotResult Render(Plan plan, int maxWidth, bool useProxy)
+    private static ShotResult Render(Plan plan, int maxWidth, bool useProxy, CropRect? crop = null)
     {
-        RawShot raw = RenderRaw(plan, maxWidth, useProxy);
+        RawShot raw = RenderRaw(plan, maxWidth, useProxy, crop);
         if (raw.Rgb == null)
             return ShotResult.Fail(raw.Error ?? "The frame could not be rendered.");
         return new ShotResult(Png.EncodeRgb(raw.Rgb, raw.Width, raw.Height), raw.Description, null);
     }
 
-    private static RawShot RenderRaw(Plan plan, int maxWidth, bool useProxy)
+    private static RawShot RenderRaw(Plan plan, int maxWidth, bool useProxy, CropRect? crop = null)
     {
         var items = new List<RenderItem>(8);
         byte[]? bgra = null;
@@ -135,17 +132,37 @@ internal static class FrameCapture
         if (bgra == null || w <= 0 || h <= 0)
             return RawShot.Fail("The renderer returned no picture.");
 
-        byte[] rgb = BgraToRgb(bgra, w, h, Math.Min(maxWidth, w), out int outW, out int outH);
+        int outW, outH;
+        byte[] rgb = crop is { } c
+            ? CropBgraToRgb(bgra, w, h, c, maxWidth, out outW, out outH)
+            : BgraToRgb(bgra, w, h, Math.Min(maxWidth, w), out outW, out outH);
 
         string text = string.Format(CultureInfo.InvariantCulture,
-            "Timeline frame {0} ({1:0.###} s), {2}x{3}{4}. {5} layer(s) in the frame, {6} drawn{7}.",
-            plan.Frame, plan.Seconds, w, h, outW != w ? $" (shown at {outW}x{outH})" : string.Empty,
+            "Timeline frame {0} ({1:0.###} s), {2}x{3}{4}{5}. {6} layer(s) in the frame, {7} drawn{8}.",
+            plan.Frame, plan.Seconds, w, h,
+            crop is { } cr ? $" (crop {cr.X},{cr.Y} {cr.Width}x{cr.Height})" : string.Empty,
+            outW != (crop?.Width ?? w) ? $" (shown at {outW}x{outH})" : string.Empty,
             plan.Scene.Layers.Count, summary.Decoded, useProxy ? ", from proxy media" : string.Empty);
         if (plan.Scene.Layers.Count == 0)
             text += " Nothing is on the timeline at this time (black picture).";
         if (summary.FirstError != null)
             text += " Warning: " + summary.FirstError;
         return new RawShot(rgb, outW, outH, text, null);
+    }
+
+    /// <summary>Extracts a clamped sub-rectangle from BGRA (top row first) and converts to RGB (downscaling only if wider than <paramref name="maxWidth"/>).</summary>
+    internal static byte[] CropBgraToRgb(byte[] bgra, int w, int h, CropRect crop, int maxWidth, out int outW, out int outH)
+    {
+        int x0 = Math.Clamp(crop.X, 0, Math.Max(0, w - 1));
+        int y0 = Math.Clamp(crop.Y, 0, Math.Max(0, h - 1));
+        int cw = Math.Clamp(crop.Width, 1, w - x0);
+        int ch = Math.Clamp(crop.Height, 1, h - y0);
+
+        var sub = new byte[cw * ch * 4];
+        for (int y = 0; y < ch; y++)
+            Buffer.BlockCopy(bgra, ((y0 + y) * w + x0) * 4, sub, y * cw * 4, cw * 4);
+
+        return BgraToRgb(sub, cw, ch, Math.Min(maxWidth, cw), out outW, out outH);
     }
 
     /// <summary>BGRA (top row first) to RGB, shrunk with a box filter to <paramref name="targetWidth"/> (never enlarged).</summary>

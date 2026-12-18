@@ -1,0 +1,53 @@
+{
+  "id": "candlelight",
+  "name": "Warm Candle Flicker",
+  "description": "Organic blackbody flickering firelight illuminating the frame from a movable point.",
+  "category": "Light",
+  "shader": "candlelight.hlsl",
+  "params": [
+    {
+      "name": "Origin",
+      "type": "point",
+      "default": [
+        0.5,
+        0.65
+      ]
+    },
+    {
+      "name": "Intensity",
+      "default": 95,
+      "min": 0,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Flicker",
+      "default": 65,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Radius",
+      "default": 65,
+      "min": 15,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Warmth",
+      "default": 80,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

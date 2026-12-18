@@ -183,6 +183,7 @@ public interface ITimelineOperations
     void Extract();
     void SetName(string name, Timeline? timeline = null);
     void SetFrameRate(FrameRate frameRate, Timeline? timeline = null);
+    void SetSettings(int width, int height, FrameRate frameRate, Timeline? timeline = null);
     int GetDuration(Timeline? timeline = null);
     int? GetLastClipFrame(Timeline? timeline = null);
     void Copy();

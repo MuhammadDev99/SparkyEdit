@@ -1,0 +1,17 @@
+{
+  "id": "cctv",
+  "name": "CCTV Security Cam",
+  "description": "Surveillance camera aesthetic with fisheye distortion, macroblock compression, interlaced scanlines, blinking REC dot, and sensor grain.",
+  "category": "Stylize",
+  "shader": "cctv.hlsl",
+  "params": [
+    { "name": "Tint",         "type": "color", "default": [0.82, 0.96, 0.88, 1.0] },
+    { "name": "Compression",  "default": 40, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Scanlines",    "default": 55, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Noise",        "default": 35, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Fisheye",      "default": 18, "min": 0, "max": 50,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Color Retain", "default": 20, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "REC Dot",      "type": "checkbox", "default": 1 },
+    { "name": "Vignette",     "default": 55, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

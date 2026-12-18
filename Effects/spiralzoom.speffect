@@ -1,0 +1,35 @@
+{
+  "id": "spiralzoom",
+  "name": "Spiral Vortex",
+  "description": "Pulls the frame into a twisting logarithmic spiral vortex around an interactive anchor.",
+  "category": "Distort",
+  "shader": "spiralzoom.hlsl",
+  "params": [
+    {
+      "name": "Center",
+      "type": "point",
+      "default": [
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "name": "Twist",
+      "default": 2.4,
+      "min": -8.0,
+      "max": 8.0,
+      "step": 0.1,
+      "unit": "rad",
+      "decimals": 1
+    },
+    {
+      "name": "Radius",
+      "default": 0.65,
+      "min": 0.1,
+      "max": 1.5,
+      "step": 0.05,
+      "unit": "",
+      "decimals": 2
+    }
+  ]
+}

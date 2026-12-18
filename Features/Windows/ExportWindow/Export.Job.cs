@@ -11,7 +11,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,7 +27,6 @@ using System.Threading.Tasks;
 /// ticks and the playback away. Originals are used, never proxies. The file is written next to its final name and renamed when ffmpeg finished,
 /// so cancelling or a failure never destroys an existing file.
 /// </summary>
-[SupportedOSPlatform("windows")]
 internal static class ExportJob
 {
     /// <summary>True while an export runs: the camera viewer stops drawing its own pictures (it would fight the export for the surface).</summary>
@@ -65,10 +63,10 @@ internal static class ExportJob
         if (timeline == null || viewer == null || surface == null)
             return Fail("There is no timeline or viewer to render from.");
         if (surface.State != SurfaceState.Ready)
-            return Fail("The viewer is not ready (Direct3D is not running), so nothing can be rendered.");
+            return Fail("The viewer is not ready (renderer is not running), so nothing can be rendered.");
         string? ffmpeg = FfmpegTools.Find("ffmpeg");
         if (ffmpeg == null)
-            return Fail("ffmpeg.exe was not found (it has to be next to SparkyEdit.exe or on PATH).");
+            return Fail("ffmpeg was not found (it has to be next to SparkyEdit or on PATH).");
         int total = settings.FrameCount;
         if (total <= 0)
             return Fail("The range to export is empty.");
@@ -76,7 +74,11 @@ internal static class ExportJob
         double fps = timeline.FrameRate.ToFps();
         (int width, int height) = CanvasSize(timeline.Width, timeline.Height);
         string finalPath = settings.OutputPath;
-        string partPath = Path.ChangeExtension(finalPath, ".exporting" + ExportFormats.Extension(settings.Codec));
+        bool sequence = settings.Codec == ExportCodec.PngSequence; // the output is a folder of numbered pictures, not a file
+        if (sequence)
+            finalPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(finalPath));
+        string partPath = sequence ? finalPath + ".exporting" : Path.ChangeExtension(finalPath, ".exporting" + ExportFormats.Extension(settings.Codec));
+        string encoderOutput = sequence ? Path.Combine(partPath, Path.GetFileName(finalPath) + "_%05d.png") : partPath;
         string? wavPath = null;
         Process? process = null;
         FfmpegTools.StderrTail? stderr = null;
@@ -86,10 +88,24 @@ internal static class ExportJob
         try
         {
             PlaybackManager.Instance.StopPlayback();
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(finalPath))!);
+            if (sequence)
+            {
+                if (Directory.Exists(partPath))
+                    Directory.Delete(partPath, true); // left over from a crashed export
+                Directory.CreateDirectory(partPath);
+            }
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(finalPath))!);
+            }
+
+            // subtitles are read from the live timeline now (UI thread); the file is written when the export succeeded
+            List<SubtitleCue>? cues = settings.Subtitles != ExportSubtitles.None
+                ? SubtitleExporter.ExtractFromTimeline(timeline, settings.StartFrame, settings.EndFrame)
+                : null;
 
             // ---- audio: mixed first (fast, CPU only), then handed to ffmpeg as a file ----
-            if (settings.IncludeAudio)
+            if (settings.IncludeAudio && ExportFormats.HasAudio(settings.Codec))
             {
                 (long n0, long n1) = AudioMixdown.SampleRange(timeline, settings.StartFrame, settings.EndFrame);
                 AudioPlan? plan = AudioMixdown.Plan(timeline, n0, n1); // UI thread: reads the editor's lists
@@ -102,26 +118,45 @@ internal static class ExportJob
                 }
             }
 
-            // ---- encoder: the GPU (NVENC) when it works, else the CPU ----
+            // ---- encoder: the GPU (NVENC / AMF / Quick Sync / VAAPI) when it works, else the CPU ----
             bool hardware = false;
+            string encodeWith = ffmpeg;
+            string? vaapiDevice = null;
+            string? cpuReason = null;
             if (settings.UseHardware && ExportFormats.HasHardware(settings.Codec))
             {
                 report(new ExportProgress(0, total, clock.Elapsed, "Checking the GPU encoder"));
                 hardware = await ExportFormats.HardwareAvailableAsync(settings.Codec, ct);
+                if (!hardware)
+                {
+                    cpuReason = HardwareEncoders.ShortReason(settings.Codec);
+                }
+                // 10-bit HEVC is only wired for NVENC; another hardware encoder would silently make 8-bit, so the CPU encodes instead
+                else if (settings.ColorDepth == ExportColorDepth.Bit10 && ExportFormats.HasTenBit(settings.Codec)
+                    && ExportFormats.ProvenHardwareEncoder(settings.Codec) is { } proven && !proven.EndsWith("_nvenc", StringComparison.Ordinal))
+                {
+                    hardware = false;
+                    cpuReason = "10-bit colour is only available on the CPU with this GPU encoder";
+                }
+                // the hardware encoders stop at 4096 (H.264) / 8192 (HEVC) pixels on a side: a bigger picture would make them refuse to open
+                else if (!HardwareEncoders.SupportsSize(settings.Codec, width, height))
+                {
+                    hardware = false;
+                    cpuReason = $"{width}x{height} is bigger than the GPU encoder takes for {ExportFormats.Label(settings.Codec)}";
+                }
+
+                if (hardware && HardwareEncoders.Proven(settings.Codec) is { } choice)
+                {
+                    encodeWith = choice.FfmpegPath; // the very ffmpeg the probe proved (the bundled one and a system one can differ in what the driver accepts)
+                    vaapiDevice = choice.VaapiDevice;
+                }
             }
 
             // ---- ffmpeg ----
-            ProcessStartInfo info = new()
-            {
-                FileName = ffmpeg,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardError = true,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
-            foreach (string arg in ExportFormats.Arguments(settings, width, height, fps, wavPath, partPath, hardware))
-                info.ArgumentList.Add(arg);
+            List<string> encodeArgs = ExportFormats.Arguments(settings, width, height, fps, wavPath, encoderOutput, hardware, vaapiDevice: vaapiDevice);
+            ProcessStartInfo info = FfmpegTools.CreateStartInfo("ffmpeg", encodeArgs, binaryStdout: true, exe: encodeWith);
+            info.RedirectStandardInput = true;
+            info.RedirectStandardOutput = false; // ffmpeg prints nothing to stdout here; its errors come on stderr
 
             process = Process.Start(info) ?? throw new InvalidOperationException("ffmpeg could not be started.");
             stderr = new FfmpegTools.StderrTail(process.StandardError);
@@ -186,11 +221,37 @@ internal static class ExportJob
             if (process.ExitCode != 0)
                 return await FailedAsync(process, partPath, stderr, "ffmpeg stopped with code " + process.ExitCode + (tail.Length > 0 ? ": " + tail : "."));
 
-            File.Move(partPath, finalPath, overwrite: true);
+            if (sequence)
+            {
+                if (Directory.Exists(finalPath))
+                    Directory.Delete(finalPath, true); // the window asked before replacing it
+                Directory.Move(partPath, finalPath);
+            }
+            else
+            {
+                File.Move(partPath, finalPath, overwrite: true);
+            }
 
-            string message = $"Exported {total:N0} frames in {FormatDuration(clock.Elapsed)} ({(hardware ? "GPU encoder, NVENC" : "CPU encoder")}).";
+            string? encoderUsed = hardware ? ExportFormats.ProvenHardwareEncoder(settings.Codec) : null;
+            string message = $"Exported {total:N0} frames in {FormatDuration(clock.Elapsed)} ({(encoderUsed != null ? "GPU encoder, " + ExportFormats.HardwareLabel(encoderUsed) : sequence ? "PNG images" : "CPU encoder")}).";
             if (!hardware && settings.UseHardware && ExportFormats.HasHardware(settings.Codec))
-                message += " The NVIDIA encoder could not be used (no NVIDIA driver, or this ffmpeg has no NVENC), so the CPU encoded.";
+                message += " The GPU encoder was not used, so the CPU encoded" + (string.IsNullOrEmpty(cpuReason) ? "." : ": " + cpuReason + ".");
+            if (cues is { Count: > 0 })
+            {
+                string subtitlePath = (sequence ? finalPath : Path.ChangeExtension(finalPath, null)) + (settings.Subtitles == ExportSubtitles.Vtt ? ".vtt" : ".srt");
+                try
+                {
+                    if (settings.Subtitles == ExportSubtitles.Vtt)
+                        SubtitleExporter.WriteVtt(subtitlePath, cues);
+                    else
+                        SubtitleExporter.WriteSrt(subtitlePath, cues);
+                    message += " Subtitles: " + Path.GetFileName(subtitlePath) + ".";
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    message += " The subtitle file could not be written: " + ex.Message;
+                }
+            }
             if (incomplete > 0)
                 message += $" {incomplete:N0} frame(s) were missing a layer that could not be loaded: {firstIssue}";
             return new ExportResult(ExportOutcome.Done, message, finalPath);
@@ -281,7 +342,9 @@ internal static class ExportJob
             FfmpegTools.Kill(process);
         try
         {
-            if (File.Exists(partPath))
+            if (Directory.Exists(partPath))
+                Directory.Delete(partPath, true);
+            else if (File.Exists(partPath))
                 File.Delete(partPath);
         }
         catch (IOException)

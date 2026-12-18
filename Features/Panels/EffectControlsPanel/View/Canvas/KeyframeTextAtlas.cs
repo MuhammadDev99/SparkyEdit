@@ -23,7 +23,6 @@ public struct GpuGlyph
 /// A full atlas is never emptied in the middle of a frame (quads already emitted would point at overwritten glyphs): the rest of that frame
 /// skips the glyphs that no longer fit and <see cref="BeginFrame"/> starts the next frame from an empty atlas.
 /// </summary>
-[SupportedOSPlatform("windows")]
 public sealed class KeyframeTextAtlas : IDisposable
 {
     private const uint AtlasSize = 1024;

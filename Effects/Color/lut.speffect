@@ -1,0 +1,17 @@
+{
+  "id": "lut",
+  "name": "LUT",
+  "description": "Applies a 3D LUT (.cube), the colour look files that cameras, colourists and grading tools share: convert log footage to a normal picture, or apply a finished grade in one step. Press Import .cube to add a file to your LUT library (it is kept for every project), then pick it from the list. Amount blends between the original and the LUT. Imported LUTs are stored at a 33 grid; 1D LUTs and domains other than 0 to 1 are not supported.",
+  "category": "Color",
+  "shader": "lut.hlsl",
+  "params": [
+    { "name": "LUT", "key": "lut", "default": 0, "min": 0, "max": 9999, "step": 1, "decimals": 0, "hidden": true },
+    { "name": "Amount", "default": 100, "min": 0, "max": 100, "unit": "%", "step": 1, "decimals": 0 }
+  ],
+  "textures": [
+    { "name": "userluts", "folder": "userluts", "kind": "lut" }
+  ],
+  "controls": [
+    { "type": "lut", "label": "LUT", "param": "lut", "texture": "userluts" }
+  ]
+}

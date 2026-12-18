@@ -1,0 +1,35 @@
+{
+  "id": "glassripple",
+  "name": "Wavy Shower Glass",
+  "description": "Translucent sinusoidal architectural privacy glass refraction waves.",
+  "category": "Distort",
+  "shader": "glassripple.hlsl",
+  "params": [
+    {
+      "name": "Strength",
+      "default": 55,
+      "min": 0,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Frequency",
+      "default": 22,
+      "min": 4,
+      "max": 80,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

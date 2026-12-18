@@ -3,16 +3,12 @@ namespace SparkyEdit.SceneViewerPanel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Input;
-using Avalonia.Interactivity;
 using System;
-using System.Runtime.Versioning;
 
 /// <summary>
 /// The window that holds the Scene Viewer. It is a separate window because the editor's own window has no room for it: the panel fills it completely
 /// (like the Scene window of Unity). One at a time; owned by the editor window, so it closes with it. Closing it only closes the view.
 /// </summary>
-[SupportedOSPlatform("windows")]
 public sealed class SceneViewerWindow : ISingleton<SceneViewerWindow>
 {
     public static SceneViewerWindow Instance { get; } = new();
@@ -29,7 +25,7 @@ public sealed class SceneViewerWindow : ISingleton<SceneViewerWindow>
 
     public void Show()
     {
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
             return;
         if (_window != null)
         {
@@ -46,20 +42,10 @@ public sealed class SceneViewerWindow : ISingleton<SceneViewerWindow>
             Height = 800,
             MinWidth = 480,
             MinHeight = 320,
-            Background = Avalonia.Media.Brushes.Black,
+            Background = global::SparkyEdit.Themes.ThemeColors.Neutral[0],
+            RequestedThemeVariant = global::SparkyEdit.Features.ThemeService.CurrentVariant,
             Content = panel,
         };
-
-        // The native surface has the Win32 focus after a click; the panel hands the keyboard back to this window, which forwards the shortcuts
-        window.AddHandler(InputElement.KeyDownEvent, (_, e) =>
-        {
-            if (panel.HandleTextKey(e) || panel.HandleKey(e.Key, e.KeyModifiers))
-                e.Handled = true;
-        }, RoutingStrategies.Tunnel);
-
-        // WASD flying and the Ctrl / Shift snapping need to know when a key goes up, and that no key is held once the window loses the keyboard
-        window.AddHandler(InputElement.KeyUpEvent, (_, e) => panel.HandleKeyUp(e.Key, e.KeyModifiers), RoutingStrategies.Tunnel);
-        window.Deactivated += (_, _) => panel.ReleaseKeys();
 
         _window = window;
         window.Closed += (_, _) =>

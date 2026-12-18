@@ -1,0 +1,36 @@
+{
+  "id": "neonposter",
+  "name": "Neon Posterize",
+  "description": "Quantizes tones into punchy synth-pop bands outlined with glowing electric ink.",
+  "category": "Stylize",
+  "shader": "neonposter.hlsl",
+  "params": [
+    {
+      "name": "Color Bands",
+      "default": 5,
+      "min": 2,
+      "max": 12,
+      "step": 1,
+      "unit": "",
+      "decimals": 0
+    },
+    {
+      "name": "Neon Edge",
+      "default": 80,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Saturation",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

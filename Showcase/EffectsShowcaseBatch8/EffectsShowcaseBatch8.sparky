@@ -1,0 +1,905 @@
+{
+  "format": "sparky",
+  "formatVersion": 12,
+  "writtenBy": "SparkyEdit Batch 8 Jaw-Dropper Showcase Generator",
+  "savedAtUtc": "2026-12-02T18:24:59.0000000Z",
+  "project": {
+    "name": "EffectsShowcaseBatch8",
+    "activeTimelineId": 1
+  },
+  "assets": [
+    {
+      "id": 1,
+      "kind": "Video",
+      "name": "epic_cinema.mp4",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch8/media/epic_cinema.mp4",
+        "relativePath": "media/epic_cinema.mp4",
+        "sizeBytes": 327746
+      },
+      "video": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch8/media/epic_cinema.mp4",
+        "fileName": "epic_cinema.mp4",
+        "fileSizeBytes": 327746,
+        "width": 1280,
+        "height": 720,
+        "frameRate": 30,
+        "durationSeconds": 6.0
+      },
+      "inPool": true
+    },
+    {
+      "id": 2,
+      "kind": "Image",
+      "name": "hero_crest.png",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch8/media/hero_crest.png",
+        "relativePath": "media/hero_crest.png",
+        "sizeBytes": 12109
+      },
+      "image": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch8/media/hero_crest.png",
+        "fileName": "hero_crest.png",
+        "fileSizeBytes": 12109,
+        "width": 1280,
+        "height": 720
+      },
+      "inPool": true
+    },
+    {
+      "id": 3,
+      "kind": "Text",
+      "name": "01 - Dimensional Sling Portal",
+      "inPool": true,
+      "text": {
+        "text": "01 - Dimensional Sling Portal",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 4,
+      "kind": "Text",
+      "name": "02 - Matrix Digital Rain",
+      "inPool": true,
+      "text": {
+        "text": "02 - Matrix Digital Rain",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 5,
+      "kind": "Text",
+      "name": "03 - Bioluminescent Glow",
+      "inPool": true,
+      "text": {
+        "text": "03 - Bioluminescent Glow",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 6,
+      "kind": "Text",
+      "name": "04 - Hyper-Speed Warp Drive",
+      "inPool": true,
+      "text": {
+        "text": "04 - Hyper-Speed Warp Drive",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 7,
+      "kind": "Text",
+      "name": "05 - Molten Magma Veins",
+      "inPool": true,
+      "text": {
+        "text": "05 - Molten Magma Veins",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 8,
+      "kind": "Text",
+      "name": "06 - Crystalline Ice Freeze",
+      "inPool": true,
+      "text": {
+        "text": "06 - Crystalline Ice Freeze",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 9,
+      "kind": "Text",
+      "name": "07 - Tesla Electro-Arcs",
+      "inPool": true,
+      "text": {
+        "text": "07 - Tesla Electro-Arcs",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 10,
+      "kind": "Text",
+      "name": "08 - Spider-Verse Pop Print",
+      "inPool": true,
+      "text": {
+        "text": "08 - Spider-Verse Pop Print",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 11,
+      "kind": "Text",
+      "name": "09 - Cyberpunk Wet Street",
+      "inPool": true,
+      "text": {
+        "text": "09 - Cyberpunk Wet Street",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 12,
+      "kind": "Text",
+      "name": "10 - Prismatic Supernova Rays",
+      "inPool": true,
+      "text": {
+        "text": "10 - Prismatic Supernova Rays",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    }
+  ],
+  "timelines": [
+    {
+      "id": 1,
+      "name": "Batch 8 Jaw-Dropper Showcase",
+      "frameRate": "Fps30",
+      "width": 1280,
+      "height": 720,
+      "sampleRate": 48000,
+      "playheadPosition": 0,
+      "tracks": [
+        {
+          "index": 0,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 1,
+              "type": "Video",
+              "assetId": 1,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.slingportal",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "radius",
+                      "value": [
+                        30
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        145
+                      ]
+                    },
+                    {
+                      "key": "spinspeed",
+                      "value": [
+                        140
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 3,
+              "type": "Video",
+              "assetId": 1,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.matrixrain",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "columns",
+                      "value": [
+                        52
+                      ]
+                    },
+                    {
+                      "key": "speed",
+                      "value": [
+                        115
+                      ]
+                    },
+                    {
+                      "key": "glow",
+                      "value": [
+                        110
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 5,
+              "type": "Video",
+              "assetId": 1,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.biolum",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "intensity",
+                      "value": [
+                        130
+                      ]
+                    },
+                    {
+                      "key": "twilight",
+                      "value": [
+                        65
+                      ]
+                    },
+                    {
+                      "key": "spores",
+                      "value": [
+                        80
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 7,
+              "type": "Video",
+              "assetId": 1,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.warpdrive",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "warpamount",
+                      "value": [
+                        85
+                      ]
+                    },
+                    {
+                      "key": "starstreaks",
+                      "value": [
+                        115
+                      ]
+                    },
+                    {
+                      "key": "speed",
+                      "value": [
+                        140
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 9,
+              "type": "Video",
+              "assetId": 1,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.magma",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "veinscale",
+                      "value": [
+                        7.0
+                      ]
+                    },
+                    {
+                      "key": "heat",
+                      "value": [
+                        130
+                      ]
+                    },
+                    {
+                      "key": "glow",
+                      "value": [
+                        110
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 11,
+              "type": "Image",
+              "assetId": 2,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.icefreeze",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "freeze",
+                      "value": [
+                        70
+                      ]
+                    },
+                    {
+                      "key": "crystalscale",
+                      "value": [
+                        10.0
+                      ]
+                    },
+                    {
+                      "key": "sparkle",
+                      "value": [
+                        100
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 13,
+              "type": "Video",
+              "assetId": 1,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.teslaarcs",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "bolts",
+                      "value": [
+                        5
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        145
+                      ]
+                    },
+                    {
+                      "key": "speed",
+                      "value": [
+                        140
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 15,
+              "type": "Image",
+              "assetId": 2,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.spiderverse",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "dotscale",
+                      "value": [
+                        55
+                      ]
+                    },
+                    {
+                      "key": "hatchstrength",
+                      "value": [
+                        70
+                      ]
+                    },
+                    {
+                      "key": "cmyksplit",
+                      "value": [
+                        55
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 17,
+              "type": "Video",
+              "assetId": 1,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.cyberrain",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "horizon",
+                      "value": [
+                        62
+                      ]
+                    },
+                    {
+                      "key": "reflectstrength",
+                      "value": [
+                        90
+                      ]
+                    },
+                    {
+                      "key": "rainstreaks",
+                      "value": [
+                        80
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 19,
+              "type": "Video",
+              "assetId": 1,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.supernova",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "threshold",
+                      "value": [
+                        50
+                      ]
+                    },
+                    {
+                      "key": "raylength",
+                      "value": [
+                        90
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        140
+                      ]
+                    },
+                    {
+                      "key": "rainbow",
+                      "value": [
+                        85
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "index": 1,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 2,
+              "type": "Text",
+              "assetId": 3,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 4,
+              "type": "Text",
+              "assetId": 4,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 6,
+              "type": "Text",
+              "assetId": 5,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 8,
+              "type": "Text",
+              "assetId": 6,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 10,
+              "type": "Text",
+              "assetId": 7,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 12,
+              "type": "Text",
+              "assetId": 8,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 14,
+              "type": "Text",
+              "assetId": 9,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 16,
+              "type": "Text",
+              "assetId": 10,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 18,
+              "type": "Text",
+              "assetId": 11,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 20,
+              "type": "Text",
+              "assetId": 12,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "markers": [
+        {
+          "frame": 0,
+          "name": "01 - Dimensional Sling Portal",
+          "color": "Cyan"
+        },
+        {
+          "frame": 90,
+          "name": "02 - Matrix Digital Rain",
+          "color": "Cyan"
+        },
+        {
+          "frame": 180,
+          "name": "03 - Bioluminescent Glow",
+          "color": "Cyan"
+        },
+        {
+          "frame": 270,
+          "name": "04 - Hyper-Speed Warp Drive",
+          "color": "Cyan"
+        },
+        {
+          "frame": 360,
+          "name": "05 - Molten Magma Veins",
+          "color": "Cyan"
+        },
+        {
+          "frame": 450,
+          "name": "06 - Crystalline Ice Freeze",
+          "color": "Cyan"
+        },
+        {
+          "frame": 540,
+          "name": "07 - Tesla Electro-Arcs",
+          "color": "Cyan"
+        },
+        {
+          "frame": 630,
+          "name": "08 - Spider-Verse Pop Print",
+          "color": "Cyan"
+        },
+        {
+          "frame": 720,
+          "name": "09 - Cyberpunk Wet Street",
+          "color": "Cyan"
+        },
+        {
+          "frame": 810,
+          "name": "10 - Prismatic Supernova Rays",
+          "color": "Cyan"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "id": "starlight",
+  "name": "Starlight Glint",
+  "description": "Four-point anamorphic star diffraction spikes radiating from bright highlights.",
+  "category": "Light",
+  "shader": "starlight.hlsl",
+  "params": [
+    {
+      "name": "Threshold",
+      "default": 72,
+      "min": 20,
+      "max": 98,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Intensity",
+      "default": 110,
+      "min": 0,
+      "max": 250,
+      "step": 5,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Ray Length",
+      "default": 14,
+      "min": 4,
+      "max": 40,
+      "step": 1,
+      "unit": "px",
+      "decimals": 0
+    },
+    {
+      "name": "Angle",
+      "default": 45,
+      "min": -90,
+      "max": 90,
+      "step": 1,
+      "unit": "deg",
+      "decimals": 0
+    },
+    {
+      "name": "Glint Tint",
+      "type": "color",
+      "default": [
+        0.85,
+        0.92,
+        1.0,
+        1.0
+      ]
+    }
+  ]
+}

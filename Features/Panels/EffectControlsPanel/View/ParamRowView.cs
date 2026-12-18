@@ -27,6 +27,10 @@ internal interface IParamEditor
     void Scrub(ParamValue value, Components mask);
     void EndScrub(bool commit);
 
+    // Ctrl + drag on Position: the clips move apart by their track height (Ctrl + Shift: by the size of the elements). Editors without several clips (a shared transform) never spread
+    bool CanSpread(EffectRef fx) => false;
+    void ScrubSpread(int component, double shared, double step, double? sizeGap = null) { }
+
     void ResetParam(EffectRef fx, string key);
     void ResetEffect(EffectRef fx);
 
@@ -440,6 +444,11 @@ internal sealed class ParamRowView : Grid
                     _editor.Scrub(value, mask);
                 };
                 _vector.ScrubEnded += commit => _editor.EndScrub(commit);
+                if (_def.Key == "position")
+                {
+                    _vector.CanSpread = () => _editor.CanSpread(_fx);
+                    _vector.SpreadDragged += (index, shared, step, size) => _editor.ScrubSpread(index, shared, step, size);
+                }
                 _vector.Committed += (index, v) =>
                 {
                     (ParamValue value, Components mask) = MakeEdit(index, v);
@@ -683,7 +692,8 @@ internal sealed class ParamRowView : Grid
             }
             bool readOnly = !row.IsEnabled;
 
-            _label.Foreground = readOnly ? ThemeColors.Neutral[8] : row.Animated ? ThemeColors.Primary[10] : ThemeColors.Neutral[12];
+            ToolTip.SetTip(_label, row.Linked != Components.None ? row.Def.Label + ": driven by a Link (the value shown is live)" : row.Def.Label);
+            _label.Foreground = readOnly ? ThemeColors.Neutral[8] : row.Linked != Components.None ? ThemeColors.Success[9] : row.Animated ? ThemeColors.Primary[10] : ThemeColors.Neutral[12];
             // Reset sets a key with the default value while animated, otherwise it just resets the value. Shift = delete the keys.
             _reset.CanReset = row.IsOverridden && !readOnly;
             _reset.CanDelete = (row.Animated || row.HasDormantKeys) && !readOnly;
@@ -702,7 +712,7 @@ internal sealed class ParamRowView : Grid
 
             if (_number != null)
             {
-                _number.IsReadOnly = readOnly;
+                _number.IsReadOnly = readOnly || (row.Linked & Components.X) != 0;
                 _number.SetValue(row.Value.X, (row.Mixed & Components.X) != 0);
             }
 
@@ -710,6 +720,8 @@ internal sealed class ParamRowView : Grid
             {
                 _shown = row.Shown;
                 _vector.IsReadOnly = readOnly;
+                for (int i = 0; i < _vector.Fields.Count; i++)
+                    _vector.Fields[i].IsReadOnly = readOnly || (row.Linked & ComponentsInfo.FromIndex(i)) != 0;
                 _vector.SetShown(row.Shown);
                 _vector.SetValue(row.Value, row.Mixed);
             }

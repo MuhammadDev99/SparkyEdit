@@ -6,12 +6,12 @@
 #if defined(_WIN32)
 #    define SR_API extern "C" __declspec(dllexport)
 #else
-#    define SR_API extern "C"
+#    define SR_API extern "C" __attribute__((visibility("default")))
 #endif
 
 struct SRRenderer;
 
-enum SRBackend { SR_D3D11 = 0, SR_D3D12 = 1 };
+enum SRBackend { SR_D3D11 = 0, SR_D3D12 = 1, SR_VULKAN = 2 };
 enum SRLayout  { SR_BGRA = 0, SR_NV12 = 1, SR_I420 = 2 }; // same numbers as PictureLayout on the C# side
 
 // Creates the device, context and swap chain for the window. Returns null on failure: SR_LastError() says why.
@@ -32,6 +32,8 @@ SR_API int         SR_InitD3D12(uint64_t adapterLuid, void* decoderFenceHandle);
 SR_API void*       SR_ConsumerFenceHandle();
 SR_API uint64_t    SR_LastConsumerValue();
 SR_API SRRenderer* SR_CreateD3D12Shared(void* hwnd, uint32_t width, uint32_t height);
+SR_API int         SR_InitVulkan();
+SR_API SRRenderer* SR_CreateVulkanShared(void* display, void* windowHandle, uint32_t width, uint32_t height);
 // Decoder picture on a D3D12 renderer. sharedId is GpuVideoFrame.RgbId (cache key), flags: 1 = straight alpha, 2 = depth tested 3D picture.
 SR_API int         SR_AddLayerSharedEx(SRRenderer* r, int slot, void* sharedHandle, uint64_t sharedId, uint64_t fenceValue, const float* model, float opacity, int flags);
 // Still image texture for D3D12 renderers (BGRA8, mips, pixels are copied). The returned ITexture* is what SR_AddLayerTexture* takes on a D3D12 renderer.
@@ -39,6 +41,7 @@ SR_API void*       SR_TextureCreate(int width, int height, int levels, const voi
 SR_API void        SR_TextureRelease(void* texture);
 
 SR_API void SR_Resize(SRRenderer* r, uint32_t width, uint32_t height);
+SR_API void SR_SetOutputSize(SRRenderer* r, uint32_t width, uint32_t height); // visible top-left part of the swap chain, 0 = all (Linux oversized surfaces)
 
 // One frame = SR_BeginFrame, SR_AddLayer for every layer (bottom first), SR_EndFrame (draws + presents).
 // canvasWidth x canvasHeight is the project's RESOLUTION: the layers are rasterized into an offscreen texture of exactly that many pixels,
@@ -78,6 +81,8 @@ SR_API void SR_Clear(SRRenderer* r);
 // Waits for the GPU (it is a readback), so call it once per exported frame, never per displayed frame. Returns 1 on success, 0 when there is no finished canvas,
 // the device is lost or the buffer is too small (SR_LastError says why).
 SR_API int SR_ReadCanvas(SRRenderer* r, uint8_t* dst, int dstPitch, int dstCapacity, int* width, int* height);
+SR_API void SR_SetCaptureBackBuffer(SRRenderer* r, int enabled);
+SR_API int  SR_ReadBackBuffer(SRRenderer* r, uint8_t* dst, int dstPitch, int dstCapacity, int* width, int* height);
 
 // Viewer overlay (on-screen controls): solid coloured quads drawn in WINDOW PIXELS on top of the letterboxed canvas, every time the window is
 // presented (SR_EndFrame, SR_Redraw, SR_Clear), so the controls survive a resize and playback with no extra call. Not part of the canvas
@@ -143,6 +148,7 @@ SR_API const char* SR_RayTracedShadowsBench(SRRenderer* r);             // one l
 SR_API const char* SR_RayTracedShadowsFrameInfo(SRRenderer* r); // one line: this frame's ray traced sun shadow decision and why (for the log) // why the ray traced sun shadow is on / off (text)
 SR_API void SR_SetRayTracedShadows(SRRenderer* r, int enabled);
 SR_API void SR_SetShadows(SRRenderer* r, int enabled, float strength);
+SR_API void SR_SetShadowTypes(SRRenderer* r, int sunType, int lightType); // 0 = RaytracedShadows, 1 = NormalShadows
 SR_API void SR_SetContactHardeningShadows(SRRenderer* r, int enabled); // the ray traced sun's shadow edge stays sharp at the contact and softens with distance (Scene Settings toggle): 1 on, 0 off
 SR_API void SR_SetBulbShadows(SRRenderer* r, int enabled, int maxBulbs, int highQuality, int foliage, int raysPerPixel); // ray traced bulb shadows (Scene Settings): on/off, bulbs traced at once 1..7, highQuality -1 = follow the RTX quality slider (0 half / 1 full resolution), leaves + grass cast, rays per pixel 1..4
 // Fidelity of the lighting, the same for every light and object. Keeps its values until changed; call between frames.
@@ -155,6 +161,8 @@ SR_API void SR_SetFidelity(SRRenderer* r, float shadowSoftness, float shadowBias
 // farther than this from the camera are not drawn. The host also uses it as
 // the camera's far clip plane. No effect on the camera viewer / the final render.
 SR_API void SR_SetCullDistance(SRRenderer* r, float distance);
+// Viewer letterbox surround RGB (outside the canvas). Defaults to dark grey (0.22, 0.22, 0.24).
+SR_API void SR_SetSurroundColor(SRRenderer* r, float rVal, float gVal, float bVal);
 // Scene Viewer only: present interval of the free camera. 0 = no vsync (uncapped, for measuring), 1 = vsync, -1 = the default (vsync unless SPARKYEDIT_VIEW_PRESENT_INTERVAL says otherwise).
 SR_API void SR_SetViewPresentInterval(SRRenderer* r, int interval);
 // Scene Viewer: 1 while the last Present is still running on the presenter thread (SR_EndFrame / SR_Redraw would draw nothing), else 0.
@@ -380,6 +388,9 @@ SR_API int  SR_AddModelPartEx(SRRenderer* r, int part, const float* world, float
 // specular are ignored) and it casts no shadow. For skyboxes and backdrops. Call it right after queueing the draw; ignored for flat layers.
 SR_API void SR_SetLastDrawUnlit(SRRenderer* r, int unlit);
 SR_API void SR_SetLastDrawCrop(SRRenderer* r, float left, float top, float right, float bottom);
+SR_API int  SR_CreatePbrTexture(SRRenderer* r, int width, int height, const void* rgbaBytes, int srgb);
+SR_API void SR_DestroyPbrTexture(SRRenderer* r, int texHandle);
+SR_API void SR_SetLastDrawPbr(SRRenderer* r, float baseR, float baseG, float baseB, float metallic, float roughness, float normalStrength, float aoStrength, float emissiveR, float emissiveG, float emissiveB, float uvTiling, int albedoTex, int metallicTex, int roughnessTex, int normalTex, int aoTex, int emissiveTex, float opacity, int opacityTex);
 
 // Blend mode of the draw queued last: a flat layer (SR_AddLayer*, SR_AddLayerText, SR_AddLayerTextureEx 3D pictures) or the SR_EndIsolate marker of a mesh / model (call SR_BeginIsolate before its draws and
 // SR_EndIsolate after, then this). mode = Opacity > Blend Mode index: 0 Normal, 1 Darken, 2 Multiply, 3 Color Burn, 4 Linear Burn, 5 Lighten, 6 Screen, 7 Color Dodge, 8 Add, 9 Overlay, 10 Soft Light, 11 Hard Light,
@@ -387,6 +398,8 @@ SR_API void SR_SetLastDrawCrop(SRRenderer* r, float left, float top, float right
 // opacity included) and mixed with a copy of the canvas by the mode: result = (1 - a) * canvas + a * Blend(canvas, layer). Not drawn in the scene view. A mesh isolate that also carries shader effects (Motion Blur)
 // runs the effects and is drawn Normal. Particle clouds of the 3D scene are not blended.
 SR_API void SR_SetLastDrawBlend(SRRenderer* r, int mode);
+// Track Mattes: matteRole = 1 captures this layer into the matte target (not drawn onto canvas); matteMode = 1..4 (Alpha, AlphaInv, Luma, LumaInv) masks this layer by the captured matte.
+SR_API void SR_SetLastDrawTrackMatte(SRRenderer* r, int matteRole, int matteMode);
 // Depth of field: the canvas depth buffer value (0..1) the finished isolated object (call after SR_EndIsolate) is stamped into the depth with, where its picture ends up after its effects. Out of range = none.
 SR_API void SR_SetLastDrawDepth(SRRenderer* r, float depth);
 
@@ -397,6 +410,10 @@ SR_API int  SR_GetTransitionError(SRRenderer* r, int effect, char* buffer, int s
 // Stage 03 pair transitions (a transition registered with the same SR_RegisterTransitionShader whose source defines Transition(PairInput t)): marks the layer queued last as the leaving (role 0) or the arriving
 // (role 1) clip of pair `pairId`. Queue both back to back. See Api/Layers.cpp.
 SR_API void SR_SetLastDrawPairTransition(SRRenderer* r, int effect, int role, int pairId, float progress, float seed, float time, float duration, float aspect, int hasFrom, int hasTo, const float* params16);
+// Floats one picture transition (layer or pair) can take IN TOTAL (128). Keep in step with TransitionDefinition.TotalFloats (C#).
+SR_API int  SR_TransitionFloatLimit();
+// Extended parameters of the transition just set by SR_SetLastDrawTransition (> 4 params) or SR_SetLastDrawPairTransition (> 16 params): values[0..count-1] (at most 128 floats). Null = none.
+SR_API void SR_SetLastDrawTransitionExtras(SRRenderer* r, int count, const float* values);
 // Stage 11 scene transitions (3D templates):
 // - SR_SetLastDrawSceneRole: draws the flat layer queued last (with its full effect chain) into the GPU role target (role 0 = From, 1 = To) instead of the canvas, and resolves it. Zero CPU readback.
 // - SR_SetLastDrawLiveTex: on a model part draw queued last, binds the captured GPU role texture (0 = From, 1 = To) as g_BaseTex; specular / shininess >= 0 override the mesh material.
@@ -409,6 +426,9 @@ SR_API int  SR_EndSceneBlock(SRRenderer* r);
 // A picture comes as a D3D12 decoder picture (shared handle, id, fence) or as a texture pointer (a still's ITexture*, or a D3D11 texture), like a layer's own picture. Returns 1 when all that was asked is bound.
 // The effects that carry `sparky:depth` / `sparky:matte` then read it with FetchDepth / FetchMatte / DepthNormal; without it HasDepth() = 0. SPARKYEDIT_FX_AUX=off binds nothing.
 SR_API int SR_SetLastDrawAux(SRRenderer* r, int flags, void* depthTex, void* depthShared, uint64_t depthSharedId, uint64_t depthFence, void* matteTex, void* matteShared, uint64_t matteSharedId, uint64_t matteFence);
+// Linux/Vulkan helper: uploads a CPU-decoded video frame (BGRA / NV12 / I420) into a cached BGRA8 ITexture* owned by the renderer (keyed by frameId),
+// suitable for passing to SR_SetLastDrawAux, SR_SetLastDrawTemporal*, and SR_SetLastEmitterPicture. Returns nullptr on failure.
+SR_API void* SR_UploadAuxPixels(SRRenderer* r, const void* pixels, int width, int height, int layout, uint64_t frameId);
 // Stage 08 (temporal access for effects): gives the layer queued last the clip's SOURCE pictures at the frames of its effects' time window (`sparky:time(a, b)`): `count` (2..13) pictures, the first is the frame
 // `minOffset` relative to the current one, each given like a layer's own picture (shared handle, id, fence or a texture pointer). Returns count, or 0 (nothing bound: FetchAt then returns the effect's input).
 // Call after SR_SetLastDrawEffects. SPARKYEDIT_FX_TEMPORAL=off binds nothing. See Frame/Temporal.cpp.
@@ -451,6 +471,10 @@ SR_API void SR_SetLastDrawEffects(SRRenderer* r, int count, const int* effects, 
 // The masks of the effects SR_SetLastDrawEffects just gave the layer (call it right after): masks = count x 16 floats (one header per effect, zeros = no mask), points = pointCount x (x, y) vertices
 // of the Custom masks (picture units, y down; at most 1024). See SparkyMaskCoverage in Shaders/LayerShaders.h for the header layout.
 SR_API void SR_SetLastDrawEffectMasks(SRRenderer* r, int count, const float* masks, int pointCount, const float* points);
+// Floats one effect can take IN TOTAL (128: floats 0..15 above, float 15 = the master strength, floats 16..127 below). Keep in step with ShaderEffectDefinition.TotalFloats (C#).
+SR_API int  SR_EffectFloatLimit();
+// The EXTENDED parameters of the effects SR_SetLastDrawEffects just gave the layer (call it right after it): extras = count x 112 floats, floats 16..127 of every effect. null = none (the usual case). See g_FxPX in Shaders/LayerShaders.h.
+SR_API void SR_SetLastDrawEffectExtras(SRRenderer* r, int count, const float* extras);
 SR_API int  SR_GetEffectError(SRRenderer* r, int effect, char* buffer, int size);
 
 // ---------------------------------------------------------------- GPU text layers (glyph atlas + batched quads) ----------------------------------------------------------------

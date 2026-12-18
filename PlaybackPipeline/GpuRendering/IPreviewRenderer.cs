@@ -4,6 +4,7 @@ using SparkyEdit.AssetPanel;
 using System;
 using System.Collections.Generic;
 using SparkyEdit.PlaybackPipeline.SceneComposition;
+using SparkyEdit.PlaybackPipeline.VideoAndImageDecoding;
 
 /// <summary>
 /// One layer's decoded picture, still on the GPU: the RGB texture the VideoDecoder.dll produced (<c>GpuVideoFrame.RgbTexture</c>,
@@ -14,7 +15,17 @@ using SparkyEdit.PlaybackPipeline.SceneComposition;
 /// Still images and 3D object pictures (<paramref name="SharedId"/> = 0) are textures of the renderer's own device.
 /// </summary>
 public readonly record struct LayerPicture(IntPtr Texture, int Width, int Height, bool HasAlpha = false,
-                                           IntPtr SharedHandle = default, ulong SharedId = 0, ulong FenceValue = 0);
+                                           IntPtr SharedHandle = default, ulong SharedId = 0, ulong FenceValue = 0, int Layout = 0, DevNv12? Dev = null)
+{
+    /// <summary>No picture at all (neither a texture / host pixels nor a VRAM picture).</summary>
+    public bool IsEmpty => Texture == IntPtr.Zero && Dev is null;
+}
+
+/// <summary>
+/// Linux zero copy: an NV12 picture that lives in VRAM (the decoder's CUDA allocation, exported as an fd). <see cref="Fd"/> belongs to the decoder: the renderer dup()s it when it imports the allocation
+/// (once per <see cref="Id"/>), then copies each picture GPU to GPU. A LayerPicture with <c>Dev</c> has Texture = 0 and SharedId = the picture's id + 1.
+/// </summary>
+public readonly record struct DevNv12(int Fd, ulong Id, ulong Alloc, uint Pitch, uint UvOffset);
 
 /// <summary>
 /// A layer to draw: where / how opaque (from the scene) and what it looks like (from the decoder). <paramref name="Mesh"/>: a built-in 3D object drawn as
@@ -23,7 +34,8 @@ public readonly record struct LayerPicture(IntPtr Texture, int Width, int Height
 /// 3D and drawn by the GPU as camera facing, depth tested puffs (placed with <see cref="RenderLayer.ParticleWorld"/>); no picture either. <paramref name="Emitter"/>: the same, but the GPU works
 /// out every particle itself (<see cref="ParticleEmitterGpu"/>): the host sends only the emitter's numbers, nothing per particle. Preferred over <paramref name="Cloud"/> whenever <see cref="DiligentRenderer.EmittersSupported"/>.
 /// </summary>
-public readonly record struct RenderItem(RenderLayer Layer, LayerPicture Picture, PrimitiveShape? Mesh = null, ModelData? Model = null, ModelTextureFilter ModelFilter = ModelTextureFilter.Smooth, ParticleCloud? Cloud = null, ParticleEmitter? Emitter = null, LayerPicture? Depth = null, TemporalFrames? Temporal = null, LayerPicture? EmitterPicture = null, LayerPicture? EmitterDepth = null, DepthMeshGrid? DepthGrid = null);
+public readonly record struct RenderItem(RenderLayer Layer, LayerPicture Picture, PrimitiveShape? Mesh = null, ModelData? Model = null, ModelTextureFilter ModelFilter = ModelTextureFilter.Smooth, ParticleCloud? Cloud = null, ParticleEmitter? Emitter = null, LayerPicture? Depth = null, TemporalFrames? Temporal = null, LayerPicture? EmitterPicture = null, LayerPicture? EmitterDepth = null, DepthMeshGrid? DepthGrid = null, CustomWorldFrame? World = null, LayerPicture? Matte = null);
+// RenderItem.World: the real 3D content of a custom world clip in the 3D scene (contract output "geometry"): its meshes are drawn from RenderLayer.CustomWorld, there is no picture. Lights in it are merged into the scene by the host.
 // RenderItem.DepthGrid (Stage 10): for a picture of the 3D scene whose clip has Depth Mesh on, the displaced grid (z per vertex, the triangles the edge cut kept) the picture is drawn on instead of the flat quad; null = the flat quad.
 // RenderItem.EmitterPicture / EmitterDepth (Stage 09): for a Picture emitter (ParticleEmitter.Picture), the SOURCE clip's picture (and its depth picture) the particles are born from; borrowed from the decoder like a layer's picture, used by the renderer for this frame only.
 /// <summary>

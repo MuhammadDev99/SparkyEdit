@@ -1,9 +1,11 @@
 using SparkyEdit.EffectsPanel;
+using SparkyEdit.PlaybackPipeline.SceneComposition;
 using SparkyEdit.TextEffectsPanel;
 using SparkyEdit.TimelinePanel.Core;
 using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace SparkyEdit.TimelinePanel.Features;
 
@@ -29,20 +31,44 @@ public sealed class EffectCommands : IEffectCommands, ISingleton<EffectCommands>
 
     public int LocalPlayhead(IReadOnlyList<Clip> targets) => KeyAggregation.LocalTime(targets, PlayheadFrame);
 
-    public void SetLocalPlayhead(IReadOnlyList<Clip> targets, int local) =>
-        PlaybackManager.Instance.SetPlayheadFrame(Math.Max(0, KeyAggregation.TimelineOf(targets, PlayheadFrame, local)));
+    private int LocalPlayheadFor(IReadOnlyList<Clip> targets, EffectRef fx)
+    {
+        if (string.Equals(fx.DefId, SpeedRamp.DefId, StringComparison.Ordinal)
+            && KeyAggregation.Reference(targets, PlayheadFrame) is { } r
+            && SpeedRamp.TryGetActive(r, out _))
+        {
+            return SpeedRamp.ResolvedBaseFrameAt(r, PlayheadFrame - r.Start);
+        }
+        return LocalPlayhead(targets);
+    }
+
+    public void SetLocalPlayhead(IReadOnlyList<Clip> targets, int local)
+    {
+        int timelineFrame;
+        if (!SparkyEdit.EffectControlsPanel.EffectControlsContext.Instance.FollowRampLength
+            && KeyAggregation.Reference(targets, PlayheadFrame) is { } r
+            && SpeedRamp.TryGetActive(r, out _))
+        {
+            timelineFrame = r.Start + (int)Math.Round(SpeedRamp.BaseToTimelineFrame(r, local));
+        }
+        else
+        {
+            timelineFrame = KeyAggregation.TimelineOf(targets, PlayheadFrame, local);
+        }
+        PlaybackManager.Instance.SetPlayheadFrame(Math.Max(0, timelineFrame));
+    }
 
     public void SetParam(IReadOnlyList<Clip> targets, EffectRef fx, string key, ParamValue value, Components mask)
     {
         string label = EffectRegistry.FindParam(fx.DefId, key)?.Label ?? key;
-        Run($"Could not change {label}", "Set " + label, () => TimelineEditor.Effects.SetParam(targets, fx, key, value, mask, LocalPlayhead(targets)));
+        Run($"Could not change {label}", "Set " + label, () => TimelineEditor.Effects.SetParam(targets, fx, key, value, mask, LocalPlayheadFor(targets, fx)));
     }
 
     public void SetParams(IReadOnlyList<Clip> targets, EffectRef fx, IReadOnlyList<(string Key, ParamValue Value, Components Mask)> values, string label)
     {
         Run($"Could not change {label}", label, () =>
         {
-            int local = LocalPlayhead(targets);
+            int local = LocalPlayheadFor(targets, fx);
             foreach ((string key, ParamValue value, Components mask) in values)
                 TimelineEditor.Effects.SetParam(targets, fx, key, value, mask, local);
         });
@@ -95,10 +121,11 @@ public sealed class EffectCommands : IEffectCommands, ISingleton<EffectCommands>
         if (clips.Count == 0)
             return "Select a clip to apply an effect to.";
         if (!clips.Any(c => EffectOperations.CanApply(c, effect)))
-            return effect is { IsAudio: true } ? "Audio effects work on audio clips and adjustment layers." : effect is { IsPhysics: true } ? "Physics works on video, image, text and sequence clips, 3D cubes and spheres and imported 3D models." : effect is { WorksOnObjects: true } ? "This effect works on video, image, text and sequence clips, 3D cubes and spheres, imported 3D models and adjustment layers." : "Effects work on video, image, text and sequence clips, 3D objects and adjustment layers.";
-        if (effect != null && clips.Where(c => EffectOperations.CanApply(c, effect)).All(c => ClipEffects.HasEffect(c.Effects, effect.DefId)))
-            return "The selected clips have this effect already.";
-        if (clips.Where(c => EffectOperations.CanApply(c, effect)).All(c => EffectLibrary.IsFull(c, effect) && (effect == null || !ClipEffects.HasEffect(c.Effects, effect.DefId))))
+            return effect is { IsAudio: true } ? "Audio effects work on audio clips and adjustment layers." : effect is { IsReverse: true } ? "Reverse Playback works on video, audio and sequence clips." : effect is { IsSpeedRamp: true } ? "Speed Ramp works on video, audio and sequence clips and on adjustment layers." : effect is { IsSmoothFrames: true } ? "Smooth Frames works on video, sequence and adjustment layer clips." : effect is { IsPosterizeTime: true } ? "Posterize Time works on video, sequence and adjustment layer clips." : effect is { IsLink: true } ? "Link works on video, image, text, particle and sequence clips, adjustment layers, 3D cubes and spheres and imported 3D models." : effect is { IsPhysics: true } ? "Physics works on video, image, text and sequence clips, 3D cubes and spheres and imported 3D models." : effect is { WorksOnObjects: true } ? "This effect works on video, image, text and sequence clips, 3D cubes and spheres, imported 3D models and adjustment layers." : "Effects work on video, image, text and sequence clips, 3D objects and adjustment layers.";
+        bool again = effect is { SingleInstance: false }; // a copy of an effect the clip carries already is allowed unless the effect's file says "singleInstance"
+        if (effect != null && !again && clips.Where(c => EffectOperations.CanApply(c, effect)).All(c => ClipEffects.HasEffect(c.Effects, effect.DefId)))
+            return "The selected clips have this effect already (it can be on a clip only once).";
+        if (clips.Where(c => EffectOperations.CanApply(c, effect)).All(c => EffectLibrary.IsFull(c, effect) && (effect == null || again || !ClipEffects.HasEffect(c.Effects, effect.DefId))))
             return effect is { IsAudio: true }
                 ? $"A clip can carry at most {ShaderEffectDefinition.MaxAudioChain} audio effects."
                 : $"A clip can carry at most {ShaderEffectDefinition.MaxChain} picture effects.";
@@ -111,7 +138,17 @@ public sealed class EffectCommands : IEffectCommands, ISingleton<EffectCommands>
         if (why.Length > 0)
             throw new InvalidOperationException(why);
 
-        TimelineEditor.Effects.AddEffect(clips, new EffectRef(effect.DefId));
+        // The same copy number on every clip, so the section of the Effect Controls panel lines up when several clips are selected
+        int instance = 0;
+        if (!effect.SingleInstance)
+        {
+            foreach (Clip clip in clips)
+            {
+                if (EffectOperations.CanApply(clip, effect) && !EffectLibrary.IsFull(clip, effect))
+                    instance = Math.Max(instance, EffectLibrary.NextFreeInstance(clip, effect.DefId));
+            }
+        }
+        TimelineEditor.Effects.AddEffect(clips, new EffectRef(effect.DefId, instance));
     }
 
     // ------------------------------------------------------------------ the Text Effects panel: putting a preset on text clips
@@ -157,46 +194,51 @@ public sealed class EffectCommands : IEffectCommands, ISingleton<EffectCommands>
         return string.Empty;
     }
 
+    private static string ParamLabel(EffectRef fx, string key) =>
+        EffectData.FindCurveControlByAnchor(fx.DefId, key)?.Label
+        ?? EffectRegistry.FindParam(fx.DefId, key)?.Label
+        ?? key;
+
     public void ResetParam(IReadOnlyList<Clip> targets, EffectRef fx, string key)
     {
-        string label = EffectRegistry.FindParam(fx.DefId, key)?.Label ?? key;
-        Run($"Could not reset {label}", "Reset " + label, () => TimelineEditor.Effects.ResetParam(targets, fx, key, LocalPlayhead(targets)));
+        string label = ParamLabel(fx, key);
+        Run($"Could not reset {label}", "Reset " + label, () => TimelineEditor.Effects.ResetParam(targets, fx, key, LocalPlayheadFor(targets, fx)));
     }
 
     public void ResetEffect(IReadOnlyList<Clip> targets, EffectRef fx)
     {
         string name = EffectRegistry.Find(fx.DefId)?.Name ?? fx.DefId;
-        Run($"Could not reset {name}", "Reset " + name, () => TimelineEditor.Effects.ResetEffect(targets, fx, LocalPlayhead(targets)));
+        Run($"Could not reset {name}", "Reset " + name, () => TimelineEditor.Effects.ResetEffect(targets, fx, LocalPlayheadFor(targets, fx)));
     }
 
     public void ClearKeyframes(IReadOnlyList<Clip> targets, EffectRef? fx, string? key)
     {
-        string what = key != null && fx is { } f1 ? EffectRegistry.FindParam(f1.DefId, key)?.Label ?? key
+        string what = key != null && fx is { } f1 ? ParamLabel(f1, key)
             : fx is { } f2 ? EffectRegistry.Find(f2.DefId)?.Name ?? f2.DefId
             : "all effects";
         Run($"Could not delete keyframes of {what}", "Delete keyframes of " + what,
-            () => TimelineEditor.Effects.ClearKeyframes(targets, fx, key, LocalPlayhead(targets)));
+            () => TimelineEditor.Effects.ClearKeyframes(targets, fx, key, fx is { } f3 ? LocalPlayheadFor(targets, f3) : LocalPlayhead(targets)));
     }
 
     public void SetAnimated(IReadOnlyList<Clip> targets, EffectRef fx, string key, bool animated)
     {
-        string label = EffectRegistry.FindParam(fx.DefId, key)?.Label ?? key;
+        string label = ParamLabel(fx, key);
         Run($"Could not animate {label}", (animated ? "Animate " : "Stop animating ") + label,
-            () => TimelineEditor.Effects.SetAnimated(targets, fx, key, animated, LocalPlayhead(targets)));
+            () => TimelineEditor.Effects.SetAnimated(targets, fx, key, animated, LocalPlayheadFor(targets, fx)));
     }
 
     public void ToggleKeyframe(IReadOnlyList<Clip> targets, EffectRef fx, string key)
     {
-        string label = EffectRegistry.FindParam(fx.DefId, key)?.Label ?? key;
+        string label = ParamLabel(fx, key);
         Run($"Could not change keyframe of {label}", "Keyframe " + label,
-            () => TimelineEditor.Effects.ToggleKeyframe(targets, fx, key, LocalPlayhead(targets)));
+            () => TimelineEditor.Effects.ToggleKeyframe(targets, fx, key, LocalPlayheadFor(targets, fx)));
     }
 
     public void AddKeyframe(IReadOnlyList<Clip> targets, EffectRef fx, string key)
     {
-        string label = EffectRegistry.FindParam(fx.DefId, key)?.Label ?? key;
+        string label = ParamLabel(fx, key);
         Run($"Could not add keyframe to {label}", "Keyframe " + label,
-            () => TimelineEditor.Effects.AddKeyframe(targets, fx, key, LocalPlayhead(targets)));
+            () => TimelineEditor.Effects.AddKeyframe(targets, fx, key, LocalPlayheadFor(targets, fx)));
     }
 
     public void DeleteKeyframesAtPlayhead(IReadOnlyList<Clip> targets) =>
@@ -207,17 +249,86 @@ public sealed class EffectCommands : IEffectCommands, ISingleton<EffectCommands>
         Run("Could not add keyframes", "Keyframe all animated",
             () => TimelineEditor.Effects.AddKeyframesToAnimated(targets, LocalPlayhead(targets)));
 
+    private static int? NearestSpeedRampTimelineFrame(IReadOnlyList<Clip> targets, Clip reference, EffectRef fx, string key, int timelineLocal, bool forward)
+    {
+        List<Clip> voters = KeyAggregation.Voters(targets, fx, out _);
+        IReadOnlyList<Keyframe> keys = KeyAggregation.Aggregate(voters, fx, key);
+        int? best = null;
+        for (int i = 0; i < keys.Count; i++)
+        {
+            int tf = (int)Math.Round(SpeedRamp.BaseToTimelineFrame(reference, keys[i].Frame));
+            if (forward ? tf > timelineLocal : tf < timelineLocal)
+            {
+                if (best == null || (forward ? tf < best : tf > best))
+                    best = tf;
+            }
+        }
+        return best;
+    }
+
     public void GoToKeyframe(IReadOnlyList<Clip> targets, EffectRef fx, string key, bool forward)
     {
-        if (KeyAggregation.NearestKey(targets, fx, key, LocalPlayhead(targets), forward) is { } t)
+        if (string.Equals(fx.DefId, SpeedRamp.DefId, StringComparison.Ordinal)
+            && KeyAggregation.Reference(targets, PlayheadFrame) is { } r
+            && SpeedRamp.TryGetActive(r, out _))
+        {
+            if (NearestSpeedRampTimelineFrame(targets, r, fx, key, PlayheadFrame - r.Start, forward) is { } tf)
+                PlaybackManager.Instance.SetPlayheadFrame(Math.Max(0, r.Start + tf));
+            return;
+        }
+
+        if (KeyAggregation.NearestKey(targets, fx, key, LocalPlayheadFor(targets, fx), forward) is { } t)
             SetLocalPlayhead(targets, t);
+    }
+
+    public void GoToAnyKeyframe(IReadOnlyList<Clip> targets, bool forward)
+    {
+        if (targets.Count == 0 || KeyAggregation.Reference(targets, PlayheadFrame) is not { } reference)
+            return;
+
+        int timelineLocal = PlayheadFrame - reference.Start;
+        bool hasRamp = SpeedRamp.TryGetActive(reference, out _);
+        int? best = null;
+
+        void Consider(EffectRef fx, string key, bool isRamp)
+        {
+            int? timelineFrame = isRamp && hasRamp
+                ? NearestSpeedRampTimelineFrame(targets, reference, fx, key, timelineLocal, forward)
+                : KeyAggregation.NearestKey(targets, fx, key, timelineLocal, forward);
+            if (timelineFrame is not { } tf)
+                return;
+            if (best == null || (forward ? tf < best : tf > best))
+                best = tf;
+        }
+
+        foreach (EffectDef def in EffectRegistry.All.Concat(EffectLibrary.AppliedTo(targets)))
+        {
+            bool isRamp = string.Equals(def.Ref.DefId, SpeedRamp.DefId, StringComparison.Ordinal);
+            if (def.Library is { Controls.Count: > 0 } lib)
+            {
+                foreach (EffectControl control in lib.Controls)
+                {
+                    string ctrlKey = control.IsCurve ? EffectData.ControlKey(control) : control.Param;
+                    if (!string.IsNullOrEmpty(ctrlKey))
+                        Consider(def.Ref, ctrlKey, isRamp);
+                }
+            }
+            foreach (ParamDef param in def.Params)
+            {
+                if (!param.PanelHidden)
+                    Consider(def.Ref, param.Key, isRamp);
+            }
+        }
+
+        if (best is { } target)
+            PlaybackManager.Instance.SetPlayheadFrame(Math.Max(0, reference.Start + target));
     }
 
     public void SetPlayhead(int frame) => PlaybackManager.Instance.SetPlayheadFrame(Math.Max(0, frame));
 
     public void ToggleKeyframeAt(IReadOnlyList<Clip> targets, EffectRef fx, string key, int localFrame)
     {
-        string label = EffectRegistry.FindParam(fx.DefId, key)?.Label ?? key;
+        string label = ParamLabel(fx, key);
         Run($"Could not add keyframe to {label}", "Keyframe " + label,
             () => TimelineEditor.Effects.ToggleKeyframe(targets, fx, key, localFrame));
     }
@@ -284,6 +395,57 @@ public sealed class EffectCommands : IEffectCommands, ISingleton<EffectCommands>
             SessionManager.Instance.Update(session with { Preview = shown, Mask = mask, PerClip = values, Companion = companion, Extras = extras });
     }
 
+    public void UpdateScrubSpread(int component, double shared, double step, double? sizeGap = null)
+    {
+        if (SessionManager.Instance.Current is not EffectScrubSession session
+            || EffectRegistry.FindParam(session.Effect.DefId, session.ParamKey) is not { } param)
+            return;
+
+        // The model is untouched while the drag runs, so every clip is measured from where it was at the press
+        Dictionary<int, ParamValue> values = ParamSpread.Values(
+            session.Clips, session.Effect, param, component, shared, step, clip => LocalPlayhead([clip]),
+            sizeGap, clip => ScreenExtent(clip, component, LocalPlayhead([clip])));
+        if (values.Count == 0)
+            return;
+
+        // The panel shows the first clip above the bottom one: the one that moves by exactly one step
+        Dictionary<int, int> ranks = ParamSpread.TrackRanks(session.Clips, session.Effect);
+        ParamValue shown = values.OrderBy(v => ranks[v.Key] == 1 ? 0 : 1).ThenBy(v => v.Key).First().Value;
+        UpdateScrubPerClip(values, shown, ComponentsInfo.FromIndex(component));
+    }
+
+    /// <summary>
+    /// How big the clip's picture is on screen along one Position axis (0 = X, 1 = Y), in Position units (100 = one canvas width / height):
+    /// the extent of its box after Scale and Rotation, as the viewer draws it. Anything that is not a flat picture axis (Z) has no size here.
+    /// </summary>
+    private static double ScreenExtent(Clip clip, int component, int localFrame)
+    {
+        if (component > 1 || clip.Asset == null || clip.Track?.Timeline is not { } timeline)
+            return 0.0;
+
+        int cw = Math.Max(1, timeline.Width), ch = Math.Max(1, timeline.Height);
+        double cWorldH = ScenePolicy.CanvasWorldHeight, cWorldW = cWorldH * cw / ch;
+        (int sw, int sh) = SceneBuilder.SourceSize(clip.Asset);
+        if (sw <= 0 || sh <= 0)
+            (sw, sh) = (cw, ch);
+
+        (double lw, double lh) = SceneBuilder.LayerWorldSizeOf(clip.Asset, sw, sh, cw, ch, cWorldW, cWorldH);
+        int frame = Math.Clamp(localFrame, 0, Math.Max(0, clip.Duration - 1));
+        Matrix4x4 m = SceneBuilder.ClipMatrix(clip, frame, lw, lh, cWorldW, cWorldH, null, applyPin: false, bakeRotation: false, flat: !RenderMode.IsThreeD(clip, frame));
+
+        float min = float.MaxValue, max = float.MinValue;
+        foreach ((float x, float y) in new[] { (-0.5f, -0.5f), (0.5f, -0.5f), (0.5f, 0.5f), (-0.5f, 0.5f) })
+        {
+            Vector3 p = Vector3.Transform(new Vector3(x, y, 0f), m);
+            float v = component == 0 ? p.X : p.Y;
+            min = Math.Min(min, v);
+            max = Math.Max(max, v);
+        }
+
+        double perUnit = ScenePolicy.PositionPercentOfCanvas / 100.0 * (component == 0 ? cWorldW : cWorldH);
+        return perUnit > 0.0 ? (max - min) / perUnit : 0.0;
+    }
+
     public void EndScrub(bool commit)
     {
         if (SessionManager.Instance.Current is not EffectScrubSession session)
@@ -310,7 +472,7 @@ public sealed class EffectCommands : IEffectCommands, ISingleton<EffectCommands>
                 {
                     foreach (Clip clip in session.Clips)
                     {
-                        int local = LocalPlayhead([clip]);
+                        int local = LocalPlayheadFor([clip], session.Effect);
                         if (session.PerClip == null)
                             TimelineEditor.Effects.SetParam([clip], session.Effect, session.ParamKey, session.Preview, session.Mask, local);
                         else if (session.PerClip.TryGetValue(clip.Id, out ParamValue value))

@@ -1,0 +1,38 @@
+{
+  "id": "duotonepop",
+  "name": "Duotone Pop",
+  "description": "Maps shadow and highlight luminance directly between two bold graphic colors.",
+  "category": "Color",
+  "shader": "duotonepop.hlsl",
+  "params": [
+    {
+      "name": "Contrast",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Shadow Color",
+      "type": "color",
+      "default": [
+        0.1,
+        0.04,
+        0.3,
+        1.0
+      ]
+    },
+    {
+      "name": "Highlight Color",
+      "type": "color",
+      "default": [
+        1.0,
+        0.35,
+        0.55,
+        1.0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "warpdrive",
+  "name": "Hyper-Speed Warp Drive",
+  "description": "Lightspeed hyperspace jump with radial zoom streaks, Doppler-shifted star tunnels, and chromatic edge burst.",
+  "category": "Distort",
+  "shader": "warpdrive.hlsl",
+  "params": [
+    { "name": "Streak Color", "type": "color", "default": [0.45, 0.85, 1.0, 1.0] },
+    { "name": "Centre",       "type": "point", "default": [0.5, 0.5] },
+    { "name": "Warp Amount",  "default": 75,  "min": 0, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Star Streaks", "default": 95,  "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",        "default": 120, "min": 0, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Chroma",       "default": 55,  "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

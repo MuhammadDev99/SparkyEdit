@@ -172,6 +172,7 @@ void SRRenderer::RenderCanvas()
     {
         RenderRtShadows(); // before the canvas pass: the TLAS of this frame and the lights' shadow constants
     }
+    RenderSunShadowMap(camera); // normal (cascaded shadow map) sun shadow when not ray traced
     if (GpuFrameOpen)
     {
         // which shadow state (off / pre pass only / full) this frame is in: GpuPoll files the GPU times of the frame under it
@@ -227,7 +228,7 @@ void SRRenderer::RenderCanvas()
                 if (!d.IsText || d.Slot < 0 || d.Slot >= (int)Slots.size())
                     continue;
                 const bool depthQuad = (d.Depth || ViewActive) && PsoDepth;
-                const bool needsRt   = (d.FxCount > 0) || (!depthQuad && d.TransEffect > 0) || (!depthQuad && (d.PairRole >= 0 || d.SceneRole >= 0)) || (d.Opacity < 0.999f && d.TextOverlap); // effects also run on a text of the 3D scene (transitions are flat only)
+                const bool needsRt   = (d.FxCount > 0) || (!depthQuad && d.TransEffect > 0) || (!depthQuad && (d.PairRole >= 0 || d.SceneRole >= 0 || d.MatteRole >= 0 || d.MatteMode > 0)) || (d.Opacity < 0.999f && d.TextOverlap); // effects also run on a text of the 3D scene (transitions are flat only)
                 if (!needsRt)
                     continue;
 
@@ -603,9 +604,46 @@ void SRRenderer::RenderCanvas()
     // it into the canvas (Frame/BlendComposite.cpp). armBlend runs at the point where the layer is about to be drawn (after the 3D scene's see through parts are on the canvas and any depth clear / depth of field has
     // happened, which all work on the canvas). Without a usable pipeline, in the scene view and inside an isolated object it does nothing: the layer is drawn Normal.
     const DrawCmd* blendOn = nullptr;
+    bool           matteActive   = false;
+    bool           matteCaptured = false;
+    auto armMatte = [&](const DrawCmd& dc) -> bool
+    {
+        if (dc.MatteRole != 1 || ViewActive || !EnsurePair())
+            return false;
+        flushBlended();
+        rtv = (PairMS[1] ? PairMS[1] : PairRT[1])->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
+        Ctx->SetRenderTargets(1, &rtv, dsv, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        const float transparent[] = {0.f, 0.f, 0.f, 0.f};
+        Ctx->ClearRenderTarget(rtv, transparent, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        Ctx->SetViewports(1, &vp, (Uint32)RtW, (Uint32)RtH);
+        Ctx->SetScissorRects(1, &scissor, (Uint32)RtW, (Uint32)RtH);
+        bound       = nullptr;
+        matteActive = true;
+        return true;
+    };
+    auto finishMatte = [&]()
+    {
+        if (!matteActive)
+            return;
+        matteActive = false;
+        if (PairMS[1])
+        {
+            Ctx->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+            ResolveTextureSubresourceAttribs ra;
+            ra.SrcTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
+            ra.DstTextureTransitionMode = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
+            Ctx->ResolveTextureSubresource(PairMS[1], PairRT[1], ra);
+        }
+        rtv = mainRtv;
+        Ctx->SetRenderTargets(1, &rtv, dsv, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        Ctx->SetViewports(1, &vp, (Uint32)RtW, (Uint32)RtH);
+        Ctx->SetScissorRects(1, &scissor, (Uint32)RtW, (Uint32)RtH);
+        bound         = nullptr;
+        matteCaptured = true;
+    };
     auto armBlend = [&](const DrawCmd& dc)
     {
-        if (blendOn || dc.Blend <= 0 || ViewActive)
+        if (blendOn || (dc.Blend <= 0 && dc.MatteMode <= 0) || ViewActive)
             return;
         if (!EnsureBlend() || !EnsureAdjust() || !EnsureIsolate())
             return;
@@ -623,10 +661,13 @@ void SRRenderer::RenderCanvas()
     {
         if (!blendOn)
             return;
-        const int mode = blendOn->Blend;
-        blendOn        = nullptr;
-        rtv            = mainRtv;
-        if (!CompositeBlend(mode, mainRtv, dsv, vp, scissor)) // cannot happen after armBlend succeeded; the canvas must be the target again either way
+        const int mode      = blendOn->Blend;
+        const int matteMode = blendOn->MatteMode;
+        const bool hasMatte = matteCaptured;
+        blendOn             = nullptr;
+        matteCaptured       = false;
+        rtv                 = mainRtv;
+        if (!CompositeBlend(mode, matteMode, hasMatte, mainRtv, dsv, vp, scissor)) // cannot happen after armBlend succeeded; the canvas must be the target again either way
             Ctx->SetRenderTargets(1, &rtv, dsv, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         bound = nullptr;
         passDone("blend mode composite");
@@ -781,7 +822,7 @@ void SRRenderer::RenderCanvas()
             if (endCmd.Blend > 0 && !isoMp && (!isoPso || isoKept.none()))
             {
                 rtv = mainRtv;
-                if (CompositeBlend(endCmd.Blend, mainRtv, dsv, vp, scissor))
+                if (CompositeBlend(endCmd.Blend, 0, false, mainRtv, dsv, vp, scissor))
                 {
                     bound = nullptr;
                     passDone("blend mode composite (3D object)");
@@ -892,6 +933,8 @@ void SRRenderer::RenderCanvas()
                         pvp.Width    = (float)RtW;
                         pvp.Height   = (float)RtH;
                         Ctx->SetViewports(1, &pvp, (Uint32)RtW, (Uint32)RtH);
+                        int offExtIdx[kMaxFx]; // chain index per shader slot (extended parameters)
+                        int offExtN = 0;
                         {
                             MapHelper<Consts> cb(Ctx, IsoCb, MAP_WRITE, MAP_FLAG_DISCARD);
                             std::memset(cb.operator->(), 0, sizeof(Consts));
@@ -909,7 +952,9 @@ void SRRenderer::RenderCanvas()
                                     continue;
                                 for (int k = 0; k < kFxFloats; ++k)
                                     cb->FxP[slot][k] = endCmd.FxParams[order[s]][k];
+                                offExtIdx[slot] = order[s];
                                 ++slot;
+                                offExtN = slot;
                             }
                             cb->FxIn[0] = endCmd.FxTime;
                             cb->FxIn[1] = endCmd.FxAspect;
@@ -928,6 +973,7 @@ void SRRenderer::RenderCanvas()
                             }
                         }
                         Ctx->SetPipelineState(offPso);
+                        UploadFxExt(endCmd, offExtIdx, offExtN);
                         Ctx->CommitShaderResources(drawSrb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
                         DrawAttribs pda;
                         pda.NumVertices = 6;
@@ -984,6 +1030,7 @@ void SRRenderer::RenderCanvas()
                     std::memcpy(cb->FxPts, endCmd.FxMasks->Pts, (size_t)std::min(endCmd.FxMasks->PointCount, kMaskPoolPoints) * 2 * sizeof(float));
                 }
             }
+            UploadFxExt(endCmd, order, orderN);
             Ctx->CommitShaderResources(drawSrb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
             DrawAttribs da;
             da.NumVertices = 6;
@@ -1020,6 +1067,7 @@ void SRRenderer::RenderCanvas()
     for (size_t drawIndex = 0; drawIndex < Draws.size(); ++drawIndex)
     {
         const DrawCmd& d = Draws[drawIndex];
+        finishMatte();
         finishBlend(); // the layer of the previous iteration is complete: mix it into the canvas before anything else is drawn
         if (pair.On && !(d.PairRole >= 0 && d.PairId == pair.Id && d.Mesh < 0))
             finishPair(); // the pair is complete (or its partner is missing): run the pair shader before anything else is drawn
@@ -1087,6 +1135,7 @@ void SRRenderer::RenderCanvas()
             flushSpan3D();
             camera           = savedMainCamera;
             SceneBlockActive = false;
+            SceneRoleMask    = 0;
             UpdateLights();
             Ctx->ClearDepthStencil(dsv, CLEAR_DEPTH_FLAG, 1.f, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
             depthDirty = false;
@@ -1253,6 +1302,7 @@ void SRRenderer::RenderCanvas()
                         std::memcpy(cb->FxPts, d.FxMasks->Pts, (size_t)std::min(d.FxMasks->PointCount, kMaskPoolPoints) * 2 * sizeof(float));
                     }
                 }
+                UploadFxExt(d, order, orderN);
                 Ctx->CommitShaderResources(mpOk ? ic.Srb : AdjSrb.RawPtr(), RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
                 DrawAttribs da;
                 da.NumVertices = 6;
@@ -1296,7 +1346,8 @@ void SRRenderer::RenderCanvas()
                     PrepassRan = false;
                     MaskLive   = false;
                 }
-                armBlend(d);
+                if (!armMatte(d))
+                    armBlend(d);
                 IPipelineState* want = textDepth ? TextPsoDepth.RawPtr() : TextPso.RawPtr();
                 if (bound != want)
                 {
@@ -1374,8 +1425,11 @@ void SRRenderer::RenderCanvas()
             ITextureView* prtv = (PairMS[role] ? PairMS[role] : PairRT[role])->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
             rtv                = prtv;
             Ctx->SetRenderTargets(1, &rtv, dsv, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-            const float transparent[] = {0.f, 0.f, 0.f, 0.f};
-            Ctx->ClearRenderTarget(rtv, transparent, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+            if ((SceneRoleMask & (1 << role)) == 0)
+            {
+                const float transparent[] = {0.f, 0.f, 0.f, 0.f};
+                Ctx->ClearRenderTarget(rtv, transparent, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+            }
             Ctx->SetViewports(1, &vp, (Uint32)RtW, (Uint32)RtH);
             Ctx->SetScissorRects(1, &scissor, (Uint32)RtW, (Uint32)RtH);
             bound     = nullptr;
@@ -1406,7 +1460,7 @@ void SRRenderer::RenderCanvas()
             pair.Cmd = &d;
             pairRole = true;
         }
-        else
+        else if (!armMatte(d))
             armBlend(d); // a layer with a blend mode is drawn into the isolate target from here on; finishBlend mixes it into the canvas
         IPipelineState* want = depthQuad ? ((d.SoftDepth && PsoDepthSoft) ? PsoDepthSoft.RawPtr() : PsoDepth.RawPtr()) : Pso.RawPtr();
 
@@ -1636,6 +1690,11 @@ void SRRenderer::RenderCanvas()
                 for (int k = 0; k < kFxFloats; ++k)
                     cb->FxP[slot][k] = d.FxParams[fxOrder[slot]][k];
             }
+            if (transOn && d.TransExt)
+            {
+                for (int k = 0; k < kFxFloats; ++k)
+                    cb->FxP[0][k] = d.TransExt->V[k];
+            }
             cb->FxIn[0] = fxKept.any() ? d.FxTime : 0.f;
             cb->FxIn[1] = fxKept.any() ? d.FxAspect : 1.f;
             cb->FxIn[2] = cb->FxIn[3] = 0.f;
@@ -1786,6 +1845,10 @@ void SRRenderer::RenderCanvas()
             BindDrawAux(srb, d); // Stage 05: the depth / matte picture of this draw
         if (bdTex)
             BindBackdrop(srb, bdTex); // Stage 07: the canvas copy under the layer
+        if (transOn && d.TransExt)
+            UploadTransExt(*d.TransExt);
+        else
+            UploadFxExt(d, fxOrder, fxN);
         Ctx->CommitShaderResources(srb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         bool gridDone = false;
         if (gridDraw)
@@ -1849,6 +1912,7 @@ void SRRenderer::RenderCanvas()
         UpdateLights();
     }
 
+    finishMatte();
     finishPair();  // the last layer(s) of the frame were a pair transition
     finishBlend(); // the last layer of the frame had a blend mode
     if (isoPlainMaskSaved >= 0)

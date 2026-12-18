@@ -120,6 +120,23 @@ public class Core : ICoreOperations, ISingleton<Core>
     }
 
     /// <summary>
+    /// Call after changing the movement of a <see cref="SharedTransformAsset"/>: marks the project as unsaved. The viewers notice by themselves, because the movement is part of how every clip that has it looks
+    /// (see the clip fingerprint of the change tracker). Must be called on the UI thread.
+    /// </summary>
+    public void NotifySharedTransformChanged(SharedTransformAsset shared)
+    {
+        ArgumentNullException.ThrowIfNull(shared);
+        BumpRevision();
+    }
+
+    public void NotifyMaterialChanged(MaterialAsset material)
+    {
+        ArgumentNullException.ThrowIfNull(material);
+        material.BumpVersion();
+        BumpRevision();
+    }
+
+    /// <summary>
     /// Call after changing <see cref="ImageAsset.ParticleJson"/> (the particle panel calls it many times a second while a slider is dragged): marks the project as unsaved. The viewers notice by
     /// themselves, because the settings are part of what decides their picture. Must be called on the UI thread.
     /// </summary>
@@ -128,6 +145,9 @@ public class Core : ICoreOperations, ISingleton<Core>
         ArgumentNullException.ThrowIfNull(particles);
         BumpRevision();
     }
+
+    /// <summary>Marks the asset pool as mutated (e.g. after relinking offline media) so the project is marked dirty.</summary>
+    public void MarkPoolMutated() => BumpRevision();
 
     private void BumpRevision()
     {
@@ -194,7 +214,8 @@ public class Core : ICoreOperations, ISingleton<Core>
     public static bool IsSupported(string path)
     {
         var ext = Path.GetExtension(path);
-        return VideoExtensions.Contains(ext) || AudioExtensions.Contains(ext) || ImageExtensions.Contains(ext) || ModelImporter.IsModelSource(path);
+        return VideoExtensions.Contains(ext) || AudioExtensions.Contains(ext) || ImageExtensions.Contains(ext) || ModelImporter.IsModelSource(path)
+            || ext.Equals(".spcustom", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<AssetsResult> LoadMediaAsync(
@@ -216,6 +237,7 @@ public class Core : ICoreOperations, ISingleton<Core>
         var initialAudios = new List<AudioAsset>();
         var initialImages = new List<ImageAsset>();
         var initialModels = new List<ModelAsset>();
+        var initialCustoms = new List<CustomAsset>();
 
         foreach (var rawPath in filePaths)
         {
@@ -226,6 +248,15 @@ public class Core : ICoreOperations, ISingleton<Core>
             var ext = Path.GetExtension(fullPath);
             var name = Path.GetFileName(fullPath);
             var fileLen = new FileInfo(fullPath).Length;
+
+            if (ext.Equals(".spcustom", StringComparison.OrdinalIgnoreCase))
+            {
+                var custom = CustomAsset.FromFile(fullPath);
+                initialCustoms.Add(custom);
+                _projectItems[custom.Id] = custom;
+                BumpRevision();
+                continue;
+            }
 
             if (ModelImporter.IsModelSource(fullPath))
             {
@@ -293,7 +324,7 @@ public class Core : ICoreOperations, ISingleton<Core>
             itemMap[fullPath] = item;
         }
 
-        if (itemMap.Count == 0 && initialModels.Count == 0)
+        if (itemMap.Count == 0 && initialModels.Count == 0 && initialCustoms.Count == 0)
         {
             return new AssetsResult();
         }
@@ -313,12 +344,23 @@ public class Core : ICoreOperations, ISingleton<Core>
             await modelsTask;
         }
 
+        if (initialCustoms.Count > 0)
+        {
+            var customSnaps = initialCustoms
+                .Select(c => new AssetProgressUpdate(c, AssetStatus.Ready, ProcessingStage.Completed, 1.0))
+                .ToList();
+            var customUpdate = new AssetsProgressUpdate(customSnaps, 1.0, true);
+            Progress?.Invoke(customUpdate);
+            onProgress?.Invoke(customUpdate);
+        }
+
         return new AssetsResult
         {
             Videos = initialVideos,
             Audios = initialAudios,
             Images = initialImages,
             Models = initialModels,
+            Customs = initialCustoms,
         };
     }
 
@@ -890,6 +932,9 @@ public class Core : ICoreOperations, ISingleton<Core>
         var texts = new List<TextAsset>();
         var adjustments = new List<AdjustmentAsset>();
         var models = new List<ModelAsset>();
+        var customs = new List<CustomAsset>();
+        var sharedTransforms = new List<SharedTransformAsset>();
+        var materials = new List<MaterialAsset>();
 
         foreach (var item in _projectItems.Values)
         {
@@ -919,6 +964,15 @@ public class Core : ICoreOperations, ISingleton<Core>
                 case ModelAsset m:
                     models.Add(m);
                     break;
+                case CustomAsset c:
+                    customs.Add(c);
+                    break;
+                case SharedTransformAsset st:
+                    sharedTransforms.Add(st);
+                    break;
+                case MaterialAsset mat:
+                    materials.Add(mat);
+                    break;
             }
         }
 
@@ -932,6 +986,9 @@ public class Core : ICoreOperations, ISingleton<Core>
             Texts = texts,
             Adjustments = adjustments,
             Models = models,
+            Customs = customs,
+            SharedTransforms = sharedTransforms,
+            Materials = materials,
         };
     }
 }

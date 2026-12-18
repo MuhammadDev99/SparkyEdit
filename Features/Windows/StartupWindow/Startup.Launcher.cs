@@ -21,6 +21,13 @@ public static class AppLauncher
     internal static string? FindProjectArgument(string[]? args) =>
         args?.FirstOrDefault(a => a.EndsWith(SparkyFormat.Extension, StringComparison.OrdinalIgnoreCase));
 
+    private static void LogInfo(string message)
+    {
+        Debug.WriteLine(message);
+        Console.Error.WriteLine(message);
+        try { SparkyLogger.Log(message, "Startup", "Launcher"); } catch { }
+    }
+
     /// <summary>Starts the launcher from <c>OnFrameworkInitializationCompleted</c>, which is synchronous. Never throws.</summary>
     public static async void Start(IClassicDesktopStyleApplicationLifetime desktop)
     {
@@ -31,7 +38,7 @@ public static class AppLauncher
         catch (Exception ex)
         {
             // Last line of defence: nothing above may stop the editor from launching.
-            Debug.WriteLine($"[Startup] Launcher failed: {ex}");
+            LogInfo($"[Startup] Launcher failed: {ex}");
             EnsureEditor(desktop);
         }
     }
@@ -45,6 +52,9 @@ public static class AppLauncher
         {
             // Settings and the recent list first: the startup window needs ProjectsFolder and ShowStartupWindow before it is shown.
             await SettingsStore.Instance.LoadAsync();
+            CrashReportService.Instance.Start();
+            UpdateService.Instance.StartBackgroundCheck();
+            GpuCatalog.ApplyRenderGpu(); // before anything starts the video decoder: it picks the card the renderer follows
             await ShortcutStore.LoadAsync(); // the user's own keys, before any panel looks a key up
             await RecentProjectsStore.Instance.LoadAsync();
             RecentProjectsStore.Instance.Start(); // before the first project is opened, so that one is remembered too
@@ -71,7 +81,7 @@ public static class AppLauncher
         catch (Exception ex)
         {
             // Rule 3: log it and carry on with a plain editor.
-            Debug.WriteLine($"[Startup] Startup path failed, launching the editor directly: {ex}");
+            LogInfo($"[Startup] Startup path failed, launching the editor directly: {ex}");
             choice = null;
         }
 
@@ -102,12 +112,23 @@ public static class AppLauncher
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[Startup] Could not close the settings window: {ex.Message}");
+            LogInfo($"[Startup] Could not close the settings window: {ex.Message}");
         }
 
+        LogInfo("[Startup] HandOffAsync: creating MainWindow...");
         var editor = new MainWindow();
-        desktop.MainWindow = editor;
-        editor.Show();
+        try
+        {
+            LogInfo("[Startup] HandOffAsync: MainWindow created, showing...");
+            editor.Show();
+            desktop.MainWindow = editor;
+            LogInfo("[Startup] HandOffAsync: MainWindow shown, closing StartupWindow...");
+        }
+        catch
+        {
+            try { editor.Close(); } catch { }
+            throw;
+        }
 
         if (old != null && !ReferenceEquals(old, editor))
             startup?.CloseWindow();
@@ -121,16 +142,20 @@ public static class AppLauncher
             switch (choice.Action)
             {
                 case StartupAction.OpenProject when choice.Path != null:
+                    LogInfo($"[Startup] HandOffAsync: opening project '{choice.Path}'...");
                     await SaveService.Instance.OpenAsync(choice.Path);
+                    LogInfo("[Startup] HandOffAsync: OpenAsync finished.");
                     break;
                 case StartupAction.NewProject when choice.New != null:
+                    LogInfo($"[Startup] HandOffAsync: creating project '{choice.New.Name}' in '{choice.New.Folder}'...");
                     await SaveService.Instance.NewProjectAsync(choice.New);
+                    LogInfo("[Startup] HandOffAsync: NewProjectAsync finished.");
                     break;
             }
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[Startup] Running the startup choice failed: {ex}");
+            LogInfo($"[Startup] Running the startup choice failed: {ex}");
             NotificationPortal.Instance.Show(
                 new Notification
                 {
@@ -146,12 +171,12 @@ public static class AppLauncher
     /// <summary>Makes sure some editor window exists (used only when the launcher itself failed).</summary>
     private static void EnsureEditor(IClassicDesktopStyleApplicationLifetime desktop)
     {
+        Window? old = desktop.MainWindow;
         try
         {
-            if (desktop.MainWindow is MainWindow)
+            if (old is MainWindow)
                 return;
 
-            Window? old = desktop.MainWindow;
             var editor = new MainWindow();
             desktop.MainWindow = editor;
             editor.Show();
@@ -159,7 +184,8 @@ public static class AppLauncher
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[Startup] Could not create the editor: {ex}");
+            LogInfo($"[Startup] Could not create the editor: {ex}");
+            try { old?.Close(); } catch { }
             Dispatcher.UIThread.Post(() => desktop.Shutdown(1));
         }
     }

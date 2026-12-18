@@ -1,11 +1,16 @@
 # PlaybackPipeline/AudioOutput (generated file list)
 
 ## PlaybackPipeline/AudioOutput/
-- `AudioEngine.cs` (484) AudioEngine : IDisposable - The WASAPI stream is opened once and runs all the time (silence while stopped), so starting playback has no device start-up delay.
-- `AudioMixdown.cs` (141) AudioMixdown - Renders the timeline's audio of a range into a 16-bit stereo 48 kHz WAV file (for the export).
-- `AudioMixer.cs` (178) AudioMixer - The ONE place where an AudioPlan becomes sound: the live engine (playback and scrub grains) and the export both call Mix, so what is heard is what is exported.
-- `AudioPlan.cs` (706) AudioSegment, AudioEnvelope, AudioPlan, WavCache, AudioPlanBuilder - One stretch of source audio on the (root) timeline, in output samples at 48 kHz.
-- `ScrubAudio.cs` (125) ScrubAudio - Makes the audio audible while the playhead is moved by hand (dragging the needle, stepping, jumping): each time the playhead lands on a new frame a short burst of the timeline's audio plays from there; dragging backwards
+- `AudioDeviceTest.cs` (232) TestTone, OutputTest : IDisposable - The sound of the "test" button of Settings > Audio: three short notes, the first only in the LEFT channel, the second only in the RIGHT channel, the third in both, so the person hears at once that this is the device they
+- `AudioDucking.cs` (46) SidechainDucker - Deterministic envelope-follower sidechain ducker (e.g.
+- `AudioEngine.cs` (576) AudioEngine : IDisposable - The WASAPI stream is opened once and runs all the time (silence while stopped), so starting playback has no device start-up delay.
+- `AudioMetering.cs` (180) AudioMeterSnapshot, LoudnessMeter, AudioMeterHub
+- `AudioMixdown.cs` (181) AudioMixdown - Renders the timeline's audio of a range into a 16-bit stereo 48 kHz WAV file (for the export).
+- `AudioMixer.cs` (225) AudioMixer - The ONE place where an AudioPlan becomes sound: the live engine (playback and scrub grains) and the export both call Mix, so what is heard is what is exported.
+- `AudioPlan.cs` (810) AudioTimeMap, AudioSegment, AudioEnvelope, AudioPlan, WavCache, AudioPlanBuilder - Non-linear source-sample lookup table for a clip with an active Speed Ramp.
+- `NativeAudioIO.cs` (293) NativeAudioOutput : IDisposable, NativeAudioCapture : IDisposable, AudioDeviceCatalog - Cross-platform audio playback device backed by native libAudioIO.so (miniaudio).
+- `ScrubAudio.cs` (126) ScrubAudio - Makes the audio audible while the playhead is moved by hand (dragging the needle, stepping, jumping): each time the playhead lands on a new frame a short burst of the timeline's audio plays from there; dragging backwards
+- `TrackMixSignal.cs` (16) TrackMixSignal - Raised (UI thread) when a track's gain, pan, mute or solo was changed by the Audio Mixer panel.
 - `WavSource.cs` (240) WavSource : IDisposable - A conformed cache WAV (16-bit PCM, written by the cache generator) mapped into memory.
 
 ## PlaybackPipeline/AudioOutput/Effects/

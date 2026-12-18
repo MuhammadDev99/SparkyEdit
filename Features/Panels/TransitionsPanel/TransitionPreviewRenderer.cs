@@ -9,7 +9,6 @@ using SparkyEdit.TimelinePanel.Core;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 
 /// <summary>
 /// Plays a transition for the panel's cards with the REAL transition: its HLSL, run by the same renderer, through the same scene builder as the timeline.
@@ -25,7 +24,6 @@ using System.Runtime.Versioning;
 /// Dispose it BEFORE <see cref="VideoDecoderService"/> (Program.cs does).
 /// </para>
 /// </summary>
-[SupportedOSPlatform("windows")]
 public sealed class TransitionPreviewRenderer : IDisposable
 {
     /// <summary>Size of the picture a preview renders (16:9).</summary>
@@ -197,15 +195,17 @@ public sealed class TransitionPreviewRenderer : IDisposable
 
         try
         {
-            if (!OperatingSystem.IsWindows())
-                throw new PlatformNotSupportedException("transition previews need Windows");
-
-            _hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, "Static", "SparkyEdit transition preview", WS_POPUP, 0, 0, 16, 16, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            _hwnd = OperatingSystem.IsWindows()
+                ? CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, "Static", "SparkyEdit transition preview", WS_POPUP, 0, 0, 16, 16, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero)
+                : SparkyEdit.Features.LinuxX11.CreateHiddenWindow(16, 16);
             if (_hwnd == IntPtr.Zero)
                 throw new InvalidOperationException("the hidden preview window could not be created");
 
             var renderer = new DiligentRenderer();
-            renderer.Initialize(_hwnd, 16, 16);
+            if (!OperatingSystem.IsWindows())
+                renderer.Initialize(SparkyEdit.Features.LinuxX11.Display, _hwnd, 16, 16);
+            else
+                renderer.Initialize(_hwnd, 16, 16);
             _renderer = renderer;
 
             _textureA = MakeTexture(letter: 'A', background: (0x3b, 0x82, 0xf6));
@@ -411,7 +411,10 @@ public sealed class TransitionPreviewRenderer : IDisposable
 
         if (_hwnd != IntPtr.Zero)
         {
-            DestroyWindow(_hwnd);
+            if (OperatingSystem.IsWindows())
+                DestroyWindow(_hwnd);
+            else
+                SparkyEdit.Features.LinuxX11.DestroyWindow(_hwnd);
             _hwnd = IntPtr.Zero;
         }
     }

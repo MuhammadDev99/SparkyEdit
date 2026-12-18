@@ -1,0 +1,16 @@
+{
+  "id": "doubleexposure",
+  "name": "Double Exposure",
+  "description": "Blends the current frame with a time-offset, zoomed, and shifted ghost frame from the temporal ring using filmic double-exposure compositing. Put it FIRST in the effect list.",
+  "category": "Time",
+  "shader": "doubleexposure.hlsl",
+  "params": [
+    { "name": "Ghost Tint",   "type": "color", "default": [1.0, 0.72, 0.85, 1.0] },
+    { "name": "Frame Offset", "default": 6,    "min": 1,     "max": 8,    "step": 1,   "decimals": 0 },
+    { "name": "Opacity",      "default": 65,   "min": 0,     "max": 100,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Zoom",         "default": 108,  "min": 85,    "max": 135,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Shift X",      "default": 3.0,  "min": -15.0, "max": 15.0, "step": 0.5, "unit": "%", "decimals": 1 },
+    { "name": "Shift Y",      "default": -1.5, "min": -15.0, "max": 15.0, "step": 0.5, "unit": "%", "decimals": 1 },
+    { "name": "Tint Amount",  "default": 30,   "min": 0,     "max": 100,  "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

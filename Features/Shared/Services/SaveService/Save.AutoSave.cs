@@ -22,18 +22,18 @@ public static class AutoSaveLimits
     {
         seconds = Clamp(seconds);
         if (seconds < 60)
-            return $"{seconds} seconds";
+            return Loc.Seconds(seconds);
 
         int minutes = seconds / 60;
         int rest = seconds % 60;
-        string text = minutes == 1 ? "1 minute" : $"{minutes} minutes";
-        return rest == 0 ? text : $"{text} {rest} seconds";
+        string text = Loc.Minutes(minutes);
+        return rest == 0 ? text : Loc.JoinParts(text, Loc.Seconds(rest));
     }
 }
 
 /// <summary>
-/// Saves the open project every N seconds (settings: AutoSaveEnabled / AutoSaveIntervalSeconds). It is a plain
-/// <see cref="SaveService.SaveAsync"/> to the project's own file, so it behaves exactly like Ctrl+S, silently.
+/// Writes a recovery autosave sidecar (<c>.sparky.autosave</c>) every N seconds (settings: AutoSaveEnabled / AutoSaveIntervalSeconds)
+/// without overwriting the user's manual save checkpoint or clearing <see cref="SaveService.IsDirty"/>.
 /// A tick does nothing when: the project was never saved (it has no path, and a file picker must never pop up by itself),
 /// nothing changed, another save / open is running, or the user is in the middle of an edit gesture (retried next tick).
 /// After a failed auto save it stops until a save succeeds, so a locked or missing folder does not raise an error every interval.
@@ -93,7 +93,7 @@ internal sealed class AutoSaver
         _running = true;
         try
         {
-            SaveResult result = await save.SaveAsync();
+            SaveResult result = await save.SaveAutosaveAsync();
             if (result.Outcome == SaveOutcome.Failed)
                 _paused = true; // SaveService already told the user why
         }

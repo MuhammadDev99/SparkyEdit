@@ -1,0 +1,16 @@
+{
+  "id": "retrobit",
+  "name": "Retro 1-Bit / Bayer Dither",
+  "description": "Ordered 4x4 Bayer dithering with classic hardware palettes (Mac 1-Bit, Game Boy, Amber CRT, CGA, or Custom Duotone) and pixelation.",
+  "category": "Stylize",
+  "shader": "retrobit.hlsl",
+  "params": [
+    { "name": "Dark Color",  "type": "color", "default": [0.06, 0.08, 0.14, 1.0] },
+    { "name": "Light Color", "type": "color", "default": [0.94, 0.96, 0.88, 1.0] },
+    { "name": "Palette",     "type": "dropdown", "choices": ["Mac 1-Bit", "Game Boy", "Amber CRT", "CGA", "Custom Duotone"], "default": 1 },
+    { "name": "Pixel Size",  "default": 3,   "min": 1,  "max": 16,  "step": 1, "unit": "px", "decimals": 0 },
+    { "name": "Dither",      "default": 85,  "min": 0,  "max": 100, "step": 1, "unit": "%",  "decimals": 0 },
+    { "name": "Contrast",    "default": 110, "min": 50, "max": 200, "step": 1, "unit": "%",  "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%",  "decimals": 0 }
+  ]
+}

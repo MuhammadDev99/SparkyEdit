@@ -1,0 +1,36 @@
+{
+  "id": "lomography",
+  "name": "Lomo Toy Camera",
+  "description": "Punchy toy-camera cross-tint with vibrant saturation and heavy optical corner falloff.",
+  "category": "Color",
+  "shader": "lomography.hlsl",
+  "params": [
+    {
+      "name": "Intensity",
+      "default": 85,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Vignette",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Saturation",
+      "default": 140,
+      "min": 50,
+      "max": 220,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

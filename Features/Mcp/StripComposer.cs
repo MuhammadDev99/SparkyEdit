@@ -6,6 +6,9 @@ using System.Collections.Generic;
 /// <summary>One frame of a filmstrip: RGB pixels (top row first) and the label drawn above it.</summary>
 internal readonly record struct StripCell(byte[] Rgb, int Width, int Height, string Label);
 
+/// <summary>Optional beat-tick and energy bar drawn along the bottom of a filmstrip.</summary>
+internal readonly record struct BeatOverlay(double StartSeconds, double EndSeconds, double[] Beats, double[]? Energy = null);
+
 /// <summary>
 /// Puts several frames into ONE picture, each with its time written above it (a built-in 3x5 pixel font: the editor has no image library for screenshots).
 /// Pure: no GPU and no editor, so it is covered by <c>--motion-test</c>.
@@ -33,6 +36,8 @@ internal static class StripComposer
         ['s'] = ["   ", " ##", "## ", "  #", "## "],
         ['f'] = [" ##", "#  ", "###", "#  ", "#  "],
         ['#'] = ["# #", "###", "# #", "###", "# #"],
+        ['d'] = ["  #", "  #", "###", "# #", "###"],
+        ['%'] = ["# #", "  #", " # ", "#  ", "# #"],
         [' '] = ["   ", "   ", "   ", "   ", "   "],
     };
 
@@ -53,13 +58,20 @@ internal static class StripComposer
 
     private static int BandHeight(int cellW) => 7 * GlyphScale(cellW) + 2;
 
-    public static byte[] Compose(IReadOnlyList<StripCell> cells, int columns, out int width, out int height)
+    public static byte[] Compose(IReadOnlyList<StripCell> cells, int columns, out int width, out int height) =>
+        Compose(cells, columns, out width, out height, null);
+
+    public static byte[] Compose(IReadOnlyList<StripCell> cells, int columns, out int width, out int height, BeatOverlay? beatOverlay)
     {
         if (cells.Count == 0)
             throw new ArgumentException("There is nothing to put in the strip.");
 
+        const int BeatBarHeight = 26;
         int cellW = cells[0].Width, cellH = cells[0].Height;
         (width, height) = SizeOf(cellW, cellH, cells.Count, columns);
+        int baseHeight = height;
+        if (beatOverlay != null)
+            height += BeatBarHeight + Gap;
         columns = Math.Clamp(columns, 1, cells.Count);
         int band = BandHeight(cellW);
         int scale = GlyphScale(cellW);
@@ -76,7 +88,68 @@ internal static class StripComposer
             DrawText(rgb, width, height, x0 + scale, y0 + 1 + scale / 2, cells[i].Label, scale);
             CopyFrame(rgb, width, height, x0, y0 + band, cells[i], cellW, cellH);
         }
+
+        if (beatOverlay is { } bo)
+            DrawBeatBar(rgb, width, height, Gap, baseHeight, width - 2 * Gap, BeatBarHeight, bo);
+
         return rgb;
+    }
+
+    private static void DrawBeatBar(byte[] dst, int dstW, int dstH, int x0, int y0, int barW, int barH, BeatOverlay bo)
+    {
+        if (barW <= 4 || bo.EndSeconds <= bo.StartSeconds)
+            return;
+
+        // dark track background
+        for (int y = y0; y < y0 + barH && y < dstH; y++)
+        {
+            for (int x = x0; x < x0 + barW && x < dstW; x++)
+            {
+                int o = (y * dstW + x) * 3;
+                dst[o] = 16; dst[o + 1] = 18; dst[o + 2] = 24;
+            }
+        }
+
+        double span = bo.EndSeconds - bo.StartSeconds;
+        // optional audio energy envelope
+        if (bo.Energy is { Length: > 1 } energy)
+        {
+            for (int x = 0; x < barW; x++)
+            {
+                int idx = Math.Clamp((int)((double)x / (barW - 1) * (energy.Length - 1)), 0, energy.Length - 1);
+                double e = Math.Clamp(energy[idx], 0.0, 1.0);
+                int h = Math.Max(1, (int)Math.Round(e * (barH - 4)));
+                int px = x0 + x;
+                for (int dy = 0; dy < h; dy++)
+                {
+                    int py = y0 + barH - 2 - dy;
+                    if (px < dstW && py < dstH)
+                    {
+                        int o = (py * dstW + px) * 3;
+                        dst[o] = 65; dst[o + 1] = 135; dst[o + 2] = 220;
+                    }
+                }
+            }
+        }
+
+        // beat ticks in bright amber
+        foreach (double beat in bo.Beats)
+        {
+            if (beat < bo.StartSeconds || beat > bo.EndSeconds)
+                continue;
+            int bx = x0 + (int)Math.Round((beat - bo.StartSeconds) / span * (barW - 1));
+            for (int dx = 0; dx < 2; dx++)
+            {
+                int px = bx + dx;
+                if (px < x0 || px >= x0 + barW || px >= dstW)
+                    continue;
+                for (int y = y0 + 2; y < y0 + barH - 2 && y < dstH; y++)
+                {
+                    int o = (y * dstW + px) * 3;
+                    dst[o] = 255; dst[o + 1] = 195; dst[o + 2] = 60;
+                }
+            }
+        }
     }
 
     private static void CopyFrame(byte[] dst, int dstW, int dstH, int x0, int y0, StripCell cell, int cellW, int cellH)

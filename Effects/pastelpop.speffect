@@ -1,0 +1,36 @@
+{
+  "id": "pastelpop",
+  "name": "Pastel Pop",
+  "description": "Lifted airy shadows with candy-soft pastel color harmony.",
+  "category": "Color",
+  "shader": "pastelpop.hlsl",
+  "params": [
+    {
+      "name": "Shadow Lift",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Airiness",
+      "default": 35,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Blush Tint",
+      "default": 30,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

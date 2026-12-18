@@ -1,0 +1,45 @@
+{
+  "id": "tinyplanet",
+  "name": "Tiny Planet Projection",
+  "description": "Stereographic 360-degree Little Planet wrap curving the frame into a floating globe.",
+  "category": "Distort",
+  "shader": "tinyplanet.hlsl",
+  "params": [
+    {
+      "name": "Zoom",
+      "default": 100,
+      "min": 25,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Rotation",
+      "default": 0,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "\u00b0",
+      "decimals": 0
+    },
+    {
+      "name": "Spin Speed",
+      "default": 20,
+      "min": -180,
+      "max": 180,
+      "step": 1,
+      "unit": "\u00b0",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

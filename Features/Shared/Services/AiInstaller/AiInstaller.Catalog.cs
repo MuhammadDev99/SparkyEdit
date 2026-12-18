@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 
 /// <summary>
-/// Pinned, self-contained package specifications for SparkyEdit's 6 optional local AI workers.
+/// Pinned, self-contained package specifications for SparkyEdit's 7 optional local AI workers.
 /// Each spec installs into its own isolated <c>uv</c> virtual environment with no dependency on system Python or Git.
 /// </summary>
 public static class AiPackageCatalog
@@ -256,7 +256,9 @@ public static class AiPackageCatalog
             TorchPackages: ["torch==2.8.0", "torchvision==0.23.0"],
             PipPackages:
             [
-                "https://github.com/nunchaku-tech/nunchaku/releases/download/v1.2.1/nunchaku-1.2.1+cu12.8torch2.8-cp312-cp312-win_amd64.whl",
+                OperatingSystem.IsWindows()
+                    ? "https://github.com/nunchaku-tech/nunchaku/releases/download/v1.2.1/nunchaku-1.2.1+cu12.8torch2.8-cp312-cp312-win_amd64.whl"
+                    : "https://github.com/nunchaku-tech/nunchaku/releases/download/v1.2.1/nunchaku-1.2.1+cu12.8torch2.8-cp312-cp312-linux_x86_64.whl",
                 "https://github.com/huggingface/diffusers/archive/43e30028af5120d8b0868cb6975b9fad39cc4fab.zip",
                 "transformers==5.23.0",
                 "accelerate>=1.10",
@@ -274,9 +276,53 @@ public static class AiPackageCatalog
             [
                 HfFile("felipesztutman/Krea-2-Turbo-W4A4-Nunchaku", "svdq-int4_r32-krea-2-turbo.safetensors"),
                 HfSnapshot("krea/Krea-2-Turbo", ignorePatterns: ["transformer/*", "turbo.safetensors", "images/*"]),
+                HttpFile("https://raw.githubusercontent.com/sztlink/krea2-nunchaku/8afa8037f21f7e8bec9d9dd79d346c552eb8492d/nunchaku/models/transformers/transformer_krea2.py", "patches/nunchaku/models/transformers/transformer_krea2.py"),
+                HttpFile("https://raw.githubusercontent.com/sztlink/krea2-nunchaku/8afa8037f21f7e8bec9d9dd79d346c552eb8492d/nunchaku/models/attention_processors/krea2.py", "patches/nunchaku/models/attention_processors/krea2.py"),
             ],
             SmokeTestCode: "import torch; from diffusers import Krea2Pipeline; from nunchaku.models.transformers.transformer_krea2 import NunchakuKrea2Transformer2DModel",
             RequiredFiles: [],
+            UsesRepoDir: false,
+            GatedRepoId: "krea/Krea-2-Turbo",
+            PostInstallCode:
+                """
+                import os, shutil, nunchaku
+                root = os.path.dirname(nunchaku.__file__)
+                shutil.copy2("patches/nunchaku/models/transformers/transformer_krea2.py", os.path.join(root, "models", "transformers", "transformer_krea2.py"))
+                shutil.copy2("patches/nunchaku/models/attention_processors/krea2.py", os.path.join(root, "models", "attention_processors", "krea2.py"))
+                init_p = os.path.join(root, "models", "transformers", "__init__.py")
+                line = "from .transformer_krea2 import NunchakuKrea2Transformer2DModel"
+                with open(init_p, "r", encoding="utf-8") as f:
+                    txt = f.read()
+                if line not in txt:
+                    with open(init_p, "a", encoding="utf-8") as f:
+                        f.write("\n" + line + "\n")
+                """),
+
+        new AiPackageSpec(
+            Id: AiPackageId.SlowMo,
+            Title: "AI Slow-Mo",
+            ModelName: "RIFE v4.6",
+            Description: "Generate smooth AI-interpolated frames for slow motion and speed ramps.",
+            PythonVersion: "3.12",
+            EstimatedSizeGb: 2.2,
+            MinVramGb: 4,
+            NvidiaOnly: false,
+            MinComputeCap: 0,
+            RepoZipUrl: null,
+            RepoSysPathSubdirs: [],
+            TorchPackages: ["torch==2.8.0", "torchvision==0.23.0"],
+            PipPackages:
+            [
+                "numpy>=1.26,<3",
+                "opencv-python-headless",
+                "huggingface-hub>=0.25",
+            ],
+            Weights:
+            [
+                HfFile("mkulyma/nightingale-models", "rife-v4.6/flownet.pkl", destRelativePath: "weights/flownet.pkl"),
+            ],
+            SmokeTestCode: "import torch, cv2, numpy",
+            RequiredFiles: ["weights/flownet.pkl"],
             UsesRepoDir: false),
     ];
 

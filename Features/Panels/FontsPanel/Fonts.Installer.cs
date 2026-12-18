@@ -1,6 +1,8 @@
 namespace SparkyEdit.Features;
 
+#if SPARKY_WINDOWS
 using Microsoft.Win32;
+#endif
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -19,9 +21,11 @@ public static class FontsInstaller
     private const string RegistryKeyPath = @"Software\Microsoft\Windows NT\CurrentVersion\Fonts";
     private static readonly object s_lock = new();
 
-    public static bool IsSupported => OperatingSystem.IsWindows();
+    public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
 
-    public static string UserFontsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "Fonts");
+    public static string UserFontsDir => OperatingSystem.IsWindows()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "Fonts")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "fonts", "SparkyEdit");
 
     private sealed class Record
     {
@@ -137,6 +141,7 @@ public static class FontsInstaller
         }
     }
 
+#if SPARKY_WINDOWS
     [SupportedOSPlatform("windows")]
     private static void RegisterCore(string path)
     {
@@ -154,21 +159,48 @@ public static class FontsInstaller
         RemoveFontResourceW(path);
     }
 
-    private static void Register(string path)
-    {
-        if (OperatingSystem.IsWindows())
-            RegisterCore(path);
-    }
-
-    private static void Unregister(string path)
-    {
-        if (OperatingSystem.IsWindows())
-            UnregisterCore(path);
-    }
-
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
     private static extern int AddFontResourceW(string path);
 
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
     private static extern bool RemoveFontResourceW(string path);
+#endif
+
+    private static void RefreshLinuxFontCache()
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("fc-cache", "-f")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            });
+            p?.WaitForExit(5000);
+        }
+        catch { }
+    }
+
+    private static void Register(string path)
+    {
+#if SPARKY_WINDOWS
+        if (OperatingSystem.IsWindows())
+            RegisterCore(path);
+#else
+        if (OperatingSystem.IsLinux())
+            RefreshLinuxFontCache();
+#endif
+    }
+
+    private static void Unregister(string path)
+    {
+#if SPARKY_WINDOWS
+        if (OperatingSystem.IsWindows())
+            UnregisterCore(path);
+#else
+        if (OperatingSystem.IsLinux())
+            RefreshLinuxFontCache();
+#endif
+    }
 }

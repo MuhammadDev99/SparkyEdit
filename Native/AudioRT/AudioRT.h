@@ -13,7 +13,7 @@
 #ifdef _WIN32
 #define ART_API extern "C" __declspec(dllexport)
 #else
-#define ART_API extern "C"
+#define ART_API extern "C" __attribute__((visibility("default")))
 #endif
 
 #define ART_BANDS 8

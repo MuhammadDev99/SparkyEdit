@@ -1126,7 +1126,7 @@ internal sealed class SketchfabView : UserControl
     {
         try
         {
-            Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"/select,\"{path}\"", UseShellExecute = true });
+            SparkyPaths.RevealInFileManager(path);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -1200,7 +1200,7 @@ internal sealed class SketchfabView : UserControl
             Padding = iconOnly ? new Thickness(8, 6) : new Thickness(12, 6),
             VerticalAlignment = VerticalAlignment.Center,
             Background = accent ? ThemeColors.Primary[8] : ThemeColors.Neutral[5],
-            Foreground = ThemeColors.Neutral[15],
+            Foreground = accent ? ThemeColors.OnStrong : ThemeColors.Neutral[15],
         };
         SetContent(button, icon, text, iconOnly);
         button.Click += (_, _) => click();

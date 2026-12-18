@@ -2,11 +2,26 @@
 
 using System;
 
+public enum InputColorSpace
+{
+    Auto,
+    Rec709,
+    Srgb,
+    SLog3,
+    CLog,
+    VLog,
+    LogC,
+}
+
 public abstract class MediaMetadata
 {
-    public string FilePath { get; init; } = string.Empty;
+    public string FilePath { get; set; } = string.Empty;
     public string FileName { get; init; } = string.Empty;
     public long FileSizeBytes { get; init; }
+
+    [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+    public InputColorSpace ColorSpace { get; set; } = InputColorSpace.Auto;
+
     public abstract MediaType MediaType { get; }
 }
 

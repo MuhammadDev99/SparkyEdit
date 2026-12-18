@@ -85,28 +85,53 @@ bool SRRenderer::CreateModelPipeline()
     ShaderResourceVariableDesc rtVars[] = {
         {SHADER_TYPE_PIXEL, "g_BaseTex", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
         {SHADER_TYPE_PIXEL, "g_RtMask", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_SunShadowMap", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrAlbedo", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrMetallic", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrRoughness", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrAo", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrEmissiveTex", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrOpacityTex", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
     };
     ShaderResourceVariableDesc baseOnlyVars[] = {
         {SHADER_TYPE_PIXEL, "g_BaseTex", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_SunShadowMap", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrAlbedo", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrMetallic", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrRoughness", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrNormal", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrAo", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrEmissiveTex", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {SHADER_TYPE_PIXEL, "g_PbrOpacityTex", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
     };
     if (RtModelPs)
     {
         ci.PSODesc.ResourceLayout.Variables    = rtVars;
-        ci.PSODesc.ResourceLayout.NumVariables = 2;
+        ci.PSODesc.ResourceLayout.NumVariables = _countof(rtVars);
     }
     else
     {
         ci.PSODesc.ResourceLayout.Variables    = baseOnlyVars;
-        ci.PSODesc.ResourceLayout.NumVariables = 1;
+        ci.PSODesc.ResourceLayout.NumVariables = _countof(baseOnlyVars);
     }
     // Anisotropic: a ground plane seen at a shallow angle (a Minecraft map stretching to the horizon) is shrunk much more along one axis than the other.
     // Trilinear takes the mip of the most shrunk axis, which smears it; anisotropic keeps the detail along the other axis. (Where the footprint is round it
     // behaves exactly like trilinear.)
     SamplerDesc sd{FILTER_TYPE_ANISOTROPIC, FILTER_TYPE_ANISOTROPIC, FILTER_TYPE_ANISOTROPIC, TEXTURE_ADDRESS_WRAP, TEXTURE_ADDRESS_WRAP, TEXTURE_ADDRESS_WRAP};
     sd.MaxAnisotropy = 16;
-    ImmutableSamplerDesc samplers[] = {{SHADER_TYPE_PIXEL, "g_BaseSampler", sd}};
+    SamplerDesc smSd{FILTER_TYPE_COMPARISON_LINEAR, FILTER_TYPE_COMPARISON_LINEAR, FILTER_TYPE_COMPARISON_POINT,
+                     TEXTURE_ADDRESS_CLAMP, TEXTURE_ADDRESS_CLAMP, TEXTURE_ADDRESS_CLAMP};
+    smSd.ComparisonFunc = COMPARISON_FUNC_LESS_EQUAL;
+    SamplerDesc pbrSd{FILTER_TYPE_LINEAR, FILTER_TYPE_LINEAR, FILTER_TYPE_LINEAR,
+                      TEXTURE_ADDRESS_WRAP, TEXTURE_ADDRESS_WRAP, TEXTURE_ADDRESS_WRAP};
+    ImmutableSamplerDesc samplers[] = {
+        {SHADER_TYPE_PIXEL, "g_BaseSampler", sd},
+        {SHADER_TYPE_PIXEL, "g_SunShadowSampler", smSd},
+        {SHADER_TYPE_PIXEL, "g_PbrSampler", pbrSd},
+    };
     ci.PSODesc.ResourceLayout.ImmutableSamplers    = samplers;
-    ci.PSODesc.ResourceLayout.NumImmutableSamplers = 1;
+    ci.PSODesc.ResourceLayout.NumImmutableSamplers = _countof(samplers);
 
     Device->CreateGraphicsPipelineState(ci, &ModelPso);
     if (!ModelPso && RtModelPs && unshadowedPs)
@@ -118,7 +143,7 @@ bool SRRenderer::CreateModelPipeline()
         RtMeshPs.Release();
         RtModelPs.Release();
         ci.PSODesc.ResourceLayout.Variables    = baseOnlyVars;
-        ci.PSODesc.ResourceLayout.NumVariables = 1;
+        ci.PSODesc.ResourceLayout.NumVariables = _countof(baseOnlyVars);
         ci.pVS = vs;
         ci.pPS = unshadowedPs;
         Device->CreateGraphicsPipelineState(ci, &ModelPso);
@@ -211,13 +236,14 @@ bool SRRenderer::CreateModelPipeline()
             Device->CreateGraphicsPipelineState(dci, &ModelDepthPso);
 
         // cut out parts: the alpha test only. Its shader format must match the vertex shader of the pipeline (DXIL when the ray query variant's vertex shader is in use).
+        ImmutableSamplerDesc baseSamplers[] = {{SHADER_TYPE_PIXEL, "g_BaseSampler", sd}};
         if (newVs)
         {
             GraphicsPipelineStateCreateInfo pci = dci;
             pci.PSODesc.Name                                = "Sparky model depth PSO (cutout)";
             pci.pVS                                         = dvsCutout;
             pci.pPS                                         = dpsLite;
-            pci.PSODesc.ResourceLayout.ImmutableSamplers    = samplers;
+            pci.PSODesc.ResourceLayout.ImmutableSamplers    = baseSamplers;
             pci.PSODesc.ResourceLayout.NumImmutableSamplers = 1;
             pci.GraphicsPipeline.InputLayout.LayoutElements = cutLayout;
             pci.GraphicsPipeline.InputLayout.NumElements    = 2;
@@ -244,7 +270,7 @@ bool SRRenderer::CreateModelPipeline()
             {
                 dci.PSODesc.Name                                = "Sparky model depth PSO (cutout)";
                 dci.pPS                                         = dps;
-                dci.PSODesc.ResourceLayout.ImmutableSamplers    = samplers;
+                dci.PSODesc.ResourceLayout.ImmutableSamplers    = baseSamplers;
                 dci.PSODesc.ResourceLayout.NumImmutableSamplers = 1;
                 Device->CreateGraphicsPipelineState(dci, &ModelDepthCutoutPso);
             }
@@ -299,6 +325,16 @@ bool SRRenderer::CreateModelPipeline()
     if (!WhiteTex)
     {
         g_lastError = "The model placeholder texture could not be created";
+        return false;
+    }
+
+    td.Name = "Sparky PBR flat normal";
+    const Uint8 nPx[4] = {128, 128, 255, 255};
+    sub.pData = nPx;
+    Device->CreateTexture(td, &data, &FlatNormalTex);
+    if (!FlatNormalTex)
+    {
+        g_lastError = "The PBR flat normal placeholder texture could not be created";
         return false;
     }
     return true;

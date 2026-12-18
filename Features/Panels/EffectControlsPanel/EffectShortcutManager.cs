@@ -1,6 +1,7 @@
 namespace SparkyEdit.EffectControlsPanel;
 
 using Avalonia.Input;
+using SparkyEdit.EffectsPanel;
 using SparkyEdit.TimelinePanel;
 using SparkyEdit.TimelinePanel.Core;
 using System;
@@ -246,7 +247,7 @@ public sealed class EffectShortcutManager : IPanelShortcutHandler
         foreach (KeyCopy c in _keyClipboard)
         {
             int frame = c.Key.Frame + shift;
-            if (AnyCovers(targets, frame))
+            if (AnyCovers(targets, frame) && (!EffectData.IsDataKey(c.Param) || EffectData.FindCurveControlByAnchor(c.Fx.DefId, c.Param) != null))
                 pasted.Add(new KeyRef(c.Fx, c.Param, frame));
         }
         _lanes.SelectKeys(pasted);
@@ -270,24 +271,6 @@ public sealed class EffectShortcutManager : IPanelShortcutHandler
     }
 
     /// <summary>The nearest shown keyframe of ANY parameter of the targets, before / after the playhead.</summary>
-    private void GoToAnyKeyframe(IReadOnlyList<Clip> targets, bool forward)
-    {
-        int playhead = _commands.LocalPlayhead(targets);
-        int? best = null;
-        foreach (EffectDef def in EffectRegistry.All.Concat(SparkyEdit.EffectsPanel.EffectLibrary.AppliedTo(targets)))
-        {
-            foreach (ParamDef param in def.Params)
-            {
-                if (param.PanelHidden)
-                    continue;
-                if (KeyAggregation.NearestKey(targets, def.Ref, param.Key, playhead, forward) is not { } frame)
-                    continue;
-                if (best == null || (forward ? frame < best : frame > best))
-                    best = frame;
-            }
-        }
-
-        if (best is { } target)
-            _commands.SetLocalPlayhead(targets, target);
-    }
+    private void GoToAnyKeyframe(IReadOnlyList<Clip> targets, bool forward) =>
+        _commands.GoToAnyKeyframe(targets, forward);
 }

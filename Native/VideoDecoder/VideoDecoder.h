@@ -66,7 +66,7 @@
 #    define VD_API __declspec(dllimport)
 #  endif
 #else
-#  define VD_API
+#  define VD_API __attribute__((visibility("default")))
 #endif
 
 #ifdef __cplusplus
@@ -185,6 +185,44 @@ VD_API void        vd_texture_release(void *texture);
 // Needs no flags: use a decoder of its own (vd_create(NULL, 0, 0)) for analysis, so it never shares a device context with the viewer.
 // Returns 0 on success, -1 on failure (vd_last_error()).
 VD_API int         vd_read_luma(VdDecoder *d, VdClip *c, double seconds, int x, int y, int w, int h, unsigned char *dst, int dst_pitch, double *pts_out);
+
+
+#if !defined(_WIN32)
+// ZERO-COPY OUTPUT (Linux, NVIDIA CUDA hwaccel only). The decoded NV12 picture stays in VRAM, in a CUDA allocation the renderer imports into Vulkan through an fd.
+// Layout: Y plane (height rows) at byte 0, interleaved UV plane ((height+1)/2 rows) at uv_offset, rows `pitch` bytes apart. The fd belongs to the decoder (dup() it,
+// never close it); an allocation is reused for later pictures, so key an import cache on dev_id and re-copy whenever pic_id changes. A picture stays valid until the clip
+// produced 6 newer device pictures.
+typedef struct VdDevFrame {
+    double pts;
+    int    width, height;
+    double display_aspect;
+    int    layout;                    // 1 = NV12
+    int    dev_fd;
+    unsigned long long dev_id;        // identifies the allocation
+    unsigned long long dev_alloc;     // size of the allocation in bytes
+    unsigned long long dev_bytes;     // bytes of the picture (<= dev_alloc)
+    unsigned           pitch;
+    unsigned           uv_offset;
+    unsigned long long pic_id;        // changes with every picture written into the allocation
+} VdDevFrame;
+
+// 0 = *out filled; 1 = no device picture possible (use vd_get_frame for the same time, it will not decode again); -1 = failure (vd_last_error()).
+VD_API int vd_get_frame_dev(VdDecoder *d, VdClip *c, double seconds, VdDevFrame *out);
+// GPU UUID (16 bytes) of the decoder's device. 0 = written; -1 = no zero-copy.
+VD_API int vd_device_uuid(VdDecoder *d, unsigned char *uuid_out);
+#endif
+
+#if !defined(_WIN32)
+// DECODER OF ONE CLIP (Linux). What a clip decodes with right now, computed from its real state at every change (open, NVDEC direct stopped, hardware -> CPU), readable from any thread
+// without the decoder lock. Several clips can be open at once (stacked layers) and each one is on its own path.
+#define VD_DEC_UNKNOWN       0
+#define VD_DEC_NVDEC_DIRECT  1   // the direct NVDEC decoder (NvdecDirect.cpp), no libavcodec in the decode loop
+#define VD_DEC_FFMPEG_CUDA   2   // FFmpeg's CUDA hwaccel (NVDEC through libavcodec)
+#define VD_DEC_FFMPEG_VAAPI  3   // FFmpeg VAAPI (AMD / Intel)
+#define VD_DEC_CPU           4   // software decode
+// Returns VD_DEC_*. `reason`: why the clip is NOT on NVDEC direct (empty when it is). `idle_ms`: ms since a picture was last requested from this clip (-1 = never).
+VD_API int vd_clip_decoder(VdClip *c, char *reason, int reason_len, int *idle_ms);
+#endif
 
 // Text of the last error on the calling thread (UTF-8). Valid until the next failing call on that thread.
 VD_API const char *vd_last_error(void);

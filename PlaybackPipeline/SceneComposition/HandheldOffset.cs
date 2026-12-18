@@ -67,7 +67,7 @@ public static class HandheldOffset
             return null;
 
         // The effect's floats in the order of handheld.speffect: Amount, Speed, Rotation, Tremor, Breathing, Motion blur, Seed, (7, 8 = room), Zoom to hide edges = float 9; the Strength in the last slot
-        float[] v = new float[ShaderEffectDefinition.MaxFloats];
+        float[] v = def.NewValues();
         def.Pack(key => SceneBuilder.Param(clip, fx, key, localFrame, scrub), v, 0);
 
         double strength = Math.Clamp(v[ShaderEffectDefinition.StrengthSlot], 0.0, 1.0);

@@ -26,5 +26,7 @@ std::atomic<int> g_bsHighQuality{(int)GetEnvInt("SPARKYEDIT_RT_BULB_FULLRES", -1
 std::atomic<int> g_bsFoliage{(int)GetEnvInt("SPARKYEDIT_RT_BULB_CUTOUTS", 1)};   // 1 = leaves and grass cast bulb shadows
 std::atomic<int> g_bsRays{(int)GetEnvInt("SPARKYEDIT_RT_BULB_RAYS", 1)};         // rays per pixel and bulb (1..4): more = smoother soft shadows
 std::atomic<int> g_contactHardening{(int)GetEnvInt("SPARKYEDIT_RT_CONTACT_HARDENING", 1)}; // 1 = the sun's shadow edge stays sharp where it touches its caster (see kMaskUpCS); SR_SetContactHardeningShadows
+std::atomic<int> g_sunShadowType{0};    // 0 = RaytracedShadows, 1 = NormalShadows
+std::atomic<int> g_lightShadowType{0};  // 0 = RaytracedShadows, 1 = NormalShadows
 std::atomic<uint64_t> g_lastSceneViewActiveNs{0};
 

@@ -204,14 +204,13 @@ public partial class ClipOperations : IClipOperations
                 Speed = clip.Speed,
                 IsReversed = clip.IsReversed,
                 SourceIn = clip.SourceIn,
-                Color = clip.Color,
-                IsEnabled = clip.IsEnabled,
-                IsViewLocked = clip.IsViewLocked,
-                FxEnabled = clip.FxEnabled,
-                Effects = clip.Effects,
+                Look = clip.Look,
                 LinkId = clip.LinkId is int l && linkCounts[l] > 1 ? l : null,
                 GroupId = clip.GroupId is int g && groupCounts[g] > 1 ? g : null,
             };
+            // A shared transform's keys are on the clock of the timeline the clips sit in. The inner timeline starts at frame 0 while these clips came from minStart,
+            // so keeping the group would play its movement minStart frames off: the clips leave the group (as they always did) instead of moving at the wrong time.
+            copy.SharedTransform = null;
             innerTrack.Clips.Add(copy);
             copies[clip] = copy;
         }
@@ -505,11 +504,7 @@ public partial class ClipOperations : IClipOperations
                     Speed = ic.Speed * speed,
                     IsReversed = ic.IsReversed,
                     SourceIn = ic.SourceIn + (int)Math.Round((s - ic.Start) * ic.Speed),
-                    Color = ic.Color,
-                    IsEnabled = ic.IsEnabled && sequenceClip.IsEnabled,
-                    IsViewLocked = ic.IsViewLocked,
-                    FxEnabled = ic.FxEnabled,
-                    Effects = ic.Effects,
+                    Look = ic.Look with { IsEnabled = ic.IsEnabled && sequenceClip.IsEnabled, SharedTransform = null }, // a group of the inner timeline runs on that timeline's clock, not on this one
                     LinkId = ic.LinkId is int l ? Remap(links, l) : null,
                     GroupId = ic.GroupId is int g ? Remap(groups, g) : null,
                 };
@@ -853,11 +848,7 @@ public partial class ClipOperations : IClipOperations
                     Speed = c.Speed,
                     IsReversed = c.IsReversed,
                     SourceIn = c.SourceIn,
-                    Color = c.Color,
-                    IsEnabled = c.IsEnabled,
-                    IsViewLocked = c.IsViewLocked,
-                    FxEnabled = c.FxEnabled,
-                    Effects = c.Effects,
+                    Look = c.Look, // same timeline clock as the original, so the clip stays in its shared transform
                     LinkId = c.LinkId is int l ? Remap(links, l) : null,
                     GroupId = c.GroupId is int g ? Remap(groups, g) : null,
                 };

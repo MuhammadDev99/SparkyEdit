@@ -1,0 +1,19 @@
+{
+  "id": "cineflare",
+  "name": "Live Optical Anamorphic Flare",
+  "description": "Live footage-driven horizontal anamorphic streaks and mirrored optical lens ghost reflections in linear HDR.",
+  "category": "Light",
+  "shader": "cineflare.hlsl",
+  "passes": [
+    { "name": "bright", "entry": "Bright", "scale": 0.5, "input": "source", "format": "r11g11b10f" },
+    { "name": "flare",  "entry": "Flare",  "scale": 0.5, "input": "bright", "format": "r11g11b10f" },
+    { "name": "final",  "entry": "Final",  "scale": 1.0, "input": "source", "extra": ["flare"] }
+  ],
+  "params": [
+    { "name": "Flare Color",     "type": "color", "default": [0.18, 0.68, 1.0, 1.0] },
+    { "name": "Threshold",       "default": 65,  "min": 10, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Streak Length",   "default": 110, "min": 20, "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Ghost Intensity", "default": 85,  "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity",       "default": 120, "min": 0,  "max": 250, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

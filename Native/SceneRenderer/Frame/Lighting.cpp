@@ -55,6 +55,20 @@ void SRRenderer::UpdateLights()
     cb->RtBulbInfo[1] = (float)std::clamp(g_bsRays.load(), 1, 4); // rays per pixel and bulb (1 = the cheapest)
     cb->RtBulbInfo[2] = g_bsFoliage.load() != 0 ? 1.f : 0.f; // 1 (default): leaves / grass cast from the bulb too, traced in the compute mask pass; 0: skipped. (old note: 0 was the build that did not hang): the ray query skips leaves / grass (cheapest); 1: they cast from a bulb too (one texel alpha, at most 8 candidates per ray) - THIS HUNG THE GPU (TDR, then an nvlddmkm.sys bugcheck)
     cb->RtBulbInfo[3] = RtBulbBits ? RtSet.Strength : 0.f;
+
+    cb->SmInfo[0] = (float)SmSunLight;
+    cb->SmInfo[1] = SmSunLight >= 0 ? RtSet.Strength : 0.f;
+    cb->SmInfo[2] = RtSet.BiasScale;
+    cb->SmInfo[3] = RtSet.Softness;
+    cb->SmSplits[0] = SmSplits[0];
+    cb->SmSplits[1] = SmSplits[1];
+    cb->SmSplits[2] = SmSplits[2];
+    cb->SmSplits[3] = SunSmSize > 0 ? (1.f / (float)SunSmSize) : 0.f;
+    cb->SmTexelWorld[0] = SmTexelWorld[0];
+    cb->SmTexelWorld[1] = SmTexelWorld[1];
+    cb->SmTexelWorld[2] = SmTexelWorld[2];
+    for (int c = 0; c < kSunCascadeCount; ++c)
+        std::memcpy(cb->SmLightVP[c], SmLightVP[c].m, sizeof(cb->SmLightVP[c]));
 }
 
 void SRRenderer::UpdateLightsCustom(const float* ambientRgb, const std::vector<SRLight>& lights)
@@ -81,4 +95,5 @@ void SRRenderer::UpdateLightsCustom(const float* ambientRgb, const std::vector<S
     }
     cb->Fidelity[0] = SpecularScale;
     cb->RtInfo[0]   = -1.f; // no ray-traced sun shadow inside a private scene transition block
+    cb->SmInfo[0]   = -1.f;
 }

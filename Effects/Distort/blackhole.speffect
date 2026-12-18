@@ -1,0 +1,16 @@
+{
+  "id": "blackhole",
+  "name": "Black Hole Gravitational Lens",
+  "description": "Einstein-ring gravitational lensing around a movable center, bending light around a dark event horizon with a glowing accretion halo.",
+  "category": "Distort",
+  "shader": "blackhole.hlsl",
+  "params": [
+    { "name": "Halo Color", "type": "color", "default": [1.0, 0.55, 0.18, 1.0] },
+    { "name": "Centre",     "type": "point", "default": [0.5, 0.5] },
+    { "name": "Mass",       "default": 55, "min": 5,    "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Horizon",    "default": 14, "min": 2,    "max": 40,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Halo Glow",  "default": 95, "min": 0,    "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Spin",       "default": 65, "min": -200, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Chroma",     "default": 40, "min": 0,    "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

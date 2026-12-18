@@ -21,7 +21,7 @@ ctx.AddPlane(ctx.To, w, h, name: "shatter_bg")
 // The physics below is tuned in "virtual seconds" and then stretched to the real transition length, so the shards are flung out, tumble and
 // leave the frame at about the same moment (just before the end) for ANY duration. Baked as plain seconds the shards were gone after ~0.65 s,
 // i.e. at 60 % of a 1 s transition and at 30 % of a 2 s one.
-const float virtualSeconds = 0.7f;
+const float virtualSeconds = 0.45f;
 float k = virtualSeconds / ctx.Duration; // velocity scale; gravity scales with k squared
 
 // Partition Clip A into solid extruded 3D Voronoi shards

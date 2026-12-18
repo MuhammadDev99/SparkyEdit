@@ -1,0 +1,18 @@
+{
+  "id": "prismbokeh",
+  "name": "Vintage Prism Bokeh",
+  "description": "Multi-pass golden-angle bokeh disc blur in linear HDR with highlight boost, RGB ring dispersion, and optional center sharpness.",
+  "category": "Blur",
+  "shader": "prismbokeh.hlsl",
+  "passes": [
+    { "name": "bokeh", "entry": "Bokeh", "scale": 0.5, "input": "source" },
+    { "name": "final", "entry": "Final", "scale": 1.0, "input": "source", "extra": ["bokeh"] }
+  ],
+  "params": [
+    { "name": "Radius",          "default": 12.0, "min": 1.0, "max": 35.0, "step": 0.5, "unit": "px", "decimals": 1 },
+    { "name": "Highlight Boost", "default": 80,   "min": 0,   "max": 200,  "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Chroma Ring",     "default": 55,   "min": 0,   "max": 100,  "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Center Sharp",    "default": 25,   "min": 0,   "max": 100,  "step": 1,   "unit": "%",  "decimals": 0 },
+    { "name": "Mix",             "default": 100,  "min": 0,   "max": 100,  "step": 1,   "unit": "%",  "decimals": 0 }
+  ]
+}

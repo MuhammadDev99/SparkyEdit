@@ -17,6 +17,18 @@ public sealed class VectorField : Grid
 
     public event Action? ScrubStarted;
     public event Action<int, double>? Scrubbed;
+
+    /// <summary>(component, offset of all clips, spread step, size percent): see <see cref="ScrubNumberField.SpreadDragged"/>.</summary>
+    public event Action<int, double, double, double?>? SpreadDragged;
+
+    public Func<bool>? CanSpread
+    {
+        set
+        {
+            foreach (ScrubNumberField f in _fields)
+                f.CanSpread = value;
+        }
+    }
     public event Action<bool>? ScrubEnded;
     public event Action<int, double>? Committed;
     public event Action<ScrubNumberField, bool>? TabRequested;
@@ -41,6 +53,7 @@ public sealed class VectorField : Grid
             field.Margin = new Avalonia.Thickness(i == 0 ? 0 : 2, 0, 0, 0);
             field.ScrubStarted += () => ScrubStarted?.Invoke();
             field.Scrubbed += v => Scrubbed?.Invoke(index, v);
+            field.SpreadDragged += (shared, step, size) => SpreadDragged?.Invoke(index, shared, step, size);
             field.ScrubEnded += commit => ScrubEnded?.Invoke(commit);
             field.Committed += v => Committed?.Invoke(index, v);
             field.TabRequested += backwards => TabRequested?.Invoke(field, backwards);

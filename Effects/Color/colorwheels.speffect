@@ -1,0 +1,24 @@
+{
+  "id": "colorwheels",
+  "name": "Color Wheels",
+  "description": "Lift / gamma / gain as colour wheels: each range gets an R, G, B colour offset plus a master brightness. Edited with the wheels in the Color panel; every value is also keyframable here.",
+  "category": "Color",
+  "shader": "colorwheels.hlsl",
+  "controls": [
+    { "type": "colorwheels", "label": "Color Wheels" }
+  ],
+  "params": [
+    { "name": "Lift R",       "key": "liftr",       "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Lift G",       "key": "liftg",       "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Lift B",       "key": "liftb",       "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Lift Master",  "key": "liftmaster",  "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Gamma R",      "key": "gammar",      "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Gamma G",      "key": "gammag",      "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Gamma B",      "key": "gammab",      "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Gamma Master", "key": "gammamaster", "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Gain R",       "key": "gainr",       "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Gain G",       "key": "gaing",       "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Gain B",       "key": "gainb",       "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 },
+    { "name": "Gain Master",  "key": "gainmaster",  "default": 0, "min": -100, "max": 100, "step": 1, "decimals": 0 }
+  ]
+}

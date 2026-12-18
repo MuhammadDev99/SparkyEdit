@@ -69,6 +69,8 @@ public static class ChangeTracker
 
     private readonly record struct TimelineState(
         FrameRate FrameRate,
+        int Width,
+        int Height,
         string Name,
         int PlayheadPosition,
         int? WorkAreaIn,
@@ -105,6 +107,8 @@ public static class ChangeTracker
     private static List<TextSpansChange>? _spanEdits;
     // Edits of the words of Text assets made inside the open transaction (same reason: the asset is edited in place)
     private static List<TextContentChange>? _textEdits;
+    // Edits of the movement of Shared Transform assets made inside the open transaction (same reason: the asset is edited in place)
+    private static List<SharedTransformChange>? _sharedEdits;
     private static string? _label;
 
     private static readonly TrackData _defaultTrackData = new(true, false, true, true);
@@ -145,6 +149,28 @@ public static class ChangeTracker
         if (string.Equals(beforeText, afterText, StringComparison.Ordinal) && string.Equals(beforeName, afterName, StringComparison.Ordinal))
             return;
         (_textEdits ??= []).Add(new TextContentChange(asset, beforeText, afterText, beforeName, afterName, beforeSpans, afterSpans));
+    }
+
+    /// <summary>
+    /// Records that the movement of a Shared Transform asset changed inside the open transaction, so the transaction's undo step puts it back.
+    /// Does nothing outside a transaction or when nothing is recorded (undo / redo / project load).
+    /// </summary>
+    public static void RecordSharedTransform(
+        global::SparkyEdit.AssetPanel.SharedTransformAsset asset,
+        ClipEffects? before,
+        ClipEffects? after,
+        global::SparkyEdit.AssetPanel.SharedPivotMode? pivotBefore = null,
+        global::SparkyEdit.AssetPanel.SharedPivotMode? pivotAfter = null
+    )
+    {
+        if (_depth == 0 || !_recording)
+            return;
+        // A movement edit leaves the pivot mode as it is: it is recorded as it stands, so undoing the edit never changes it
+        global::SparkyEdit.AssetPanel.SharedPivotMode modeBefore = pivotBefore ?? asset.PivotMode;
+        global::SparkyEdit.AssetPanel.SharedPivotMode modeAfter = pivotAfter ?? asset.PivotMode;
+        if (EqualityComparer<ClipEffects?>.Default.Equals(before, after) && modeBefore == modeAfter)
+            return;
+        (_sharedEdits ??= []).Add(new SharedTransformChange(asset, before, after, modeBefore, modeAfter));
     }
 
     /// <summary>True while a transaction is open. History refuses to apply an entry then.</summary>
@@ -188,6 +214,7 @@ public static class ChangeTracker
             _recording = Recorder.IsRecording;
             _spanEdits = null;
             _textEdits = null;
+            _sharedEdits = null;
 
             _scopedTimeline = timeline;
             _snapshotMarkerCount = timeline.Markers.Count;
@@ -220,6 +247,8 @@ public static class ChangeTracker
 
             _beforeTimelineState = new TimelineState(
                 timeline.FrameRate,
+                timeline.Width,
+                timeline.Height,
                 timeline.Name,
                 timeline.PlayheadPosition,
                 timeline.WorkAreaIn,
@@ -326,6 +355,8 @@ public static class ChangeTracker
             var updatedTimelines = new List<Timeline>();
             var currentTimelineState = new TimelineState(
                 timeline.FrameRate,
+                timeline.Width,
+                timeline.Height,
                 timeline.Name,
                 timeline.PlayheadPosition,
                 timeline.WorkAreaIn,
@@ -340,7 +371,7 @@ public static class ChangeTracker
 
             if (_recording)
             {
-                RecordHistoryEntry(timeline, prunedTracks, histClips!, histTrans!, histMarkers!, _spanEdits, _textEdits);
+                RecordHistoryEntry(timeline, prunedTracks, histClips!, histTrans!, histMarkers!, _spanEdits, _textEdits, _sharedEdits);
             }
 
             long tEmitStart = Stopwatch.GetTimestamp();
@@ -407,6 +438,7 @@ public static class ChangeTracker
             _recording = false;
             _spanEdits = null;
             _textEdits = null;
+            _sharedEdits = null;
             _label = null;
             _beforeTracks = null;
             _snapshotTransCount = 0;
@@ -810,7 +842,8 @@ public static class ChangeTracker
             clip.GroupId,
             clip.Asset,
             clip.Effects,
-            clip.IsViewLocked
+            clip.IsViewLocked,
+            clip.SharedTransform
         );
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -835,7 +868,8 @@ public static class ChangeTracker
         List<Change<Transition, TransitionData>> histTrans,
         List<Change<Marker, MarkerData>> histMarkers,
         List<TextSpansChange>? spanEdits,
-        List<TextContentChange>? textEdits
+        List<TextContentChange>? textEdits,
+        List<SharedTransformChange>? sharedEdits
     )
     {
         // Track flags. A track that does not exist counts as default flags, so a track removed by
@@ -864,14 +898,18 @@ public static class ChangeTracker
         var b = _beforeTimelineState;
         if (
             b.FrameRate != timeline.FrameRate
+            || b.Width != timeline.Width
+            || b.Height != timeline.Height
             || b.Name != timeline.Name
             || b.WorkAreaIn != timeline.WorkAreaIn
             || b.WorkAreaOut != timeline.WorkAreaOut
         )
         {
-            timelineBefore = new TimelineData(b.FrameRate, b.Name, b.WorkAreaIn, b.WorkAreaOut);
+            timelineBefore = new TimelineData(b.FrameRate, b.Width, b.Height, b.Name, b.WorkAreaIn, b.WorkAreaOut);
             timelineAfter = new TimelineData(
                 timeline.FrameRate,
+                timeline.Width,
+                timeline.Height,
                 timeline.Name,
                 timeline.WorkAreaIn,
                 timeline.WorkAreaOut
@@ -888,6 +926,7 @@ public static class ChangeTracker
             Tracks = trackChanges,
             SpanEdits = spanEdits ?? [],
             TextEdits = textEdits ?? [],
+            SharedTransformEdits = sharedEdits ?? [],
             TimelineBefore = timelineBefore,
             TimelineAfter = timelineAfter,
             ApproxBytes =
@@ -897,7 +936,8 @@ public static class ChangeTracker
                 + histMarkers.Count * 96L
                 + trackChanges.Count * 24L
                 + (spanEdits?.Count ?? 0) * 256L
-                + (textEdits?.Count ?? 0) * 512L,
+                + (textEdits?.Count ?? 0) * 512L
+                + (sharedEdits?.Count ?? 0) * 512L,
         };
 
         Recorder.Push(entry); // ignores empty entries
@@ -929,6 +969,8 @@ public static class ChangeTracker
             ^ (uint)(clip.Asset?.Id ?? 0)
             ^ ((uint)(clip.LinkId ?? 0) * 0x9E3779B9u)
             ^ ((uint)(clip.GroupId ?? 0) * 0x85EBCA6Bu)
+            ^ ((uint)(clip.SharedTransform?.Id ?? 0) * 0x27D4EB2Fu)
+            ^ ((uint)(clip.SharedTransform?.Effects?.ContentHash ?? 0) * 0x165667B1u) // the group's movement is part of how its members look: an edit of it must be visible (StateChange) on every member
             ^ ((uint)(clip.Effects?.ContentHash ?? 0) * 0xC2B2AE35u); // an effect edit must be visible: no StateChange / undo step without it
 
         return packed | ((ulong)h2 << 32);

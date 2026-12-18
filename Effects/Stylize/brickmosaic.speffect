@@ -1,0 +1,15 @@
+{
+  "id": "brickmosaic",
+  "name": "Studded Brick Mosaic",
+  "description": "Rebuilds the frame out of interlocking plastic toy bricks with raised 3D circular studs, drop shadows, and glossy highlights.",
+  "category": "Stylize",
+  "shader": "brickmosaic.hlsl",
+  "params": [
+    { "name": "Brick Count", "default": 36,  "min": 10, "max": 120, "step": 1, "decimals": 0 },
+    { "name": "Stud Height", "default": 65,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Gloss",       "default": 70,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Seam Depth",  "default": 55,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Saturation",  "default": 120, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",         "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "id": "oldprojector",
+  "name": "Silent Film Projector",
+  "description": "1920s silent cinema projector look with vertical film scratches, dust specks, lamp flicker, gate weave, sepia toning, and vignette.",
+  "category": "Stylize",
+  "shader": "oldprojector.hlsl",
+  "params": [
+    { "name": "Scratches", "default": 65, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Dust",      "default": 50, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Flicker",   "default": 45, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Jitter",    "default": 30, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Sepia",     "default": 75, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Vignette",  "default": 65, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grain",     "default": 40, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed",     "default": 100,"min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

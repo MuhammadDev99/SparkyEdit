@@ -1,0 +1,20 @@
+{
+  "id": "magma",
+  "name": "Molten Magma Veins",
+  "description": "Turns dark areas into charred obsidian while erupting incandescent Voronoi magma veins and volcanic heat bloom.",
+  "category": "Stylize",
+  "shader": "magma.hlsl",
+  "passes": [
+    { "name": "lava",  "entry": "Lava",  "scale": 1.0, "input": "source", "format": "r11g11b10f" },
+    { "name": "glow",  "entry": "Glow",  "scale": 0.5, "input": "lava",   "format": "r11g11b10f" },
+    { "name": "final", "entry": "Final", "scale": 1.0, "input": "source", "extra": ["lava", "glow"] }
+  ],
+  "params": [
+    { "name": "Vein Scale", "default": 7.0, "min": 2.0, "max": 20.0, "step": 0.5, "decimals": 1 },
+    { "name": "Heat",       "default": 115, "min": 0,   "max": 250,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Obsidian",   "default": 75,  "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Speed",      "default": 55,  "min": 0,   "max": 200,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Glow",       "default": 95,  "min": 0,   "max": 200,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Mix",        "default": 100, "min": 0,   "max": 100,  "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

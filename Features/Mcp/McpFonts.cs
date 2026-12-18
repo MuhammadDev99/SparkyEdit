@@ -254,15 +254,15 @@ internal static class McpFonts
         if (category != null && !Categories.Contains(category, StringComparer.OrdinalIgnoreCase))
             return Task.FromResult(McpResult.Error("category has to be one of: " + string.Join(", ", Categories) + "."));
 
-        LeftPanelHost? host = LeftPanelHost.Current;
+        global::SparkyEdit.Features.DockWorkspaceManager? workspace = global::SparkyEdit.Features.DockWorkspaceManager.Current;
         FontsPanelControl? panel = FontsPanelControl.Current;
-        if (host == null || panel == null)
+        if (workspace == null || panel == null)
             return Task.FromResult(McpResult.Error("The editor is not ready yet."));
 
-        host.ShowFonts();
+        workspace.FocusOrOpenPanel(global::SparkyEdit.EffectControlsPanel.ToolPanels.IdOf(global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Fonts));
         if (!string.IsNullOrWhiteSpace(Args.Str(a, "query")) || category != null)
             panel.ShowSearch(Args.Str(a, "query"), category);
 
-        return Task.FromResult(McpResult.Text("The Fonts tab is open. Call screenshot_window to see it."));
+        return Task.FromResult(McpResult.Text("The Fonts panel is open. Call screenshot_window to see it."));
     });
 }

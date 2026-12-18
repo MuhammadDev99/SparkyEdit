@@ -208,6 +208,50 @@ public sealed class ClipOptionsWindow : IClipOptionsWindowOperations, ISingleton
         gapBox.ValueChanged += (_, _) => RefreshInfo();
         RefreshInfo();
 
+        // ---- Speed (percent): the other way to say how long a video / audio clip is ----
+        // Speed and length describe the same thing, so typing in one updates the other (a box goes empty / "Mixed" when the
+        // clips would not agree). Whichever was typed last is what OK applies, so the numbers the user sees are what they get.
+        List<Clip> speedClips = [.. lengthClips.Where(ClipOperations.CanSlip)];
+        bool speedMixed = speedClips.Count > 0 && !speedClips.All(c => Math.Abs(c.Speed - speedClips[0].Speed) < 1e-6);
+        double? sharedSpeed = speedClips.Count == 0 || speedMixed ? null : speedClips[0].Speed;
+
+        NumericUpDown speedBox = MakePercent(SpeedToPercent(sharedSpeed), speedClips.Count > 0);
+        decimal? initialSpeed = speedBox.Value; // read back after the box clamped it: the baseline for "did the user change it"
+        bool syncing = false;
+        bool speedEdited = false;
+
+        lengthBox.ValueChanged += (_, _) =>
+        {
+            if (syncing)
+                return;
+            speedEdited = false;
+            syncing = true;
+            try
+            {
+                speedBox.Value = SpeedPercentForLength(speedClips, SecondsToFrames(lengthBox.Value, fps));
+            }
+            finally
+            {
+                syncing = false;
+            }
+        };
+
+        speedBox.ValueChanged += (_, _) =>
+        {
+            if (syncing)
+                return;
+            speedEdited = true;
+            syncing = true;
+            try
+            {
+                lengthBox.Value = FramesToSeconds(LengthForSpeedPercent(speedClips, speedBox.Value), fps);
+            }
+            finally
+            {
+                syncing = false;
+            }
+        };
+
         // ---- Window ----
         var window = new Window
         {
@@ -229,12 +273,24 @@ public sealed class ClipOptionsWindow : IClipOptionsWindowOperations, ISingleton
             bool? enabled = enabledBox.IsChecked is { } e && e != sharedEnabled ? e : null;
             bool? fx = fxBox.IsChecked is { } f && f != sharedFx ? f : null;
 
-            int? length = SecondsToFrames(lengthBox.Value, fps) is int l && l != sharedLength ? l : null;
+            // Length and speed are two views of one thing: whichever the user typed last is the one that is applied
+            int? length = null;
+            double? speed = null;
+            if (speedEdited)
+            {
+                if (speedBox.Value is decimal percent && percent != initialSpeed)
+                    speed = (double)percent / 100.0;
+            }
+            else if (SecondsToFrames(lengthBox.Value, fps) is int l && l != sharedLength)
+            {
+                length = l;
+            }
+
             int? gap = SecondsToFrames(gapBox.Value, fps, minFrames: 0) is int g && g != sharedGap ? g : null;
 
-            holder.Result = color == null && enabled == null && fx == null && length == null && gap == null
+            holder.Result = color == null && enabled == null && fx == null && length == null && gap == null && speed == null
                 ? null
-                : new ClipOptionsWindowResult(color, enabled, fx, length, gap);
+                : new ClipOptionsWindowResult(color, enabled, fx, length, gap, speed);
             window.Close();
         }
 
@@ -268,6 +324,8 @@ public sealed class ClipOptionsWindow : IClipOptionsWindowOperations, ISingleton
         content.Children.Add(Caption(lengthMixed && lengthClips.Count > 0 ? "Length (seconds, mixed)" : "Length (seconds)"));
         content.Children.Add(lengthBox);
         content.Children.Add(lengthInfo);
+        content.Children.Add(Caption(speedClips.Count == 0 ? "Speed (%, video / audio only)" : speedMixed ? "Speed (%, mixed)" : "Speed (%)"));
+        content.Children.Add(speedBox);
         content.Children.Add(Caption(gapMixed && pairs.Count > 0 ? "Gap between clips (seconds, mixed)" : "Gap between clips (seconds)"));
         content.Children.Add(gapBox);
         content.Children.Add(gapInfo);
@@ -314,6 +372,55 @@ public sealed class ClipOptionsWindow : IClipOptionsWindowOperations, ISingleton
 
     private static decimal? FramesToSeconds(int? frames, double fps) =>
         frames is int f ? Math.Round((decimal)f / (decimal)fps, 4) : null;
+
+    /// <summary>A percent box (1 % to 10 000 %, the same range as the rate stretch tool); empty (with a "Mixed" hint) when the clips disagree.</summary>
+    private static NumericUpDown MakePercent(decimal? value, bool enabled) =>
+        new()
+        {
+            Minimum = 1m,
+            Maximum = 10000m,
+            Increment = 5m,
+            FormatString = "0.##",
+            Value = value,
+            PlaceholderText = "Mixed",
+            IsEnabled = enabled,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+
+    /// <summary>Engine speed (1 = normal) -> percent for the box.</summary>
+    private static decimal? SpeedToPercent(double? speed) =>
+        speed is double s && double.IsFinite(s) ? Math.Round((decimal)(s * 100.0), 2) : null;
+
+    /// <summary>The speed (percent) every clip gets when it is <paramref name="frames"/> long; null when they would not agree.</summary>
+    private static decimal? SpeedPercentForLength(List<Clip> clips, int? frames)
+    {
+        if (frames is not int f || clips.Count == 0)
+            return null;
+
+        double first = ClipOperations.GetSpeedForLength(clips[0], f);
+        foreach (Clip c in clips)
+        {
+            if (Math.Abs(ClipOperations.GetSpeedForLength(c, f) - first) > 1e-9)
+                return null;
+        }
+        return SpeedToPercent(first);
+    }
+
+    /// <summary>The length (frames) every clip gets at <paramref name="percent"/> speed; null when they would not agree.</summary>
+    private static int? LengthForSpeedPercent(List<Clip> clips, decimal? percent)
+    {
+        if (percent is not decimal p || p <= 0m || clips.Count == 0)
+            return null;
+
+        double speed = (double)p / 100.0;
+        int first = ClipOperations.GetLengthForSpeed(clips[0], speed);
+        foreach (Clip c in clips)
+        {
+            if (ClipOperations.GetLengthForSpeed(c, speed) != first)
+                return null;
+        }
+        return first;
+    }
 
     /// <summary>Seconds typed by the user -> whole frames (nearest). Never below <paramref name="minFrames"/>, so a tiny length is still 1 frame.</summary>
     private static int? SecondsToFrames(decimal? seconds, double fps, int minFrames = 1) =>

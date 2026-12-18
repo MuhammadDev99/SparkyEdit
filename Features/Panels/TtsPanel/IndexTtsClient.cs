@@ -149,7 +149,7 @@ internal sealed class PythonJsonWorker : IAiModel
             string? workerScript = _findWorkerScript();
             if (repoDir == null || workerScript == null)
                 return false;
-            string? pythonExe = _resolvePythonExe?.Invoke(repoDir) ?? Path.Combine(repoDir, ".venv", "Scripts", "python.exe");
+            string? pythonExe = _resolvePythonExe?.Invoke(repoDir) ?? SparkyEdit.Features.SparkyPaths.VenvPythonPath(Path.Combine(repoDir, ".venv"));
             return !string.IsNullOrWhiteSpace(pythonExe) && File.Exists(pythonExe);
         }
     }
@@ -306,7 +306,7 @@ internal sealed class PythonJsonWorker : IAiModel
             return false;
         }
 
-        string? pythonExe = _resolvePythonExe?.Invoke(repoDir) ?? Path.Combine(repoDir, ".venv", "Scripts", "python.exe");
+        string? pythonExe = _resolvePythonExe?.Invoke(repoDir) ?? SparkyEdit.Features.SparkyPaths.VenvPythonPath(Path.Combine(repoDir, ".venv"));
         if (string.IsNullOrWhiteSpace(pythonExe) || !File.Exists(pythonExe))
         {
             _lastFailUtc = DateTime.UtcNow;
@@ -541,7 +541,7 @@ internal static class IndexTtsClient
             && string.Equals(Path.GetFullPath(repoDir), Path.GetFullPath(managedRepo), StringComparison.OrdinalIgnoreCase))
             return managedPy;
 
-        string venvPy = Path.Combine(repoDir, ".venv", "Scripts", "python.exe");
+        string venvPy = SparkyEdit.Features.SparkyPaths.VenvPythonPath(Path.Combine(repoDir, ".venv"));
         return File.Exists(venvPy) ? venvPy : null;
     }
 

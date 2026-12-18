@@ -1,0 +1,14 @@
+{
+  "id": "thermal",
+  "name": "Thermal / FLIR Vision",
+  "description": "False-color infrared thermal camera emulation with selectable Ironbow, Predator, White Hot, and Arctic heat palettes.",
+  "category": "Color",
+  "shader": "thermal.hlsl",
+  "params": [
+    { "name": "Palette",    "type": "dropdown", "choices": ["Ironbow", "Predator", "White Hot", "Arctic"], "default": 0 },
+    { "name": "Contrast",   "default": 120, "min": 50,  "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Heat Shift", "default": 0,   "min": -50, "max": 50,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Noise",      "default": 18,  "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",        "default": 100, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

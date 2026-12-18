@@ -1,0 +1,10 @@
+{
+  "id": "reverseplayback",
+  "name": "Reverse Playback",
+  "description": "Plays a video, audio or sequence clip backwards while 'Reversed' is checked (linked audio reverses too). Uncheck it, disable it or remove it to play forward again. The clip keeps its length and speed.",
+  "category": "Time",
+  "kind": "reverse",
+  "params": [
+    { "name": "Reversed", "key": "reversed", "type": "checkbox", "default": 1 }
+  ]
+}

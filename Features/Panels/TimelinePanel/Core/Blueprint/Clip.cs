@@ -20,6 +20,9 @@ public enum ClipType
 
     /// <summary>A project played like a video: an isolated timeline (its own camera, sky, lights, resolution and frame rate) drawn to a flat picture (see <see cref="ProjectAsset"/>). Values are saved in project files: only ever add at the end.</summary>
     Project,
+
+    /// <summary>A live parameter-driven custom clip backed by an external worker (.spcustom). Values are saved in project files: only ever add at the end.</summary>
+    Custom,
 }
 
 public enum ClipSelectType
@@ -73,6 +76,9 @@ public class Clip
     public ClipSelectType SelectType { get; set; }
     public int? LinkId { get; set; }
     public int? GroupId { get; set; }
+
+    /// <summary>The shared transform this clip moves with (see <see cref="SharedTransformAsset"/>), or null. At most one; it is drawn on top of the clip's own Transform. Not the same thing as <see cref="GroupId"/> (clips selected together).</summary>
+    public SharedTransformAsset? SharedTransform { get; set; }
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>
@@ -82,7 +88,7 @@ public class Clip
     public bool IsViewLocked { get; set; }
 
     public int End => Start + Duration;
-    public int SourceDuration => (int)Math.Round(Duration * Speed);
+    public int SourceDuration => SpeedRamp.TryGetSourceSpan(this, out int span) ? span : (int)Math.Round(Duration * Speed);
     public int SourceOut => SourceIn + SourceDuration;
 
     public static Clip CloneWith(
@@ -104,15 +110,54 @@ public class Clip
             SourceIn = sourceIn,
             Speed = source.Speed,
             IsReversed = source.IsReversed,
-            Color = source.Color,
             SelectType = source.SelectType,
             LinkId = source.LinkId,
             GroupId = source.GroupId,
-            IsEnabled = source.IsEnabled,
-            IsViewLocked = source.IsViewLocked,
-            FxEnabled = source.FxEnabled,
-            Effects = source.Effects,
+            Look = source.Look,
         };
+    }
+
+    /// <summary>
+    /// HOW this clip looks and behaves on screen, as one value (see <see cref="ClipLook"/>). Reading it takes a snapshot; assigning it puts all of it on the clip.
+    /// Every place that makes a copy of a clip (paste, duplicate, split, nest, ...) goes through this, so a new per-clip attribute has ONE place to be added.
+    /// </summary>
+    public ClipLook Look
+    {
+        get => ClipLook.Of(this);
+        set => value.ApplyTo(this);
+    }
+}
+
+/// <summary>
+/// Everything a COPY of a clip takes along that is not identity (Id, Type, Track), timing (Start, Duration, Speed, SourceIn, IsReversed), media (Asset) or relations (LinkId, GroupId):
+/// the label colour, the on/off switches, the effect values (<see cref="Clip.Effects"/>) and the shared transform the clip moves with (<see cref="Clip.SharedTransform"/>).
+///
+/// WHY THIS EXISTS: the shared transform is not an entry of <see cref="Clip.Effects"/> (it is a reference to an asset, so one edit moves every member), which means no effect-copying
+/// code picks it up by itself. Every copier used to list the clip's attributes by hand, and the ones that did not know about the shared transform silently dropped it (copy / paste,
+/// Alt-drag duplicate, assets placed from an edited clip, duplicating a sequence). Copiers now use <see cref="Of"/> / <see cref="ApplyTo"/> and never list these attributes themselves.
+/// Adding a per-clip attribute: add it HERE (and to <c>ClipData</c> in History for undo, and to the save DTO). SharedTransformSelfTest fails when a public property of
+/// <see cref="Clip"/> is neither part of this record nor on its explicit "not part of the look" list.
+/// </summary>
+public readonly record struct ClipLook(
+    LabelColor? Color,
+    bool IsEnabled,
+    bool IsViewLocked,
+    bool FxEnabled,
+    ClipEffects? Effects,
+    SharedTransformAsset? SharedTransform
+)
+{
+    public static ClipLook Of(Clip clip) =>
+        new(clip.Color, clip.IsEnabled, clip.IsViewLocked, clip.FxEnabled, clip.Effects, clip.SharedTransform);
+
+    public void ApplyTo(Clip clip)
+    {
+        clip.Color = Color;
+        clip.IsEnabled = IsEnabled;
+        clip.IsViewLocked = IsViewLocked;
+        clip.FxEnabled = FxEnabled;
+        clip.Effects = Effects;
+        clip.SharedTransform = SharedTransform;
     }
 }
 
@@ -166,8 +211,23 @@ public interface IClipOperations
     /// <summary>
     /// Sets the length (frames) of the clips and / or the gap (frames) between neighbouring clips of the request; null = leave it.
     /// Video / audio clips change speed to fill the new length, other clips are just resized. Everything behind a change ripples (one undo step).
+    /// <paramref name="speed"/> (1 = normal, 2 = twice as fast) is the other way to give video / audio clips a length: each one gets
+    /// its own source span divided by the speed, so clips of different lengths all end up at the same speed. Clips without a
+    /// source range ignore it. If both <paramref name="length"/> and <paramref name="speed"/> are given, speed wins for the clips that have a source range.
     /// </summary>
-    void SetLengthAndGap(IReadOnlyList<Clip> clips, int? length, int? gap);
+    void SetLengthAndGap(IReadOnlyList<Clip> clips, int? length, int? gap, double? speed = null);
+
+    /// <summary>True when there are at least two things to arrange (linked clips count as one, locked ones not at all).</summary>
+    bool CanArrange(IReadOnlyList<Clip> clips);
+
+    /// <summary>True when the clips all start on the same frame, so <see cref="ToggleStack"/> lays them next to each other.</summary>
+    bool AreStacked(IReadOnlyList<Clip> clips);
+
+    /// <summary>
+    /// Stacked clips are laid next to each other on one track; any other layout (also a mixed one) is stacked on separate tracks.
+    /// Clips in the way are never overwritten: stacking moves them up a track, side by side moves them later (one undo step).
+    /// </summary>
+    void ToggleStack(IReadOnlyList<Clip> clips);
     void ToggleLink(IReadOnlyList<Clip> clips);
     void ToggleGroup(IReadOnlyList<Clip> clips);
 

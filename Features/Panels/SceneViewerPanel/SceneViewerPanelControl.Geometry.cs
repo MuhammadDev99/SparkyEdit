@@ -125,7 +125,9 @@ public sealed partial class SceneViewerPanelControl
     }
 
     private static readonly Vector4 AxisX = Col("#ef4444"), AxisY = Col("#22c55e"), AxisZ = Col("#3b82f6");
-    private static readonly Vector4 HoverColor = Col("#facc15"), SelectColor = Col("#38bdf8"), PinColor = Col("#f97316"), CenterColor = Col("#e5e7eb"), OriginColor = Col("#a78bfa");
+    private static readonly Vector4 HoverColor = Col("#facc15"), SelectColor = Col("#38bdf8"), PinColor = Col("#f97316"), OriginColor = Col("#a78bfa");
+    private static readonly Vector4 CenterColorDark = Col("#e5e7eb"), CenterColorLight = Col("#1f2937");
+    private static Vector4 CenterColor => global::SparkyEdit.Themes.ThemeColors.IsLight ? CenterColorLight : CenterColorDark;
     private static Vector4 AxisColor(int k) => k == 0 ? AxisX : k == 1 ? AxisY : AxisZ;
 
     /// <summary>Where the gizmo stands: the median of the selected pivots, its axes (world, or the single clip's own in Local space) and its size in world units (constant on screen).</summary>
@@ -399,7 +401,8 @@ public sealed partial class SceneViewerPanelControl
         _geo1.Begin(vp, pw, ph);
 
         // ---- floor grid (20 x 20, like the reference) and the frame of the project canvas ----
-        Vector4 gridLine = Col("#27272a"), gridCentre = Col("#475569");
+        bool light = global::SparkyEdit.Themes.ThemeColors.IsLight;
+        Vector4 gridLine = light ? Col("#d4d4dc") : Col("#27272a"), gridCentre = light ? Col("#94a3b8") : Col("#475569");
         for (int i = -10; SceneSettings.ShowGrid && i <= 10; i++)
         {
             Vector4 c = i == 0 ? gridCentre : gridLine;
@@ -408,7 +411,10 @@ public sealed partial class SceneViewerPanelControl
         }
         float hw = (float)_canvasWorldW / 2f, hh = (float)_canvasWorldH / 2f;
         if (SceneSettings.ShowCanvasFrame)
-            _geo0.Loop([new Vector3(-hw, hh, 0f), new Vector3(hw, hh, 0f), new Vector3(hw, -hh, 0f), new Vector3(-hw, -hh, 0f)], new Vector4(1f, 1f, 1f, 0.55f), 1.5f);
+        {
+            Vector4 frameColor = light ? new Vector4(0.12f, 0.14f, 0.18f, 0.55f) : new Vector4(1f, 1f, 1f, 0.55f);
+            _geo0.Loop([new Vector3(-hw, hh, 0f), new Vector3(hw, hh, 0f), new Vector3(hw, -hh, 0f), new Vector3(-hw, -hh, 0f)], frameColor, 1.5f);
+        }
 
         GeoMark("grid + canvas frame");
 
@@ -625,7 +631,10 @@ public sealed partial class SceneViewerPanelControl
         build(_geo0);
     }
 
-    private static readonly Vector4 SunIconColor = Col("#fbbf24"), BulbIconColor = Col("#fde047");
+    private static readonly Vector4 SunIconColorDark = Col("#fbbf24"), BulbIconColorDark = Col("#fde047");
+    private static readonly Vector4 SunIconColorLight = Col("#d97706"), BulbIconColorLight = Col("#ca8a04");
+    private static Vector4 SunIconColor => global::SparkyEdit.Themes.ThemeColors.IsLight ? SunIconColorLight : SunIconColorDark;
+    private static Vector4 BulbIconColor => global::SparkyEdit.Themes.ThemeColors.IsLight ? BulbIconColorLight : BulbIconColorDark;
 
     private static void Circle(ViewGeometry geo, Vector3 centre, Vector3 u, Vector3 v, float radius, Vector4 col, float width, int segments = 28)
     {
@@ -813,7 +822,8 @@ public sealed partial class SceneViewerPanelControl
             BuildCubeSilhouette(item, eye);
     }
 
-    private static readonly Vector4 OriginalBoundsColor = Col("#e5e7eb", 0.7f);
+    private static readonly Vector4 OriginalBoundsColorDark = Col("#e5e7eb", 0.7f), OriginalBoundsColorLight = Col("#334155", 0.7f);
+    private static Vector4 OriginalBoundsColor => global::SparkyEdit.Themes.ThemeColors.IsLight ? OriginalBoundsColorLight : OriginalBoundsColorDark;
 
     /// <summary>
     /// The bounds of a corner pinned clip as they were before the Corner Pin bent it (its plain frame / box), dashed and light grey, so both the original

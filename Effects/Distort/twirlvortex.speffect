@@ -1,0 +1,36 @@
+{
+  "id": "twirlvortex",
+  "name": "Double Vortex Pinch",
+  "description": "Dual counter-rotating spiral eddies twisting the frame between two poles.",
+  "category": "Distort",
+  "shader": "twirlvortex.hlsl",
+  "params": [
+    {
+      "name": "Strength",
+      "default": 85,
+      "min": -200,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Separation",
+      "default": 35,
+      "min": 5,
+      "max": 75,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

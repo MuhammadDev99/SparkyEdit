@@ -1,0 +1,56 @@
+{
+  "id": "linocut",
+  "name": "Linocut Print",
+  "description": "Hand-carved linoleum block print with bold gouge hatch strokes and ink-on-paper contrast.",
+  "category": "Stylize",
+  "shader": "linocut.hlsl",
+  "params": [
+    {
+      "name": "Ink Threshold",
+      "default": 50,
+      "min": 15,
+      "max": 85,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Gouge Density",
+      "default": 55,
+      "min": 15,
+      "max": 120,
+      "step": 1,
+      "unit": "",
+      "decimals": 0
+    },
+    {
+      "name": "Carve Angle",
+      "default": 30,
+      "min": -90,
+      "max": 90,
+      "step": 1,
+      "unit": "deg",
+      "decimals": 0
+    },
+    {
+      "name": "Ink Color",
+      "type": "color",
+      "default": [
+        0.08,
+        0.07,
+        0.09,
+        1.0
+      ]
+    },
+    {
+      "name": "Paper Color",
+      "type": "color",
+      "default": [
+        0.95,
+        0.91,
+        0.83,
+        1.0
+      ]
+    }
+  ]
+}

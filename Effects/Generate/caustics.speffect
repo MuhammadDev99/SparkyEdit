@@ -1,0 +1,16 @@
+{
+  "id": "caustics",
+  "name": "Water Caustics",
+  "description": "Animated underwater light ripples and shimmering caustic networks with chromatic refraction.",
+  "category": "Generate",
+  "shader": "caustics.hlsl",
+  "params": [
+    { "name": "Color", "type": "color", "default": [0.35, 0.88, 1.0, 1.0] },
+    { "name": "Scale", "default": 6.0, "min": 1.0, "max": 24.0, "step": 0.5, "decimals": 1 },
+    { "name": "Speed", "default": 85, "min": 0, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Intensity", "default": 85, "min": 0, "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Sharpness", "default": 65, "min": 10, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Refract", "default": 25, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Chromatic", "default": 35, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

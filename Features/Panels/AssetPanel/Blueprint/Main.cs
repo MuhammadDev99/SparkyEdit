@@ -43,6 +43,15 @@ public enum AssetType
 
     /// <summary>The depth of one video / image source (see <see cref="DepthItemAsset"/>). Added last: the type is a sort key and is never saved.</summary>
     Depth,
+
+    /// <summary>A live custom clip backed by a .spcustom manifest (see <see cref="CustomAsset"/>). Added last.</summary>
+    Custom,
+
+    /// <summary>One movement shared by the clips that have it (see <see cref="SharedTransformAsset"/>). Added last.</summary>
+    SharedTransform,
+
+    /// <summary>A reusable PBR surface material for 3D objects, models, and 3D text (see <see cref="MaterialAsset"/>). Added last.</summary>
+    Material,
 }
 
 public enum ProcessingStage
@@ -96,7 +105,7 @@ public abstract class Asset
 
     public abstract AssetType Type { get; }
     public string Name { get; set; } = string.Empty;
-    public string SourcePath { get; init; } = string.Empty;
+    public string SourcePath { get; set; } = string.Empty;
     public ImageMetadata? ThumbnailMetadata { get; set; }
 }
 

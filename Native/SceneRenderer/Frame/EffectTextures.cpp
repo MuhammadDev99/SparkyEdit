@@ -117,9 +117,79 @@ void FxApplyLayout(PipelineResourceLayoutDesc& layout)
         {SHADER_TYPE_PIXEL, "g_AuxMatte", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
         {SHADER_TYPE_PIXEL, "g_AuxTime", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC}, // Stage 08: the time window of the draw (BindTemporal), the placeholder otherwise
         {SHADER_TYPE_PIXEL, "g_AuxBackdrop", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC}, // Stage 07: the canvas under the layer, bound by the draw that asked (BindBackdrop), the placeholder otherwise
+        {SHADER_TYPE_PIXEL, "g_FxPX", SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC}, // extended effect parameters (floats 16.. of an effect): one structured buffer, bound by BindFxTextures, written by UploadFxExt
     };
     layout.Variables    = vars;
     layout.NumVariables = (Uint32)(sizeof(vars) / sizeof(vars[0]));
+}
+
+// ------------------------------------------------------------------------------------------------ extended effect parameters
+
+// The structured buffer behind g_FxPX: kMaxFx effect slots x kFxExtVec4 float4. It is created once and never replaced, so a binding that holds it never goes stale.
+bool SRRenderer::EnsureFxExtBuf()
+{
+    if (FxExtBuf)
+        return true;
+    if (!Device)
+        return false;
+    BufferDesc bd;
+    bd.Name              = "Sparky effect extended parameters";
+    bd.Usage             = USAGE_DYNAMIC;
+    bd.BindFlags         = BIND_SHADER_RESOURCE;
+    bd.CPUAccessFlags    = CPU_ACCESS_WRITE;
+    bd.Mode              = BUFFER_MODE_STRUCTURED;
+    bd.ElementByteStride = (Uint32)(4 * sizeof(float));
+    bd.Size              = (Uint64)kMaxFx * (Uint64)kFxExtVec4 * bd.ElementByteStride;
+    Device->CreateBuffer(bd, nullptr, &FxExtBuf);
+    if (FxExtBuf)
+        TouchFxExt();
+    return FxExtBuf != nullptr;
+}
+
+// A dynamic buffer that a binding holds must have been mapped in the current frame before a draw commits that binding (the engine resolves its GPU address at commit; without a map there is none or a stale one).
+// EVERY binding of the layer layout holds g_FxPX, also the draws that never read it, so the renderer maps it once at the start of every frame: nothing is written, the shader reads nothing from this allocation.
+void SRRenderer::TouchFxExt()
+{
+    if (!FxExtBuf || !Ctx)
+        return;
+    MapHelper<float> touch(Ctx, FxExtBuf, MAP_WRITE, MAP_FLAG_DISCARD);
+    (void)touch;
+}
+
+// The extended parameters of the effects one draw (or one pass of it) runs, in SLOT order: slot s of the shader's own numbering (g_FxP[4 * s] .. , EffectInput.extBase = s * kFxExtVec4) reads the floats
+// 16.. of chain effect effectBySlot[s]. Right before CommitShaderResources of the draw. Does nothing for a draw without extended parameters (DrawCmd::FxExt null): no map, no copy, no binding change.
+// Only the slots the draw uses are written: the shader never reads a slot beyond its pass.
+void SRRenderer::UploadFxExt(const DrawCmd& d, const int* effectBySlot, int slotCount)
+{
+    if (!d.FxExt || !effectBySlot || slotCount <= 0 || !EnsureFxExtBuf() || !Ctx)
+        return;
+    slotCount = std::min(slotCount, kMaxFx);
+    MapHelper<float> mapped(Ctx, FxExtBuf, MAP_WRITE, MAP_FLAG_DISCARD);
+    float* const     dst = static_cast<float*>(mapped);
+    if (!dst)
+        return;
+    for (int s = 0; s < slotCount; ++s)
+    {
+        const int e  = effectBySlot[s];
+        float*    to = dst + (size_t)s * (size_t)kFxExtFloats;
+        if (e < 0 || e >= kMaxFx)
+        {
+            std::fill(to, to + kFxExtFloats, 0.f);
+            continue;
+        }
+        std::copy(d.FxExt->V[e], d.FxExt->V[e] + kFxExtFloats, to);
+    }
+}
+
+void SRRenderer::UploadTransExt(const TransExtData& ext)
+{
+    if (!EnsureFxExtBuf() || !Ctx)
+        return;
+    MapHelper<float> mapped(Ctx, FxExtBuf, MAP_WRITE, MAP_FLAG_DISCARD);
+    float* const     dst = static_cast<float*>(mapped);
+    if (!dst)
+        return;
+    std::copy(ext.V + kFxFloats, ext.V + kFxTotalFloats, dst);
 }
 
 // ------------------------------------------------------------------------------------------------ placeholder + bindings
@@ -163,6 +233,11 @@ void SRRenderer::BindFxTextures(IShaderResourceBinding* srb)
     BindAux(srb, nullptr, nullptr); // Stage 05: depth / matte placeholders (a draw with real ones binds them just before it)
     BindBackdrop(srb, nullptr);     // Stage 07: the backdrop placeholder (the draw that has one binds it just before it)
     BindTemporal(srb, nullptr);     // Stage 08: the time window placeholder
+    if (EnsureFxExtBuf())           // extended effect parameters: the one structured buffer every binding shares (never replaced, see EnsureFxExtBuf)
+    {
+        if (IShaderResourceVariable* v = srb->GetVariableByName(SHADER_TYPE_PIXEL, "g_FxPX"))
+            v->Set(FxExtBuf->GetDefaultView(BUFFER_VIEW_SHADER_RESOURCE));
+    }
 }
 
 // Stage 05: g_AuxDepth / g_AuxMatte of one binding. null = the 1x1 placeholder (FxDummy is an array: the layer's own Dummy, R8 2D, is used). HasDepth() (g_TParams.x) says whether the picture means anything.

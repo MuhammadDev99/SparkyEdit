@@ -23,7 +23,10 @@ INTERNAL = {"SpFade", "SpGrad2", "SpGrad3", "SpAgxContrast", "SpOverlay1", "SpSo
 SHOWCASE = {"inkbleed", "depthfog", "depthglitch", "relight", "subjectglow", "heatdistort", "cinegrade", "organicdissolve", "lumamatte", "inkmix", "refract", "lightburn",
             "lightleak", "lensdirt", "filmlook", "filmburn", "leakflash", "bloomhdr", "anamorphic", "lensblur", "frostedglass",
             "glasscard", "refracttitle", "heathaze", "lightwrap",
-            "echo", "slitscan", "timedisplace", "motionsmear", "dissolvefront"}  # lumamatte .. lightburn: Stage 03 pair transitions; lightleak .. leakflash: Stage 04 texture showcase
+            "echo", "slitscan", "timedisplace", "motionsmear", "dissolvefront", "lut", "glow", "silkglowcc",
+            "godrays", "lightsweep", "directionalblur", "whipzoom", "motiontile", "lumakey", "flicker", "fractalnoise",
+            "exposure", "selectivecolor", "turbulentdisplace", "energyoutline", "kaleidoscope", "bevelalpha",
+            "displacementmap", "vhstape", "lensflare", "lightning", "audiospectrum", "polarcoords", "spinblur", "roughenedges", "tritone", "threshold"}  # lumamatte .. lightburn: Stage 03 pair transitions; lightleak .. leakflash: Stage 04 texture showcase
 
 MINIMUM_SET = """
 SpHash11 SpHash12 SpHash13 SpHash22 SpHash33 SpValueNoise SpPerlin SpSimplex SpVoronoi SpFbm SpRidged SpTurbulence SpDomainWarp SpCurl SpIgn

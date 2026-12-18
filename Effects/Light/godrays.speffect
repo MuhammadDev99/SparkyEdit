@@ -1,0 +1,15 @@
+{
+  "id": "godrays",
+  "name": "God Rays",
+  "description": "Volumetric radial light beams shooting out from bright highlights toward a movable light source, computed in linear HDR with smooth dithered decay. Spills cleanly outside text and PNGs.",
+  "category": "Light",
+  "shader": "godrays.hlsl",
+  "params": [
+    { "name": "Intensity", "default": 90, "min": 0, "max": 300, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Length", "default": 45, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Threshold", "default": 40, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Falloff", "default": 65, "min": 10, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Source", "type": "point", "default": [0.5, 0.35], "min": 0.0, "max": 1.0, "step": 0.01, "decimals": 2 },
+    { "name": "Warmth", "default": 25, "min": -100, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

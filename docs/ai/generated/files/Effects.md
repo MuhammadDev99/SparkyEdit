@@ -1,5 +1,107 @@
 # Effects (generated file list)
 
+## Effects/
+- `ambernoir.hlsl` (24) sparky:pointwise - sparky:pointwise Amber Noir high-drama grade
+- `ambernoir.speffect` Amber Noir
+- `arcticblue.hlsl` (21) sparky:pointwise - sparky:pointwise Sub-zero arctic blue grade
+- `arcticblue.speffect` Arctic Frost
+- `asciiart.hlsl` (31) sparky:linear - sparky:linear Procedural glyph density ASCII mosaic
+- `asciiart.speffect` ASCII Matrix
+- `beadart.hlsl` (25) sparky:linear - sparky:linear Glossy fuse-bead mosaic
+- `beadart.speffect` Bead Mosaic
+- `blueprintink.hlsl` (29) sparky:linear - sparky:linear Technical cyanotype blueprint with grid
+- `blueprintink.speffect` Blueprint Ink
+- `chalkboard.hlsl` (34) sparky:linear - sparky:linear Dusty chalk outlines on slate chalkboard
+- `chalkboard.speffect` Chalkboard Sketch
+- `datastream.hlsl` (31) sparky:frame - sparky:frame Cascading vertical cyber data rain
+- `datastream.speffect` Data Stream
+- `denimweave.hlsl` (23) sparky:linear - sparky:linear Diagonal twill denim fabric weave
+- `denimweave.speffect` Denim Weave
+- `desertheat.hlsl` (19) sparky:pointwise - sparky:pointwise Sun-baked ochre and terracotta look
+- `desertheat.speffect` Desert Ochre
+- `dotmatrix.hlsl` (22) sparky:linear - sparky:linear Jumbotron LED dot matrix screen
+- `dotmatrix.speffect` Dot Matrix LED
+- `duotonepop.hlsl` (16) sparky:pointwise - sparky:pointwise Two-color graphic duotone map
+- `duotonepop.speffect` Duotone Pop
+- `ektar.hlsl` (23) sparky:pointwise - sparky:pointwise Ektar warm punchy negative look
+- `ektar.speffect` Ektar Print
+- `fireembers.hlsl` (47) sparky:frame - sparky:frame Rising procedural fire embers
+- `fireembers.speffect` Fire Embers
+- `fisheyedome.hlsl` (21) sparky:linear - sparky:linear Spherical dome fisheye lens distortion
+- `fisheyedome.speffect` Fisheye Dome
+- `flickerbulb.hlsl` (25) sparky:frame - sparky:frame Fluorescent and tungsten bulb voltage flicker
+- `flickerbulb.speffect` Flicker Bulb
+- `framediff.hlsl` (19) sparky:time - sparky:time(-2, 2) Temporal motion delta highlighter
+- `framediff.speffect` Motion Glow Diff
+- `glitchbars.hlsl` (30) sparky:frame - sparky:frame Digital block glitch bars with RGB split
+- `glitchbars.speffect` Glitch Bars
+- `goldenhour.hlsl` (30) sparky:linear - sparky:linear Golden Hour directional sun warmth and atmospheric glow
+- `goldenhour.speffect` Golden Hour
+- `heatripple.hlsl` (20) sparky:frame - sparky:frame Rising thermal heat mirage shimmer
+- `heatripple.speffect` Heat Mirage
+- `hexkaleido.hlsl` (25) sparky:frame - sparky:frame Hexagonal angular kaleidoscope mirror
+- `hexkaleido.speffect` Hex Kaleidoscope
+- `ilford.hlsl` (18) sparky:pointwise - sparky:pointwise Ilford silver-gelatin monochrome
+- `ilford.speffect` Ilford Silver
+- `lasergrid.hlsl` (27) sparky:frame - sparky:frame Glowing synthwave laser grid overlay
+- `lasergrid.speffect` Laser Grid
+- `letterboxtilt.hlsl` (25) sparky:linear - sparky:linear Dutch angle tilt with cinema letterbox bars
+- `letterboxtilt.speffect` Dutch Letterbox
+- `linocut.hlsl` (24) sparky:linear - sparky:linear Hand-carved linocut block print
+- `linocut.speffect` Linocut Print
+- `marblecarve.hlsl` (29) sparky:linear - sparky:linear Bas-relief sculpted marble stone
+- `marblecarve.speffect` Marble Relief
+- `matrixgreen.hlsl` (19) sparky:pointwise - sparky:pointwise Phosphor emerald sci-fi color grade
+- `matrixgreen.speffect` Cyber Emerald
+- `neonhalo.hlsl` (70) sparky:multipass - sparky:multipass Multi-pass neon edge extraction and glowing halo
+- `neonhalo.speffect` Neon Halo
+- `neonposter.hlsl` (24) sparky:linear - sparky:linear Quantized synth-pop posterize with neon edge ink
+- `neonposter.speffect` Neon Posterize
+- `palscan.hlsl` (20) sparky:frame - sparky:frame PAL broadcast CRT scanlines and chroma crawl
+- `palscan.speffect` PAL Broadcast
+- `pastelpop.hlsl` (19) sparky:pointwise - sparky:pointwise Airy lifted pastel color grade
+- `pastelpop.speffect` Pastel Pop
+- `pixelshift.hlsl` (21) sparky:linear - sparky:linear Luminance-driven horizontal pixel drift
+- `pixelshift.speffect` Pixel Sort Drift
+- `prismedge.hlsl` (31) sparky:linear - sparky:linear Spectral dispersion along detected luminance edges
+- `prismedge.speffect` Prism Edge
+- `prismspin.hlsl` (23) sparky:frame - sparky:frame Counter-rotating RGB channel spin
+- `prismspin.speffect` Prism Spin
+- `radialmirror.hlsl` (26) sparky:linear - sparky:linear 4-way quadrant mirror symmetry
+- `radialmirror.speffect` Quad Mirror
+- `rainbowspray.hlsl` (36) sparky:frame - sparky:frame Diagonal rainbow light leak and shimmering prism dust
+- `rainbowspray.speffect` Rainbow Spray
+- `sliceshift.hlsl` (18) sparky:frame - sparky:frame Kinetic horizontal slice displacement
+- `sliceshift.speffect` Slice Shift
+- `snowfall.hlsl` (45) sparky:frame - sparky:frame Multi-layer drifting snowfall
+- `snowfall.speffect` Snowfall
+- `softfocus.hlsl` (60) sparky:multipass - sparky:multipass Multi-pass optical soft-focus diffusion
+- `softfocus.speffect` Soft Focus
+- `spiralzoom.hlsl` (25) sparky:frame - sparky:frame Twisting spiral vortex distortion
+- `spiralzoom.speffect` Spiral Vortex
+- `stainedwood.hlsl` (26) sparky:linear - sparky:linear Pyrography woodgrain pyro-relief
+- `stainedwood.speffect` Woodburn Relief
+- `starlight.hlsl` (34) sparky:linear - sparky:linear 4-point diffraction star glints on specular highlights
+- `starlight.speffect` Starlight Glint
+- `stutterframe.hlsl` (18) sparky:time - sparky:time(-4, 0) Temporal cadence stutter step
+- `stutterframe.speffect` Frame Stutter
+- `sunflare.hlsl` (31) sparky:linear - sparky:linear Positionable optical sun flare with ghost rings
+- `sunflare.speffect` Sun Flare
+- `targetlock.hlsl` (28) sparky:frame - sparky:frame Tactical HUD targeting reticle overlay
+- `targetlock.speffect` Target Reticle
+- `timeblur.hlsl` (23) sparky:time - sparky:time(-6, 0) Temporal trailing frame blur
+- `timeblur.speffect` Temporal Echo Blur
+- `velvia.hlsl` (26) sparky:pointwise - sparky:pointwise Velvia vivid slide film look
+- `velvia.speffect` Velvia Slide
+- `vhsstatic.hlsl` (29) sparky:frame - sparky:frame Analog VHS tracking noise and horizontal tear
+- `vhsstatic.speffect` VHS Tracking
+- `vintage70s.hlsl` (19) sparky:pointwise - sparky:pointwise Faded 70s retro print curve
+- `vintage70s.speffect` Vintage 70s
+- `wavegrid.hlsl` (18) sparky:frame - sparky:frame Crossed sinusoidal water-mesh warp
+- `wavegrid.speffect` Wave Mesh
+- `wobblelens.hlsl` (18) sparky:frame - sparky:frame Elastic jelly lens wobble
+- `wobblelens.speffect` Jelly Wobble
+
 ## Effects/Audio/
 - `autowah.speffect` Auto-Wah
 - `bitcrusher.speffect` Lo-Fi
@@ -19,12 +121,16 @@
 - `tremolo.speffect` Tremolo
 
 ## Effects/Backdrop/
+- `flutedglass.hlsl` (65) sparky:backdrop sparky:backdrop-reach - Fluted & Prism Glass: architectural ribbed/prism optical glass over the canvas backdrop.
+- `flutedglass.speffect` Fluted & Prism Glass
 - `glasscard.hlsl` (47) sparky:backdrop sparky:backdrop-reach - Glass Card: the layer becomes a pane of frosted glass over what is UNDER it.
 - `glasscard.speffect` Glass Card
 - `heathaze.hlsl` (28) sparky:backdrop sparky:backdrop-reach - Heat Haze: curl noise bends the picture UNDER the layer wherever the layer is opaque.
 - `heathaze.speffect` Heat Haze
 - `lightwrap.hlsl` (33) sparky:backdrop sparky:backdrop-reach - Light Wrap: the blurred picture UNDER the layer is added just inside the layer's edge, so a cut-out subject picks up the light of its background.
 - `lightwrap.speffect` Light Wrap
+- `loupe.hlsl` (50) sparky:backdrop sparky:backdrop-reach - Magnifying Glass Loupe: convex optical magnifying lens over the canvas backdrop.
+- `loupe.speffect` Magnifying Glass Loupe
 - `refracttitle.hlsl` (50) sparky:backdrop sparky:backdrop-reach - Refract Title: the layer's shape (text, logo, PNG) is a lens over what is UNDER it.
 - `refracttitle.speffect` Refract Title
 
@@ -33,84 +139,320 @@
 - `automotionblur.speffect` Auto Motion Blur
 - `blur.hlsl` (39) sparky:pad - Blur: spiral sampling of its input picture.
 - `blur.speffect` Blur
+- `denoise.hlsl` (68) sparky:frame - Edge-Preserving Denoise: 5x5 bilateral filter with edge-aware sharpen & chroma smooth.
+- `denoise.speffect` Edge-Preserving Denoise
+- `diopter.hlsl` (27) sparky:frame - Split Diopter Lens: dual focus/zoom split seam.
+- `diopter.speffect` Split Diopter Lens
+- `directionalblur.hlsl` (42) sparky:pad - Directional Blur: 24-tap jittered linear-light premultiplied blur along an angle, with spill-out padding.
+- `directionalblur.speffect` Directional Blur
 - `gaussianblur.hlsl` (14) sparky:gpu-gaussian - Gaussian Blur: a true Gaussian, rendered entirely on the GPU.
 - `gaussianblur.speffect` Gaussian Blur
 - `motionblur.hlsl` (107) sparky:motion sparky:object sparky:pad - Motion Blur: a camera-shutter smear.
 - `motionblur.speffect` Motion Blur
+- `petzval.hlsl` (34) sparky:frame - Petzval Swirly Bokeh: sharp center + tangential periphery bokeh swirl.
+- `petzval.speffect` Petzval Swirly Bokeh
+- `spinblur.hlsl` (44) sparky:frame - Radial Spin Blur: jittered linear-light premultiplied rotational blur around Centre.
+- `spinblur.speffect` Radial Spin Blur
+- `temporaldenoise.hlsl` (59) sparky:time - Temporal Video Denoise: motion-aware bilateral temporal filter over frames -3..+3.
+- `temporaldenoise.speffect` Temporal Video Denoise
+- `tiltshift.hlsl` (46) sparky:frame - Tilt-Shift: rotatable linear miniature DOF blur + saturation/contrast pop.
+- `tiltshift.speffect` Tilt-Shift
+- `vignetteblur.hlsl` (23) sparky:frame - Radial Edge Softener: blurs only outer frame edges.
+- `vignetteblur.speffect` Radial Edge Softener
 
 ## Effects/Color/
+- `aerochrome.hlsl` (52) sparky:linear sparky:pointwise - Kodak Aerochrome Infrared: false-color infrared film grade (crimson foliage, deep cobalt skies).
+- `aerochrome.speffect` Kodak Aerochrome Infrared
 - `blackandwhite.hlsl` (10)  - Black & White: Rec.709 luma, blended by Amount.
 - `blackandwhite.speffect` Black & White
+- `bleachbypass.hlsl` (41) sparky:linear sparky:pointwise - Cinema Bleach Bypass: silver-retention lab process in linear light.
+- `bleachbypass.speffect` Cinema Bleach Bypass
 - `brightnesscontrast.hlsl` (11)  - Brightness & Contrast: contrast pivots around mid grey, brightness is added after.
 - `brightnesscontrast.speffect` Brightness & Contrast
+- `channelmixer.hlsl` (52) sparky:pointwise - Channel Mixer: swap and scale RGBA/Luminance channels.
+- `channelmixer.speffect` Channel Mixer
 - `cinegrade.hlsl` (35) sparky:linear - sparky:linear <- Fetch() hands out earlier passes unclamped, so HDR light (glow, flashes) reaches this grade and the tonemap rolls it off instead of clipping it Cine Grade: a cinematic grade in three steps (SparkyStd).
 - `cinegrade.speffect` Cine Grade
+- `cinestill.hlsl` (16) sparky:linear sparky:pointwise - Tungsten Night Film: cool cyan shadows + warm amber highlights.
+- `cinestill.speffect` Tungsten Night Film
+- `colorgrade.hlsl` (43) sparky:linear - sparky:linear Pointwise primary color grade: fuses into the existing pass without extra render targets.
+- `colorgrade.speffect` Color Grade
+- `colorwheels.hlsl` (19) sparky:linear - sparky:linear Color Wheels: lift / gamma / gain, each a colour offset (R, G, B) plus a master, all in percent (-100..100).
+- `colorwheels.speffect` Color Wheels
+- `crossprocess.hlsl` (41) sparky:linear sparky:pointwise - Cross-Process Film: E-6-in-C-41 cyan shadows, golden highlights, and S-curve contrast.
+- `crossprocess.speffect` Cross-Process Film
+- `curves.hlsl` (12)  - Curves: the RGB curve on every channel, then each channel's own curve.
+- `curves.speffect` Curves
+- `cyanotype.hlsl` (46) sparky:frame - Cyanotype Blueprint: Prussian-blue sun-print with drafting grid and cotton paper.
+- `cyanotype.speffect` Cyanotype Blueprint
+- `cybergrade.hlsl` (17) sparky:linear sparky:pointwise - Neon Cyber Grade: electric indigo shadows & neon cyan/magenta highlights.
+- `cybergrade.speffect` Neon Cyber Grade
+- `dayfornight.hlsl` (34) sparky:linear sparky:pointwise - Hollywood Day-for-Night: silvery-blue moonlight conversion in linear light.
+- `dayfornight.speffect` Hollywood Day-for-Night
+- `exposure.hlsl` (27) sparky:pointwise - Exposure: linear-light EV stops + offset + gamma + filmic highlight rolloff.
+- `exposure.speffect` Exposure
+- `fadedmatte.hlsl` (14) sparky:pointwise - Matte Indie Film: lifted milky black point & muted filmic palette.
+- `fadedmatte.speffect` Matte Indie Film
+- `fill.hlsl` (23) sparky:frame - Fill: solid or 2-color directional gradient override preserving alpha.
+- `fill.speffect` Fill
 - `hueshift.hlsl` (19)  - Hue Shift: rotation in the YIQ colour space (luma stays, the chroma plane turns).
 - `hueshift.speffect` Hue Shift
+- `infraredbw.hlsl` (15) sparky:pointwise - Infrared Wood Effect B&W: white glowing foliage & pitch-black skies.
+- `infraredbw.speffect` Infrared Wood Effect B&W
 - `invert.hlsl` (10)  - Invert: blends the colour towards its negative.
 - `invert.speffect` Invert
+- `iridescent.hlsl` (31) sparky:linear sparky:pointwise - Iridescent Oil Slick: thin-film spectral interference sheen.
+- `iridescent.speffect` Iridescent Oil Slick
+- `kodachrome.hlsl` (16) sparky:linear sparky:pointwise - Kodachrome 64 Slide: warm slide film curve & punchy reds/yellows.
+- `kodachrome.speffect` Kodachrome 64 Slide
+- `levels.hlsl` (19)  - Levels: input black / white stretch the range, gamma bends the midtones (out = in ^ (1 / gamma), so above 1 is brighter), output black / white squeeze the result.
+- `levels.speffect` Levels
+- `lomography.hlsl` (14) sparky:frame - Lomo Toy Camera: punchy toy-camera cross tint + heavy vignette.
+- `lomography.speffect` Lomo Toy Camera
+- `lut.hlsl` (17)  - LUT: grades the picture through one 3D LUT of the user's LUT library (the "userluts" set = UserLuts.Folder, one slice per imported .cube; slice 0 is None, the identity).
+- `lut.speffect` LUT
+- `noirgold.hlsl` (11) sparky:pointwise - Noir & Gold Duotone: deep velvet blacks & champagne gold highlights.
+- `noirgold.speffect` Noir & Gold Duotone
+- `portra.hlsl` (17) sparky:linear sparky:pointwise - Pastel Film Portrait: lifted shadows & creamy highlight roll-off.
+- `portra.speffect` Pastel Film Portrait
 - `posterize.hlsl` (10)  - Posterize: quantises each channel to N levels.
 - `posterize.speffect` Posterize
 - `saturation.hlsl` (10)  - Saturation: 0 = grey, 100 = unchanged, above = more vivid.
 - `saturation.speffect` Saturation
+- `selectivecolor.hlsl` (36) sparky:pointwise - Selective Color (HSL): isolate a hue range to shift/grade it or desaturate the rest of the frame.
+- `selectivecolor.speffect` Selective Color (HSL)
 - `sepia.hlsl` (13)  - Sepia: the classic tone matrix, blended by Amount.
 - `sepia.speffect` Sepia
+- `solarize.hlsl` (34) sparky:pointwise - Darkroom Solarize: Sabattier tone folding.
+- `solarize.speffect` Darkroom Solarize
 - `solidcolor.hlsl` (9)  - Solid Color: every pixel that is not transparent gets the colour (a silhouette); the alpha of the picture is kept, so soft edges stay soft.
 - `solidcolor.speffect` Solid Color
 - `splittone.hlsl` (16)  - Split Tone: shadows and highlights each get a colour (alpha = strength); Balance moves the split point.
 - `splittone.speffect` Split Tone
+- `tealorange.hlsl` (18) sparky:linear sparky:pointwise - Blockbuster Teal & Orange: cinema shadow/highlight split grade.
+- `tealorange.speffect` Blockbuster Teal & Orange
+- `technicolor.hlsl` (19) sparky:linear sparky:pointwise - 3-Strip Technicolor: lush dye-transfer crimson/cyan separation.
+- `technicolor.speffect` 3-Strip Technicolor
 - `temperature.hlsl` (15)  - Temperature & Tint: shifts the channels the way a white balance slider does (warm = more red, less blue; tint = green / magenta).
 - `temperature.speffect` Temperature & Tint
+- `thermal.hlsl` (54) sparky:pointwise - Thermal / FLIR Vision: false-color infrared palettes.
+- `thermal.speffect` Thermal / FLIR Vision
 - `tint.hlsl` (11)  - Tint: duotone-style wash; the colour's alpha is the strength.
 - `tint.speffect` Tint
+- `tritone.hlsl` (32) sparky:pointwise - Tritone & Colorama: 3-color luminance ramp in linear light with optional animated hue cycling.
+- `tritone.speffect` Tritone & Colorama
+- `vaporwave.hlsl` (32) sparky:frame - Vaporwave Dream: 90s pastel pink-cyan-lavender Mallsoft aesthetic.
+- `vaporwave.speffect` Vaporwave Dream
 - `vibrance.hlsl` (17)  - Vibrance: a saturation boost that weighs by how muted each pixel is, so skin tones and strong colours do not clip.
 - `vibrance.speffect` Vibrance
+- `xray.hlsl` (23) sparky:pointwise - X-Ray Radiograph: inverted high-contrast cyan-blue radiograph.
+- `xray.speffect` X-Ray Radiograph
 
 ## Effects/Depth/
 - `depthfog.hlsl` (25) sparky:depth sparky:pointwise - Depth Fog: atmospheric haze that grows with distance, so the far background sinks into fog and the subject stays clear.
 - `depthfog.speffect` Depth Fog
 - `depthglitch.hlsl` (40) sparky:depth - Depth Glitch: the picture tears, shifts and splits its colours only beyond a depth (or only in front of it), so the background glitches while the subject stays clean.
 - `depthglitch.speffect` Depth Glitch
+- `depthrim.hlsl` (33) sparky:depth sparky:pointwise - Depth Rim Light: directional grazing silhouette backlight from depth normals & discontinuities.
+- `depthrim.speffect` Depth Rim Light
+- `depthscan.hlsl` (56) sparky:depth sparky:pointwise - Depth LiDAR Scan: glowing 3D pulse wave and topographical contours through scene depth.
+- `depthscan.speffect` Depth LiDAR Scan
+- `depthslice.hlsl` (36) sparky:cuts sparky:depth sparky:pointwise - Depth Z-Slice: isolates a depth band into alpha for text-behind-subject and layered compositing.
+- `depthslice.speffect` Depth Z-Slice
 - `relight.hlsl` (41) sparky:depth sparky:pointwise - Relight: a light you can move across the picture, shading it with the surface normals made from the clip's depth (a face turns toward the light, a wall behind it stays darker).
 - `relight.speffect` Relight
 - `subjectglow.hlsl` (39) sparky:matte - Subject Glow: a soft rim of light around the subject, found from the matte (the picture's own alpha: a Rotoscope cut-out, keyed footage or a PNG cut-out), glowing outward into the background.
 - `subjectglow.speffect` Subject Glow
 
 ## Effects/Distort/
+- `barrelsplit.hlsl` (13) sparky:frame - Multi-Lens Video Wall: NxN tiled video wall with crisp borders.
+- `barrelsplit.speffect` Multi-Lens Video Wall
+- `blackhole.hlsl` (43) sparky:frame - Black Hole Gravitational Lens: Einstein ring bending + accretion halo.
+- `blackhole.speffect` Black Hole Gravitational Lens
 - `bulge.hlsl` (18) sparky:frame - sparky:frame <- marker: on a 3D object / 3D particles this effect sees the object's on-screen bounding rectangle as its picture (uv 0..1), not the whole canvas Lens Bulge: pixels inside the radius are pushed away from (b
 - `bulge.speffect` Lens Bulge
+- `cylinderscroll.hlsl` (14) sparky:frame - 3D Cylinder Roll: rotating 3D cylindrical projection.
+- `cylinderscroll.speffect` 3D Cylinder Roll
+- `datamosh.hlsl` (85) sparky:frame sparky:time - Datamosh: macroblock motion-vector smear & YCbCr chroma block glitch.
+- `datamosh.speffect` Datamosh
+- `diamondprism.hlsl` (39) sparky:frame - Diamond Crystal Prism: triangular facets with RGB spectral dispersion & sparkle.
+- `diamondprism.speffect` Diamond Crystal Prism
+- `displacementmap.hlsl` (62) sparky:backdrop sparky:frame - Displacement Map: warps UVs by Layer Below (backdrop), Self, Fractal Waves, or Radial Ripple.
+- `displacementmap.speffect` Displacement Map
+- `droste.hlsl` (46) sparky:frame - Droste Infinite Spiral: conformal log-polar self-similar recursion.
+- `droste.speffect` Droste Infinite Spiral
+- `fluidwarp.hlsl` (27) sparky:frame - Fluid Curl Warp: divergence-free curl noise advection with chromatic split.
+- `fluidwarp.speffect` Fluid Curl Warp
+- `glassblocks.hlsl` (34) sparky:frame - Architectural Glass Blocks: concave pillow-lens refraction + grout + bevels.
+- `glassblocks.speffect` Architectural Glass Blocks
+- `glasscrack.hlsl` (46) sparky:frame - Impact Glass Fracture: radial spiderweb + concentric cracks with shard refraction.
+- `glasscrack.speffect` Impact Glass Fracture
+- `glassripple.hlsl` (11) sparky:frame - Wavy Shower Glass: sinusoidal privacy-glass refraction waves.
+- `glassripple.speffect` Wavy Shower Glass
 - `glitch.hlsl` (32)  - Glitch: the picture is cut into horizontal bands that re-roll a few times a second; some bands slide sideways and tear their red / blue channels apart.
 - `glitch.speffect` Glitch
 - `heatdistort.hlsl` (21)  - Heat Distort: the picture shimmers like air above hot tarmac or an engine.
 - `heatdistort.speffect` Heat Distort
+- `hyperglitch.hlsl` (44) sparky:frame - Hyper Glitch Engine: macroblock shift + scanline slicing + RGB tearing.
+- `hyperglitch.speffect` Hyper Glitch Engine
+- `impactflash.hlsl` (33) sparky:frame - Sapphire Impact Flash: rhythmic zoom punch + chromatic burst + flash.
+- `impactflash.speffect` Sapphire Impact Flash
+- `lenspinch.hlsl` (14) sparky:frame - Hyperbolic Lens Pinch: smooth inward pinch warp around a center point.
+- `lenspinch.speffect` Hyperbolic Lens Pinch
+- `marblefluid.hlsl` (34) sparky:frame - Marbled Ink Fluid: iterative Ebru comb-wave & curl marbling distortion.
+- `marblefluid.speffect` Marbled Ink Fluid
+- `meltdrip.hlsl` (30) sparky:frame - Melting Paint Drip: organic downward liquid ooze with glossy edge sheen.
+- `meltdrip.speffect` Melting Paint Drip
 - `mirror.hlsl` (15) sparky:frame - sparky:frame <- marker: on a 3D object / 3D particles this effect sees the object's on-screen bounding rectangle as its picture (uv 0..1), not the whole canvas Mirror: folds the picture along its centre line.
 - `mirror.speffect` Mirror
+- `mirrorball.hlsl` (25) sparky:frame - Disco Mirror Ball: spinning faceted sphere with tile glints.
+- `mirrorball.speffect` Disco Mirror Ball
+- `mirrorgrid.hlsl` (35) sparky:frame - Mirror Wall Grid: beveled glass mirror tiles with per-tile offset & zoom.
+- `mirrorgrid.speffect` Mirror Wall Grid
+- `motiontile.hlsl` (22) sparky:frame - Motion Tile: infinite wrap-around or mirrored edge tiling with alternating-row phase shift.
+- `motiontile.speffect` Motion Tile
+- `opticscompensation.hlsl` (49) sparky:frame - Optics Compensation: Barrel / Pincushion lens distortion & Reverse Lens fisheye pull.
+- `opticscompensation.speffect` Optics Compensation
+- `origami.hlsl` (36) sparky:frame - Origami Paper Fold: geometric folded-paper triangular planes & creases.
+- `origami.speffect` Origami Paper Fold
+- `pageturn.hlsl` (95) sparky:frame - Page Turn: analytic 3D cylinder page-curl projection with cast shadow & backface.
+- `pageturn.speffect` Page Turn
+- `peephole.hlsl` (39) sparky:frame - Door Peephole Fisheye: 180-deg hemispherical lens with circular mask and chroma.
+- `peephole.speffect` Door Peephole Fisheye
 - `pixelate.hlsl` (12)  - Pixelate: blocks across the picture, aspect-corrected.
 - `pixelate.speffect` Pixelate
+- `pixelmelt.hlsl` (26) sparky:frame - Digital Pixel Melt: vertical barcode/waterfall pixel column stretch.
+- `pixelmelt.speffect` Digital Pixel Melt
+- `polarcoords.hlsl` (39) sparky:frame - Polar Coordinates: Rect <-> Polar warp with smooth interpolation, rotation, and mirrored edge wrap.
+- `polarcoords.speffect` Polar Coordinates
+- `prismclone.hlsl` (38) sparky:frame - Prism Clone Filter: overlapping optical diopter ghost clones.
+- `prismclone.speffect` Prism Clone Filter
 - `rgbsplit.hlsl` (14)  - RGB Split: samples its input picture three times.
 - `rgbsplit.speffect` RGB Split
+- `ripplepond.hlsl` (16) sparky:frame - Concentric Water Ripples: expanding circular surface waves.
+- `ripplepond.speffect` Concentric Water Ripples
+- `shockwave.hlsl` (52) sparky:frame - Shockwave: expanding circular refraction ring with chromatic split and rim glow.
+- `shockwave.speffect` Shockwave
+- `slitstretch.hlsl` (11) sparky:frame - Elastic Slit Stretch: stretches one slice across the frame.
+- `slitstretch.speffect` Elastic Slit Stretch
+- `sphere.hlsl` (52) sparky:frame - 3D Sphere: analytic 3D sphere projection with Euler XYZ rotation & Blinn-Phong lighting.
+- `sphere.speffect` 3D Sphere
 - `swirl.hlsl` (19) sparky:frame - sparky:frame <- marker: on a 3D object / 3D particles this effect sees the object's on-screen bounding rectangle as its picture (uv 0..1), not the whole canvas Swirl: rotates each pixel around the centre by an angle that
 - `swirl.speffect` Swirl
+- `tinyplanet.hlsl` (15) sparky:frame - Tiny Planet Projection: stereographic polar globe wrap.
+- `tinyplanet.speffect` Tiny Planet Projection
+- `tunnel.hlsl` (33) sparky:frame - 3D Hyper-Tunnel: cylindrical wormhole projection with forward flight and depth fog.
+- `tunnel.speffect` 3D Hyper-Tunnel
+- `turbulentdisplace.hlsl` (32) sparky:frame sparky:pad - Turbulent Displace: animated curl + fBm organic displacement with spill-out padding.
+- `turbulentdisplace.speffect` Turbulent Displace
+- `twirlvortex.hlsl` (17) sparky:frame - Double Vortex Pinch: dual counter-rotating spiral eddies.
+- `twirlvortex.speffect` Double Vortex Pinch
+- `voronoiprism.hlsl` (31) sparky:frame - Voronoi Crystal Prism: organic crystal facets with refraction, RGB dispersion, edge glints.
+- `voronoiprism.speffect` Voronoi Crystal Prism
+- `warpchroma.hlsl` (81) sparky:frame - Chromatic Warp: multi-wavelength spectral smear (Radial Zoom, Directional, Swirl).
+- `warpchroma.speffect` Chromatic Warp
+- `warpdrive.hlsl` (44) sparky:frame - Hyper-Speed Warp Drive: radial zoom blur + relativistic star-streak tunnel.
+- `warpdrive.speffect` Hyper-Speed Warp Drive
 - `wave.hlsl` (10)  - Wave: horizontal sine displacement, animated by e.time.
 - `wave.speffect` Wave
+- `whipzoom.hlsl` (76) sparky:frame - Whip Zoom: Sapphire S_BlurMoCurves-style zoom/pan/rotate with mirrored tiling, directional+radial motion blur, and chromatic dispersion.
+- `whipzoom.speffect` Whip Zoom
+- `zigzagwave.hlsl` (11) sparky:frame - Triangular Zig-Zag Warp: sharp geometric zig-zag displacement.
+- `zigzagwave.speffect` Triangular Zig-Zag Warp
 - `zoomblur.hlsl` (24) sparky:frame - sparky:frame <- marker: on a 3D object / 3D particles this effect sees the object's on-screen bounding rectangle as its picture (uv 0..1), not the whole canvas Zoom Blur: averages taps along the line from each pixel to t
 - `zoomblur.speffect` Zoom Blur
 
 ## Effects/Generate/
+- `audiospectrum.hlsl` (83) sparky:frame sparky:pointwise - Audio Spectrum: live bars, mirrored bars, circular ring, and glowing wave driven by timeline audio.
+- `audiospectrum.speffect` Audio Spectrum
+- `caustics.hlsl` (43) sparky:frame - Water Caustics: dual-layer animated caustic ridges with underwater refraction.
+- `caustics.speffect` Water Caustics
 - `checkerboard.hlsl` (34) sparky:frame - sparky:frame <- marker: on a 3D object / 3D particles this effect sees the object's on-screen bounding rectangle as its picture (uv 0..1), not the whole canvas Checkerboard.
 - `checkerboard.speffect` Checkerboard
+- `cyberhud.hlsl` (40) sparky:frame sparky:pointwise - Cyberpunk HUD Visor: rotating targeting rings, corner brackets, telemetry bars.
+- `cyberhud.speffect` Cyberpunk HUD Visor
 - `dots.hlsl` (28) sparky:frame - sparky:frame <- marker: on a 3D object / 3D particles this effect sees the object's on-screen bounding rectangle as its picture (uv 0..1), not the whole canvas Dots.
 - `dots.speffect` Dots
+- `fourcolorgradient.hlsl` (49) sparky:frame - 4-Color Gradient: animated 4-corner mesh gradient (15 floats total).
+- `fourcolorgradient.speffect` 4-Color Gradient
+- `fractalnoise.hlsl` (39) sparky:frame sparky:pointwise - Fractal Noise: animated clouds, ridged energy, and turbulence with domain warp and Screen/Replace mix.
+- `fractalnoise.speffect` Fractal Noise
 - `gradient.hlsl` (30) sparky:frame - sparky:frame <- marker: on a 3D object / 3D particles this effect sees the object's on-screen bounding rectangle as its picture (uv 0..1), not the whole canvas Gradient.
 - `gradient.speffect` Gradient
+- `grid.hlsl` (72) sparky:frame - 3D Horizon Grid: synthwave perspective floor, 2D HUD grid, and crosshair reticle.
+- `grid.speffect` 3D Horizon Grid
+- `lightning.hlsl` (65) sparky:frame sparky:pointwise - Lightning: branching electric arc between Start and End in linear HDR.
+- `lightning.speffect` Lightning
+- `plexusweb.hlsl` (57) sparky:frame sparky:pointwise - 3D Cyber Plexus Web: animated glowing nodes & connected wireframe edges.
+- `plexusweb.speffect` 3D Cyber Plexus Web
+- `radarsweep.hlsl` (40) sparky:frame sparky:pointwise - Tactical Radar Sweep: concentric rings, crosshairs, rotating beam, target blips.
+- `radarsweep.speffect` Tactical Radar Sweep
+- `radiowaves.hlsl` (40) sparky:frame - Radio Waves: expanding concentric circles or N-sided polygons with spin and glow.
+- `radiowaves.speffect` Radio Waves
+- `speedlines.hlsl` (64) sparky:frame - Anime Speed Lines: radial action needles, horizontal rush streaks, and manga impact.
+- `speedlines.speffect` Anime Speed Lines
 - `squares.hlsl` (28) sparky:frame - sparky:frame <- marker: on a 3D object / 3D particles this effect sees the object's on-screen bounding rectangle as its picture (uv 0..1), not the whole canvas Squares.
 - `squares.speffect` Squares
+- `starfield.hlsl` (59) sparky:frame - Starfield: 6-layer 3D parallax flying stars with radial warp streaks.
+- `starfield.speffect` Starfield
 - `stripes.hlsl` (32) sparky:frame - sparky:frame <- marker: on a 3D object / 3D particles this effect sees the object's on-screen bounding rectangle as its picture (uv 0..1), not the whole canvas Stripes.
 - `stripes.speffect` Stripes
+- `synthhorizon.hlsl` (45) sparky:frame sparky:pointwise - Synthwave Horizon: 80s Outrun striped sunset orb + 3D perspective neon floor grid.
+- `synthhorizon.speffect` Synthwave Horizon
 
 ## Effects/Keying/
 - `chromakey.hlsl` (119) sparky:cuts - sparky:cuts <- marker: this effect turns parts of the picture transparent; on a 3D object its depth must not stay in the scene where the picture was cut away (see isoOwnDepthWanted in Native/SceneRenderer/Frame/RenderCan
 - `chromakey.speffect` Chroma Key
+- `lumakey.hlsl` (30) sparky:cuts sparky:pointwise - Luma Key / Unmult: knocks out black or white backgrounds with optical Unmult color recovery.
+- `lumakey.speffect` Luma Key / Unmult
+- `mattechoker.hlsl` (61) sparky:frame - Matte Choker: morphological alpha shrink/expand, edge softness, and contrast.
+- `mattechoker.speffect` Matte Choker
+- `spillsuppressor.hlsl` (53) sparky:pointwise - Spill Suppressor: luminance-preserving green/blue/magenta despill.
+- `spillsuppressor.speffect` Spill Suppressor
+
+## Effects/Light/
+- `animeaura.hlsl` (43) sparky:frame - Anime Power Aura: upward spiky energy flames around bright subjects.
+- `animeaura.speffect` Anime Power Aura
+- `aurora.hlsl` (34) sparky:frame sparky:pointwise - Aurora Borealis Curtains: flowing domain-warped northern lights.
+- `aurora.speffect` Aurora Borealis Curtains
+- `beatrings.hlsl` (29) sparky:frame - Expanding Beat Rings: concentric neon shock-rings + radial wave kick.
+- `beatrings.speffect` Expanding Beat Rings
+- `bokehdust.hlsl` (48) sparky:frame sparky:pointwise - Golden Bokeh Dust: drifting multi-layer parallax bokeh orbs.
+- `bokehdust.speffect` Golden Bokeh Dust
+- `candlelight.hlsl` (20) sparky:frame sparky:pointwise - Warm Candle Flicker: organic flickering firelight glow.
+- `candlelight.speffect` Warm Candle Flicker
+- `causticlight.hlsl` (17) sparky:frame sparky:pointwise - Sunlit Pool Caustics: dancing Voronoi water-refraction light ribbons.
+- `causticlight.speffect` Sunlit Pool Caustics
+- `godrays.hlsl` (68) sparky:frame sparky:pad - God Rays: volumetric radial light beams in linear HDR with jittered raymarch, soft threshold knee, and spill-out padding.
+- `godrays.speffect` God Rays
+- `holoshield.hlsl` (22) sparky:frame sparky:pointwise - Hex Energy Forcefield: glowing hexagonal sci-fi shield + pulse wave.
+- `holoshield.speffect` Hex Energy Forcefield
+- `laserscan.hlsl` (38) sparky:frame sparky:pointwise - Neon Laser Scan: sweeping cyber laser beams with hot core & halo.
+- `laserscan.speffect` Neon Laser Scan
+- `lensflare.hlsl` (66) sparky:frame sparky:pointwise - Lens Flare: linear-HDR optical flare with starburst, anamorphic streak, and chromatic iris ghosts.
+- `lensflare.speffect` Lens Flare
+- `lightsweep.hlsl` (43) sparky:frame sparky:pointwise - Light Sweep: glossy linear-HDR metallic light bar sweeping across the layer's visible alpha.
+- `lightsweep.speffect` Light Sweep
+- `moonbeams.hlsl` (21) sparky:frame sparky:pointwise - Volumetric Moonbeams: silvery diagonal shafts of moonlight + drifting mist.
+- `moonbeams.speffect` Volumetric Moonbeams
+- `neonwash.hlsl` (15) sparky:frame sparky:pointwise - Bi-Color Studio Gels: opposing colored studio light wash.
+- `neonwash.speffect` Bi-Color Studio Gels
+- `plasmafield.hlsl` (30) sparky:frame sparky:pointwise - Plasma Energy Field: domain-warped ridged electric filaments.
+- `plasmafield.speffect` Plasma Energy Field
+- `rainbowveil.hlsl` (30) sparky:frame sparky:pointwise - Prismatic Rainbow Veil: silky spectral prism light leak.
+- `rainbowveil.speffect` Prismatic Rainbow Veil
+- `saberbeam.hlsl` (43) sparky:frame sparky:pointwise - Saber Energy Beam: blazing energy beam between two points with turbulent flames.
+- `saberbeam.speffect` Saber Energy Beam
+- `scifiscanner.hlsl` (17) sparky:frame sparky:pointwise - Biometric Scan Beam: sweeping laser bar + grid trail.
+- `scifiscanner.speffect` Biometric Scan Beam
+- `slingportal.hlsl` (42) sparky:frame - Dimensional Sling Portal: spinning fiery spark ring + heat shimmer.
+- `slingportal.speffect` Dimensional Sling Portal
+- `spotlight.hlsl` (23) sparky:frame sparky:pointwise - Stage Spotlight Cone: volumetric theatrical spotlight beam.
+- `spotlight.speffect` Stage Spotlight Cone
+- `sunburst.hlsl` (34) sparky:frame sparky:pointwise - Golden Sunburst: animated radial sun rays + warm optical wash from a movable point.
+- `sunburst.speffect` Golden Sunburst
+- `teslaarcs.hlsl` (43) sparky:frame sparky:pointwise - Tesla Electro-Arcs: crackling high-voltage electric bolts & aura.
+- `teslaarcs.speffect` Tesla Electro-Arcs
 
 ## Effects/Motion/
 - `camerashake.hlsl` (78) sparky:pad - Camera Shake: the whole picture is jolted around by smooth random noise (sideways, up / down and a little roll), with optional motion blur.
@@ -128,65 +470,264 @@
 ## Effects/Multipass/
 - `anamorphic.hlsl` (53) sparky:multipass - Anamorphic Streaks: horizontal blue streaks that run out of the bright spots, like the flare of an anamorphic cinema lens.
 - `anamorphic.speffect` Anamorphic Streaks
+- `anamorphicblur.hlsl` (33) sparky:linear sparky:multipass - Anamorphic Oval Bokeh: 2x stretched elliptical bokeh in linear HDR.
+- `anamorphicblur.speffect` Anamorphic Oval Bokeh
+- `biolum.hlsl` (65) sparky:linear sparky:multipass - Bioluminescent Pandora Glow: twilight indigo shadows + HDR cyan-violet glow + spores.
+- `biolum.speffect` Bioluminescent Pandora Glow
 - `bloomhdr.hlsl` (77) sparky:multipass - Bloom HDR: glow that behaves like light.
 - `bloomhdr.speffect` Bloom HDR
+- `cineflare.hlsl` (54) sparky:linear sparky:multipass - Live Optical Anamorphic Flare: horizontal streaks + mirrored lens ghosts in linear HDR.
+- `cineflare.speffect` Live Optical Anamorphic Flare
+- `deepglow.hlsl` (73) sparky:linear sparky:multipass - Deep Exponential Glow: inverse-square multi-octave HDR glow.
+- `deepglow.speffect` Deep Exponential Glow
+- `dreammist.hlsl` (77) sparky:linear sparky:multipass - Black Pro-Mist: creamy highlight veil + gentle shadow lift with micro-contrast retention.
+- `dreammist.speffect` Black Pro-Mist
+- `flarestreak.hlsl` (32) sparky:linear sparky:multipass - Diagonal Prism Streak: angled crystalline highlight streaks in linear HDR.
+- `flarestreak.speffect` Diagonal Prism Streak
 - `frostedglass.hlsl` (39) sparky:multipass - Frosted Glass: the picture seen through a sheet of frosted glass: a soft multi scale blur, bent by a fine noise normal (refraction) with a faint light sheen.
 - `frostedglass.speffect` Frosted Glass
+- `halation.hlsl` (90) sparky:linear sparky:multipass - Film Halation: analog 35mm film base light scatter around high-contrast highlights.
+- `halation.speffect` Film Halation
+- `kuwahara.hlsl` (129) sparky:multipass - Anisotropic Kuwahara: structure-tensor flow-guided painterly filter.
+- `kuwahara.speffect` Anisotropic Kuwahara
 - `lensblur.hlsl` (39) sparky:depth sparky:multipass - Lens Blur: a disc shaped (bokeh) blur where bright spots turn into round discs, not a Gaussian smear.
 - `lensblur.speffect` Lens Blur
+- `magma.hlsl` (61) sparky:linear sparky:multipass - Molten Magma Veins: charred obsidian + incandescent SpBlackbody magma fissures.
+- `magma.speffect` Molten Magma Veins
+- `neonedges.hlsl` (70) sparky:linear sparky:multipass - Neon Edge Glow: Sobel contour extraction + multi-pass HDR neon bloom.
+- `neonedges.speffect` Neon Edge Glow
+- `prismbokeh.hlsl` (56) sparky:linear sparky:multipass - Vintage Prism Bokeh: golden-angle disc gather in linear HDR with chromatic ring.
+- `prismbokeh.speffect` Vintage Prism Bokeh
+- `starburst.hlsl` (100) sparky:linear sparky:multipass - Optical Starburst: 4-, 6-, or 8-point diffraction spikes with spectral dispersion.
+- `starburst.speffect` Optical Starburst
+- `supernova.hlsl` (54) sparky:linear sparky:multipass - Prismatic Supernova Rays: volumetric rainbow-dispersed god-rays in linear HDR.
+- `supernova.speffect` Prismatic Supernova Rays
+- `trinitron.hlsl` (62) sparky:linear sparky:multipass - Trinitron CRT Glass: curved glass tube, aperture grille, phosphor halation, bezel.
+- `trinitron.speffect` Trinitron CRT Glass
+- `velvetglow.hlsl` (38) sparky:linear sparky:multipass - Velvet Glamour Soften: Orton-style Hollywood portrait bloom.
+- `velvetglow.speffect` Velvet Glamour Soften
+- `watercolor.hlsl` (49) sparky:multipass - Wet Watercolor: domain-warped pigment bleed + edge pooling + cold-press paper.
+- `watercolor.speffect` Wet Watercolor
 
 ## Effects/Particles/
 - `dissolvefront.hlsl` (28) sparky:frame - Dissolve Front: a moving line sweeps over the picture and everything behind it is GONE (Invert: everything behind it is there, in front of it gone).
 - `dissolvefront.speffect` Dissolve Front
 
 ## Effects/Stylize/
+- `anaglyph.hlsl` (32) sparky:frame - 3D Anaglyph Stereoscopic: Red/Cyan, Green/Magenta, or Amber/Blue channel offset.
+- `anaglyph.speffect` 3D Anaglyph Stereoscopic
+- `ascii.hlsl` (76) sparky:frame - ASCII / Matrix: procedural 5x5 bitmap glyph mosaic (Color ASCII, Matrix Rain, Mono Terminal).
+- `ascii.speffect` ASCII / Matrix
+- `bevelalpha.hlsl` (41)  - Bevel Alpha: directional 3D bevel highlight & shadow shading on text and alpha edges.
+- `bevelalpha.speffect` Bevel Alpha
+- `blueprintgrid.hlsl` (21) sparky:frame - CAD Technical Blueprint: white-on-blue wireframe edges + drafting grid.
+- `blueprintgrid.speffect` CAD Technical Blueprint
+- `brickmosaic.hlsl` (39) sparky:frame - Studded Brick Mosaic: interlocking plastic toy bricks with 3D studs.
+- `brickmosaic.speffect` Studded Brick Mosaic
 - `cartoon.hlsl` (96) sparky:object - Cartoon: flatten fine detail, quantise the brightness into a few cel-shaded bands (colours stay vivid), then draw ink lines on top.
 - `cartoon.speffect` Cartoon
+- `cctv.hlsl` (45) sparky:frame - CCTV Security Cam: fisheye, macroblock compression, scanlines, REC dot, vignette.
+- `cctv.speffect` CCTV Security Cam
+- `charcoal.hlsl` (31) sparky:frame - Charcoal & Chalk Noir: white chalk highlights on dark toned paper.
+- `charcoal.speffect` Charcoal & Chalk Noir
+- `chromableed.hlsl` (30) sparky:frame - Analog Chroma Bleed: NTSC YIQ horizontal chroma smear + phase shift.
+- `chromableed.speffect` Analog Chroma Bleed
+- `chromemorph.hlsl` (29) sparky:frame - Liquid Chrome Morph: bubbling molten metal metaball warp & chrome reflections.
+- `chromemorph.speffect` Liquid Chrome Morph
+- `comicbook.hlsl` (37) sparky:frame - Comic Book Pop-Art: quantized colors, angled Ben-Day dots, and ink outlines.
+- `comicbook.speffect` Comic Book Pop-Art
+- `crossstitch.hlsl` (43) sparky:frame - Cross-Stitch Embroidery: 3D-shaded X-shaped threads over woven linen fabric.
+- `crossstitch.speffect` Cross-Stitch Embroidery
 - `crt.hlsl` (27)  - CRT: barrel distortion, scanlines, an RGB phosphor triad and a slight flicker; outside the curved glass it is black.
 - `crt.speffect` CRT Monitor
+- `cyberrain.hlsl` (44) sparky:frame - Cyberpunk Wet Street: rain-rippled puddle reflection + falling rain streaks.
+- `cyberrain.speffect` Cyberpunk Wet Street
+- `digitalrain.hlsl` (21) sparky:frame - Binary Code Cascade: crisp falling 0/1 streams modulated by luma.
+- `digitalrain.speffect` Binary Code Cascade
 - `dropshadow.hlsl` (49) sparky:pad - Drop Shadow: the picture's alpha, shifted and blurred, painted behind the picture.
 - `dropshadow.speffect` Drop Shadow
 - `edgedetect.hlsl` (19)  - Edge Detect: Sobel filter on the luminance of its input picture.
 - `edgedetect.speffect` Edge Detect
 - `emboss.hlsl` (15)  - Emboss: the difference of two taps on opposite sides, along the light direction, added to mid grey.
 - `emboss.speffect` Emboss
+- `embossgold.hlsl` (21) sparky:frame - Stamped Wax Relief: sculptural bas-relief embossing with directional rim light.
+- `embossgold.speffect` Stamped Wax Relief
+- `energyoutline.hlsl` (98) sparky:multipass sparky:pad sparky:reach - Energy Outline: Saber-style glowing plasma/lightning core tracing alpha edges in linear HDR.
+- `energyoutline.speffect` Energy Outline
+- `fabricweave.hlsl` (19) sparky:frame - Woven Tapestry: interlocking warp and weft textile threads.
+- `fabricweave.speffect` Woven Tapestry
 - `filmgrain.hlsl` (18)  - Film Grain: hashed per-cell noise that re-rolls 24 times a second.
 - `filmgrain.speffect` Film Grain
 - `filmlook.hlsl` (56)  - Film Look (Stage 04, image sets): three built-in sets in ONE effect.
 - `filmlook.speffect` Film Look
-- `glow.hlsl` (46) sparky:pad sparky:reach - Glow: the bright part of the picture (above the threshold) is blurred with a golden-angle spiral and added back.
+- `flicker.hlsl` (39) sparky:pointwise - Flicker: deterministic linear-light exposure flicker / beat strobe.
+- `flicker.speffect` Flicker
+- `gameboycam.hlsl` (19) sparky:frame - Pocket Camera Dither: 1998 handheld 4-shade ordered dither.
+- `gameboycam.speffect` Pocket Camera Dither
+- `glow.hlsl` (149) sparky:multipass sparky:pad sparky:reach - Glow: cinematic multi-octave linear-HDR optical bloom with Dual Kawase pyramid, Karis firefly suppression, exponential falloff, optional anamorphic stretch, subtle chromatic halation, and filmic highlight rolloff.
 - `glow.speffect` Glow
+- `goldfoil.hlsl` (38) sparky:frame - Metallic Gold Foil: embossed metallic surface with brushed specular sweep.
+- `goldfoil.speffect` Metallic Gold Foil
 - `halftone.hlsl` (25)  - Halftone: a rotated grid of dots; the dot radius grows with the darkness of the picture under its centre.
 - `halftone.speffect` Halftone
+- `hexmosaic.hlsl` (47) sparky:frame - Hexagon Mosaic: true hexagonal honeycomb grid with borders and 3D bevel.
+- `hexmosaic.speffect` Hexagon Mosaic
+- `holofoil.hlsl` (32) sparky:frame - Holographic Foil Sticker: micro-prismatic diffraction grating + star-flake sparkles.
+- `holofoil.speffect` Holographic Foil Sticker
+- `hologram.hlsl` (52) sparky:frame - Sci-Fi Hologram: scanlines, edge-boosted glow, glitch slices, and flicker.
+- `hologram.speffect` Sci-Fi Hologram
+- `icefreeze.hlsl` (35) sparky:frame - Crystalline Ice Freeze: jagged Voronoi ice crystals encroaching from frame borders.
+- `icefreeze.speffect` Crystalline Ice Freeze
 - `inkbleed.hlsl` (30) sparky:frame - sparky:frame <- on a 3D object the noise pattern follows the object's own rectangle Ink Bleed: ink spreads over the picture in organic, slowly moving blots.
 - `inkbleed.speffect` Ink Bleed
+- `inksmoke.hlsl` (32) sparky:frame - Liquid Ink Smoke: curl-advected smoky tendrils + glowing ember burn edge.
+- `inksmoke.speffect` Liquid Ink Smoke
+- `innerglow.hlsl` (73) sparky:frame - Inner Glow / Inner Shadow: interior glow or shadow along alpha or frame edges.
+- `innerglow.speffect` Inner Glow
+- `kaleidoscope.hlsl` (22) sparky:frame - Kaleidoscope: radial wedge mirroring with spin, zoom, and mirrored edge wrap.
+- `kaleidoscope.speffect` Kaleidoscope
+- `kintsugi.hlsl` (36) sparky:frame - Kintsugi Gold Cracks: organic fault lines filled with shimmering metallic gold.
+- `kintsugi.speffect` Kintsugi Gold Cracks
+- `ledwall.hlsl` (35) sparky:frame - LED Jumbotron Wall: circular LED diodes in a dark matte housing grid.
+- `ledwall.speffect` LED Jumbotron Wall
 - `lensdirt.hlsl` (60)  - Lens Dirt (Stage 04, image sets): the plates of the built-in set `lensdirt` (Resources/EffectTextures/lensdirt, 3 gray plates: smudges, specks, a fingerprint; bright where the glass is dirty) are lit by the BLURRED HIGHL
 - `lensdirt.speffect` Lens Dirt
 - `lightleak.hlsl` (51)  - Light Leak (Stage 04, image sets): film light leaks from the built-in HDR plate set `leaks` (Resources/EffectTextures/leaks: 6 plates, 16 bit, linear light, a file's 1.0 is 4 times white: "gain": 4 in the .speffect).
 - `lightleak.speffect` Light Leak
+- `liquidchrome.hlsl` (90) sparky:frame - Liquid Chrome: Sobel bump-mapped refraction, studio softbox reflection, and Blinn-Phong specular.
+- `liquidchrome.speffect` Liquid Chrome
 - `longshadow.hlsl` (41) sparky:pad - Long Shadow: every visible pixel casts a flat shadow along a direction.
 - `longshadow.speffect` Long Shadow
+- `matrixrain.hlsl` (46) sparky:frame - Matrix Digital Rain: cascading 5x5 procedural glyph columns over footage.
+- `matrixrain.speffect` Matrix Digital Rain
+- `mercury.hlsl` (34) sparky:frame - Liquid Mercury: undulating molten silver with studio environment reflections.
+- `mercury.speffect` Liquid Mercury
+- `mosaicglass.hlsl` (23) sparky:frame - Byzantine Tile Mosaic: square ceramic tesserae with grout & slight tilt.
+- `mosaicglass.speffect` Byzantine Tile Mosaic
+- `nightvision.hlsl` (48) sparky:frame - Night Vision Goggles: Gen-3 green or white-phosphor NVG scope.
+- `nightvision.speffect` Night Vision Goggles
+- `oilpaint.hlsl` (79) sparky:frame - Oil Paint: 4-quadrant Kuwahara filter with canvas weave and saturation boost.
+- `oilpaint.speffect` Oil Paint
+- `oldprojector.hlsl` (51) sparky:frame - Silent Film Projector: scratches, dust, lamp flicker, gate jitter, sepia, vignette.
+- `oldprojector.speffect` Silent Film Projector
+- `opart.hlsl` (22) sparky:frame - Kinetic Op-Art Illusion: high-contrast undulating optical wave stripes.
+- `opart.speffect` Kinetic Op-Art Illusion
 - `outline.hlsl` (87) sparky:pad - Outline: a ring of the chosen colour around the edge of the visible pixels, outside of it, inside of it, or half and half.
 - `outline.speffect` Outline
 - `paper.hlsl` (167)  - Paper: a literal frame of a video of crumpled paper laid over the picture with a blend mode (default Linear Burn: picture + frame - 1), exactly as if that video sat on top of the picture with that Blend Mode.
 - `paper.speffect` Paper
+- `parchment.hlsl` (36) sparky:frame - Aged Parchment Map: burned charred edges, sepia ink, tea-stain blotches, grain.
+- `parchment.speffect` Aged Parchment Map
+- `pastelchalk.hlsl` (22) sparky:frame - Soft Pastel Drawing: velvety directional pastel chalk strokes on toothy paper.
+- `pastelchalk.speffect` Soft Pastel Drawing
+- `phosphor.hlsl` (32) sparky:frame - Arcade Phosphor Mask: macro RGB subpixel triads & scanlines.
+- `phosphor.speffect` Arcade Phosphor Mask
+- `pixelconsole.hlsl` (37) sparky:frame - Retro Console LCD: quantized pixels + LCD grid + classic 4-color palettes.
+- `pixelconsole.speffect` Retro Console LCD
+- `pixelsorter.hlsl` (104) sparky:frame - Pixel Sorter: segment-aligned 1D thresholded pixel sorting along any angle.
+- `pixelsorter.speffect` Pixel Sorter
+- `pointillism.hlsl` (32) sparky:frame - Pointillism Painting: impressionist stipple dabs on textured canvas.
+- `pointillism.speffect` Pointillism Painting
+- `rainlens.hlsl` (87) sparky:frame - Rain on Lens: procedural water droplets, sliding trails, mini-refraction, and lens fog.
+- `rainlens.speffect` Rain on Lens
+- `retrobit.hlsl` (75) sparky:frame - Retro 1-Bit / Bayer Dither: ordered 4x4 Bayer matrix + classic hardware palettes.
+- `retrobit.speffect` Retro 1-Bit / Bayer Dither
+- `risograph.hlsl` (49) sparky:frame - Risograph Print: 2-plate spot-ink overprint with misregistration and stochastic grain.
+- `risograph.speffect` Risograph Print
+- `roughenedges.hlsl` (40) sparky:cuts - Matte Choker / Roughen Edges: alpha choke/expand, feathering, and fractal edge roughening.
+- `roughenedges.speffect` Matte Choker / Roughen
+- `scatter.hlsl` (46) sparky:frame - Scatter: quantized grain particle dispersion (Omnidirectional, Horizontal, Vertical, Radial Out).
+- `scatter.speffect` Scatter
+- `scratchboard.hlsl` (18) sparky:frame - Etched Scratchboard: white/gold etched lines on pitch-black clayboard.
+- `scratchboard.speffect` Etched Scratchboard
 - `sharpen.hlsl` (16)  - Sharpen: original + amount * (original - blurred), the blur being a small ring of taps on its input picture.
 - `sharpen.speffect` Sharpen
+- `signalloss.hlsl` (39) sparky:frame - Broadcast Signal Loss: sync tears, static snow bursts, SMPTE color-bar slivers, roll.
+- `signalloss.speffect` Broadcast Signal Loss
+- `silkglowcc.hlsl` (188) sparky:multipass - Silk Glow CC: After Effects Quality CC look for Shorts & music edits.
+- `silkglowcc.speffect` Silk Glow CC
+- `silkscreen.hlsl` (11) sparky:frame - Warhol Pop Silkscreen: bold 4-tone pop-art screen print.
+- `silkscreen.speffect` Warhol Pop Silkscreen
+- `sinnoir.hlsl` (31) sparky:frame sparky:pointwise - Sin City Accent Noir: crushed B&W noir preserving one vibrant accent hue.
+- `sinnoir.speffect` Sin City Accent Noir
+- `sketch.hlsl` (54) sparky:frame - Pencil / Graphite Sketch: crosshatch strokes + Sobel contours on textured paper.
+- `sketch.speffect` Pencil / Graphite Sketch
+- `spiderverse.hlsl` (42) sparky:frame - Spider-Verse Pop Print: halftone dots + shadow crosshatch + CMYK offset + ink edges.
+- `spiderverse.speffect` Spider-Verse Pop Print
+- `stainedglass.hlsl` (63) sparky:frame - Stained Glass Mosaic: Voronoi crystal facets with leaded borders and 3D bevels.
+- `stainedglass.speffect` Stained Glass Mosaic
+- `stainedink.hlsl` (19) sparky:frame - Sumi-e Ink Wash: black ink wash with bleeding edges & rice-paper fibers.
+- `stainedink.speffect` Sumi-e Ink Wash
+- `stippleink.hlsl` (17) sparky:frame - Pen & Ink Stippling: variable-density ink stipple dots on archival paper.
+- `stippleink.speffect` Pen & Ink Stippling
+- `strobeflash.hlsl` (13) sparky:frame sparky:pointwise - Club Strobe & Invert: rhythmic strobe & invert hits.
+- `strobeflash.speffect` Club Strobe & Invert
+- `super8.hlsl` (49) sparky:frame - Vintage Super-8 Film Gate: rounded gate, sprocket hole, Kodachrome warmth, weave.
+- `super8.speffect` Vintage Super-8 Film Gate
+- `tapejitter.hlsl` (18) sparky:frame - Betamax Tape Tracking: head-switching noise bar & horizontal tracking wave.
+- `tapejitter.speffect` Betamax Tape Tracking
+- `thermalink.hlsl` (18) sparky:frame - Fluorescent Blacklight: deep UV violet shadows + electric neon contours.
+- `thermalink.speffect` Fluorescent Blacklight
+- `threshold.hlsl` (26) sparky:pointwise - Threshold (Manga Ink): crisp 1-bit or duotone ink cut with optional paper grain.
+- `threshold.speffect` Threshold (Manga Ink)
+- `topomap.hlsl` (53) sparky:frame - Topographic Contour Map: cartographic elevation contours & hillshade relief.
+- `topomap.speffect` Topographic Contour Map
+- `underwater.hlsl` (41) sparky:frame - Underwater Abyss: fluid wave refraction, animated caustics, water absorption, bubbles.
+- `underwater.speffect` Underwater Abyss
+- `vhstape.hlsl` (82) sparky:frame - VHS Tape: YIQ chroma smear, rolling tracking bars, bottom head-switching tear, dropouts, and scanlines.
+- `vhstape.speffect` VHS Tape
 - `vignette.hlsl` (13) sparky:frame - sparky:frame <- marker: on a 3D object / 3D particles this effect sees the object's on-screen bounding rectangle as its picture (uv 0..1), not the whole canvas Vignette: radial darkening towards the corners.
 - `vignette.speffect` Vignette
+- `wireframe.hlsl` (37) sparky:frame - Neon Wireframe Relief: brightness-displaced glowing elevation scanlines.
+- `wireframe.speffect` Neon Wireframe Relief
+- `woodcut.hlsl` (30) sparky:frame - Woodcut Engraving: carved linocut variable-width wavy lines.
+- `woodcut.speffect` Woodcut Engraving
 
 ## Effects/Time/
+- `doubleexposure.hlsl` (25) sparky:time - Double Exposure: filmic screen blend with a time-offset, zoomed ghost frame.
+- `doubleexposure.speffect` Double Exposure
 - `echo.hlsl` (34) sparky:time - Echo: ghost copies of the clip from the frames before this one, fading behind it (motion trails).
 - `echo.speffect` Echo
+- `frametrail.hlsl` (21) sparky:time - Slow-Shutter Cinema Drag: 8-frame temporal shutter average.
+- `frametrail.speffect` Slow-Shutter Cinema Drag
+- `lighttrails.hlsl` (48) sparky:linear sparky:time - Long-Exposure Light Trails: accumulates bright highlights over the temporal ring.
+- `lighttrails.speffect` Long-Exposure Light Trails
+- `liquidtrail.hlsl` (35) sparky:time - Liquid Motion Trail: curl-warped glowing temporal trails behind moving subjects.
+- `liquidtrail.speffect` Liquid Motion Trail
+- `motionheat.hlsl` (14) sparky:time - Motion Velocity Heatmap: thermal visualization of temporal pixel speed.
+- `motionheat.speffect` Motion Velocity Heatmap
+- `motionoutline.hlsl` (33) sparky:time - Motion-Diff Neon Trails: temporal difference glowing silhouettes.
+- `motionoutline.speffect` Motion-Diff Neon Trails
 - `motionsmear.hlsl` (28) sparky:time - Motion Smear: an average of the clip's previous frames, each weighted by how different it is from the current picture, so only what moves is smeared.
 - `motionsmear.speffect` Motion Smear
+- `posterizetime.speffect` Posterize Time
+- `reverseplayback.speffect` Reverse Playback
+- `rgbtime.hlsl` (26) sparky:time - Temporal RGB Phase Delay: samples R, G, B at 0, -Stride, -2*Stride frames.
+- `rgbtime.speffect` Temporal RGB Phase Delay
 - `slitscan.hlsl` (27) sparky:time - Slit Scan: every row / column / ring / brightness level reads the clip at a different earlier frame, so moving things are bent along time.
 - `slitscan.speffect` Slit Scan
+- `strobeecho.hlsl` (31) sparky:time - Step-Print Strobe Echo: color-coded temporal strobe echoes.
+- `strobeecho.speffect` Step-Print Strobe Echo
 - `timedisplace.hlsl` (25) sparky:time - Time Displace: each part of the picture shows a different earlier moment, chosen by a drifting noise field.
 - `timedisplace.speffect` Time Displace
+- `timeghost.hlsl` (12) sparky:time - Negative Motion Ghost: inverted complementary temporal ghost.
+- `timeghost.speffect` Negative Motion Ghost
 
 ## Effects/Transform/
+- `cinemascope.hlsl` (38) sparky:frame sparky:pointwise - CinemaScope Letterbox: theatrical matte bars + vignette + contrast polish.
+- `cinemascope.speffect` CinemaScope Letterbox
 - `crop.hlsl` (34) sparky:cuts sparky:frame - sparky:cuts <- marker: this effect turns parts of the picture transparent; on a 3D object its depth must not stay in the scene where the picture was cut away (see isoOwnDepthWanted in Native/SceneRenderer/Frame/RenderCan
 - `crop.speffect` Crop
+- `filmstrip.hlsl` (20) sparky:frame - 35mm Filmstrip Sprockets: moving cinema filmstrip with perforated sprocket holes.
+- `filmstrip.speffect` 35mm Filmstrip Sprockets
+- `polaroid.hlsl` (44) sparky:frame - Polaroid Instant Frame: SX-70 photo border, inner shadow, paper grain, vintage grade.
+- `polaroid.speffect` Polaroid Instant Frame
 - `roundcorners.hlsl` (89) sparky:cuts sparky:frame - sparky:cuts <- marker: this effect turns parts of the picture transparent; on a 3D object its depth must not stay in the scene where the picture was cut away (see isoOwnDepthWanted in Native/SceneRenderer/Frame/RenderCan
 - `roundcorners.speffect` Round Corners
+
+## Effects/Utility/
+- `clipmask.hlsl` (11) sparky:cuts - sparky:cuts <- marker: this effect turns parts of the picture transparent; on a 3D object its depth must not stay in the scene where the picture was cut away (see isoOwnDepthWanted in Native/SceneRenderer/Frame/RenderCan
+- `clipmask.speffect` Mask
+- `link.speffect` Link
+- `smoothframes.speffect` Smooth Frames
+- `speedramp.speffect` Speed Ramp

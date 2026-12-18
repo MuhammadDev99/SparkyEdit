@@ -264,7 +264,7 @@ bool SRRenderer::InlineChainRun(const DrawCmd& d, PlanSource kind, IShaderResour
         if (pass.IsMulti)
         {
             MultiPassResult mr;
-            if (!RunMultiPassNode(d, pass.Fx.empty() ? -1 : pass.Fx[0], inSrb, inLayout < -0.5f ? inTex : nullptr, cbuf, inLayout, 0.f, 0.f, curW, curH, 0.f, 0.f, mr))
+            if (!RunMultiPassNode(d, pass.Fx.empty() ? -1 : pass.Fx[0], inSrb, inLayout < -0.5f ? inTex : nullptr, cbuf, inLayout, 0.f, 0.f, curW, curH, 0.f, 0.f, 0.f, 0.f, mr))
             {
                 if (inPool >= 0)
                     TexPool[(size_t)inPool].Busy = false;
@@ -320,6 +320,8 @@ bool SRRenderer::InlineChainRun(const DrawCmd& d, PlanSource kind, IShaderResour
         vp.Width    = (float)W;
         vp.Height   = (float)H;
         Ctx->SetViewports(1, &vp, (Uint32)W, (Uint32)H);
+        int fxExtIdx[kMaxFx]; // chain index of the effect in each shader slot (extended parameters, see UploadFxExt)
+        int fxExtN = 0;
         {
             MapHelper<Consts> cb(Ctx, cbuf, MAP_WRITE, MAP_FLAG_DISCARD);
             std::memset(cb.operator->(), 0, sizeof(Consts));
@@ -340,7 +342,9 @@ bool SRRenderer::InlineChainRun(const DrawCmd& d, PlanSource kind, IShaderResour
                     continue;
                 for (int f = 0; f < kFxFloats; ++f)
                     cb->FxP[slot][f] = d.FxParams[pass.Fx[k]][f];
+                fxExtIdx[slot] = pass.Fx[k];
                 ++slot;
+                fxExtN = slot;
             }
             cb->FxIn[0] = d.FxTime;
             cb->FxIn[1] = d.FxAspect;
@@ -359,6 +363,7 @@ bool SRRenderer::InlineChainRun(const DrawCmd& d, PlanSource kind, IShaderResour
             }
         }
         Ctx->SetPipelineState(pso);
+        UploadFxExt(d, fxExtIdx, fxExtN);
         Ctx->CommitShaderResources(inSrb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         DrawAttribs da;
         da.NumVertices = 6;

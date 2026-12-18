@@ -1,0 +1,14 @@
+{
+  "id": "mattechoker",
+  "name": "Matte Choker",
+  "description": "Clean morphological shrink/expand, edge softness, and edge contrast on alpha mattes after Chroma Key, Luma Key, or Roto.",
+  "category": "Keying",
+  "shader": "mattechoker.hlsl",
+  "params": [
+    { "name": "Choke", "default": 25, "min": -100, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Radius", "default": 3.0, "min": 0.5, "max": 16.0, "step": 0.5, "unit": "px", "decimals": 1 },
+    { "name": "Softness", "default": 20, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Edge Contrast", "default": 50, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Invert Matte", "type": "dropdown", "choices": ["Off", "On"], "default": 0 }
+  ]
+}

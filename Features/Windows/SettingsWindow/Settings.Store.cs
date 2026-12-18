@@ -42,6 +42,8 @@ public sealed class SettingsStore : ISettingsOperations, ISingleton<SettingsStor
     private readonly object _saveLock = new();
     private AppSettings _current = new();
     private CancellationTokenSource? _pendingSave;
+    private bool _loaded;
+    private bool _dirty;
 
     private SettingsStore() { }
 
@@ -56,22 +58,34 @@ public sealed class SettingsStore : ISettingsOperations, ISingleton<SettingsStor
             return;
 
         _current = next;
+        _dirty = true;
         Changed?.Invoke(next);
-        ScheduleSave();
+        if (_loaded)
+            ScheduleSave();
     }
 
-    public void ResetToDefaults() => Update(_ => new AppSettings());
+    // Saved layouts are the user's own work, like the shortcuts file: "Reset to defaults" leaves them alone
+    public void ResetToDefaults() => Update(s => new AppSettings { SavedLayouts = s.SavedLayouts, MainWindowPlace = s.MainWindowPlace });
 
     public async Task LoadAsync()
     {
         try
         {
             if (!File.Exists(FilePath))
+            {
+                ApplyInstallerDefaults();
+                _loaded = true;
                 return;
+            }
 
             string text = await File.ReadAllTextAsync(FilePath); // resumes on the caller's (UI) thread, so Changed fires there
             AppSettings? loaded = JsonConvert.DeserializeObject<AppSettings>(text, Json);
-            if (loaded == null || loaded == _current)
+            if (loaded == null)
+                return;
+
+            _loaded = true;
+            _dirty = false;
+            if (loaded == _current)
                 return;
 
             _current = loaded;
@@ -84,17 +98,45 @@ public sealed class SettingsStore : ISettingsOperations, ISingleton<SettingsStor
         }
     }
 
+    private void ApplyInstallerDefaults()
+    {
+#if SPARKY_WINDOWS
+        try
+        {
+            object? raw = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\SparkyEdit")?.GetValue("SendCrashReports")
+                ?? Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"Software\SparkyEdit")?.GetValue("SendCrashReports");
+
+            if (raw is int val)
+            {
+                bool enabled = val != 0;
+                if (_current.SendCrashReports != enabled)
+                {
+                    _current = _current with { SendCrashReports = enabled };
+                    Changed?.Invoke(_current);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[Settings] Could not read installer defaults: {ex.Message}");
+        }
+#endif
+    }
+
     public Task SaveAsync() => Task.Run(WriteFile);
 
     /// <summary>Writes right now, blocking. Used when the app closes so a change made a split second ago is not lost.</summary>
     public void Flush()
     {
+        bool shouldWrite;
         lock (_saveLock)
         {
             _pendingSave?.Cancel();
             _pendingSave = null;
+            shouldWrite = _loaded && _dirty;
         }
-        WriteFile();
+        if (shouldWrite)
+            WriteFile();
     }
 
     private void ScheduleSave()
@@ -119,6 +161,8 @@ public sealed class SettingsStore : ISettingsOperations, ISingleton<SettingsStor
 
     private void WriteFile()
     {
+        if (!_loaded)
+            return;
         try
         {
             string json = JsonConvert.SerializeObject(_current, Json);
@@ -130,6 +174,7 @@ public sealed class SettingsStore : ISettingsOperations, ISingleton<SettingsStor
             {
                 File.WriteAllText(temp, json);
                 File.Move(temp, FilePath, overwrite: true);
+                _dirty = false;
             }
         }
         catch (Exception ex)

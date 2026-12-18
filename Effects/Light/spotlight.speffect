@@ -1,0 +1,62 @@
+{
+  "id": "spotlight",
+  "name": "Stage Spotlight Cone",
+  "description": "Volumetric theatrical spotlight cone from a movable top origin with hazy light shafts.",
+  "category": "Light",
+  "shader": "spotlight.hlsl",
+  "params": [
+    {
+      "name": "Light Color",
+      "type": "color",
+      "default": [
+        1.0,
+        0.94,
+        0.8,
+        1.0
+      ]
+    },
+    {
+      "name": "Origin",
+      "type": "point",
+      "default": [
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "name": "Target",
+      "type": "point",
+      "default": [
+        0.5,
+        0.75
+      ]
+    },
+    {
+      "name": "Cone Width",
+      "default": 35,
+      "min": 8,
+      "max": 90,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Intensity",
+      "default": 115,
+      "min": 0,
+      "max": 250,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Ambient",
+      "default": 25,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

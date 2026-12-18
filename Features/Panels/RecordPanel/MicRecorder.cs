@@ -91,6 +91,7 @@ public sealed class MicRecorder : IDisposable
     private readonly object _writeGate = new(); // the raw file and the waveform
     private MMDevice? _device;
     private WasapiCapture? _capture;
+    private SparkyEdit.PlaybackPipeline.AudioOutput.NativeAudioCapture? _nativeCapture;
     private FileStream? _raw;
     private float[] _scratch = new float[4096];
     private float[] _peak = [];
@@ -127,6 +128,12 @@ public sealed class MicRecorder : IDisposable
     public static List<MicDevice> ListDevices()
     {
         var list = new List<MicDevice>();
+        if (!OperatingSystem.IsWindows())
+        {
+            foreach ((string id, string name) in SparkyEdit.PlaybackPipeline.AudioOutput.NativeAudioCapture.ListDevices())
+                list.Add(new MicDevice(id, name));
+            return list;
+        }
         using var enumerator = new MMDeviceEnumerator();
         foreach (MMDevice d in enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
         {
@@ -145,8 +152,64 @@ public sealed class MicRecorder : IDisposable
         if (IsCapturing)
             return;
 
+        if (string.IsNullOrEmpty(deviceId))
+        {
+            string preferred = SparkyEdit.Features.SettingsStore.Instance.Current.AudioInputDevice ?? string.Empty;
+            if (!string.IsNullOrEmpty(preferred))
+                deviceId = preferred;
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            var cap = new SparkyEdit.PlaybackPipeline.AudioOutput.NativeAudioCapture(deviceId, 48000, 0, OnNativeCapture);
+            _nativeCapture = cap;
+            Channels = cap.Channels;
+            SampleRate = cap.SampleRate;
+            _bits = 32;
+            _isFloat = true;
+
+            lock (_gate)
+            {
+                _peak = new float[Channels];
+                _maxPeak = new float[Channels];
+            }
+
+            try
+            {
+                if (record)
+                    BeginWriting();
+                cap.Start();
+            }
+            catch
+            {
+                _writing = false;
+                ReleaseCapture();
+                DiscardTake();
+                throw;
+            }
+            IsCapturing = true;
+            return;
+        }
+
         using var enumerator = new MMDeviceEnumerator();
-        _device = deviceId == null ? enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console) : enumerator.GetDevice(deviceId);
+        if (deviceId == null)
+        {
+            _device = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+        }
+        else
+        {
+            foreach (MMDevice d in enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
+            {
+                if (string.Equals(d.ID, deviceId, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(d.FriendlyName, deviceId, StringComparison.Ordinal))
+                {
+                    _device = d;
+                    break;
+                }
+                d.Dispose();
+            }
+            _device ??= enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+        }
         _capture = new WasapiCapture(_device);
 
         WaveFormat wf = _capture.WaveFormat;
@@ -201,6 +264,13 @@ public sealed class MicRecorder : IDisposable
     public void Stop()
     {
         EndWriting();
+        if (!OperatingSystem.IsWindows())
+        {
+            ReleaseCapture();
+            IsCapturing = false;
+            Stopped?.Invoke(null);
+            return;
+        }
         if (IsCapturing)
             _capture?.StopRecording(); // OnStopped follows
     }
@@ -256,6 +326,17 @@ public sealed class MicRecorder : IDisposable
         return count == 1 ? new ChannelChoice(ChannelMode.Single, active) : new ChannelChoice(ChannelMode.Stereo);
     }
 
+    private unsafe void OnNativeCapture(IntPtr srcPtr, int frames, int channels)
+    {
+        if (frames <= 0 || srcPtr == IntPtr.Zero)
+            return;
+        int count = frames * channels;
+        if (_scratch.Length < count)
+            _scratch = new float[count];
+        new ReadOnlySpan<float>((void*)srcPtr, count).CopyTo(_scratch);
+        ProcessFloatSamples(frames);
+    }
+
     private void OnData(object? sender, WaveInEventArgs e)
     {
         if (e.BytesRecorded <= 0)
@@ -268,7 +349,6 @@ public sealed class MicRecorder : IDisposable
             _scratch = new float[count];
 
         byte[] b = e.Buffer;
-        float[] peaks = new float[Channels];
         for (int i = 0; i < count; i++)
         {
             int o = i * bytesPerSample;
@@ -285,7 +365,18 @@ public sealed class MicRecorder : IDisposable
                 v = 0f;
 
             _scratch[i] = v;
-            float a = MathF.Abs(v);
+        }
+
+        ProcessFloatSamples(frames);
+    }
+
+    private void ProcessFloatSamples(int frames)
+    {
+        int count = frames * Channels;
+        float[] peaks = new float[Channels];
+        for (int i = 0; i < count; i++)
+        {
+            float a = MathF.Abs(_scratch[i]);
             int ch = i % Channels;
             if (a > peaks[ch])
                 peaks[ch] = a;
@@ -332,6 +423,11 @@ public sealed class MicRecorder : IDisposable
 
     private void ReleaseCapture()
     {
+        if (_nativeCapture != null)
+        {
+            _nativeCapture.Dispose();
+            _nativeCapture = null;
+        }
         if (_capture != null)
         {
             _capture.DataAvailable -= OnData;

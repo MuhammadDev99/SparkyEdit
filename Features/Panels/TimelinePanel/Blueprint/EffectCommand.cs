@@ -55,6 +55,9 @@ public interface IEffectCommands
     /// <summary>Move the playhead to the previous / next key of the parameter, among the keys the lanes show (see KeyAggregation).</summary>
     void GoToKeyframe(IReadOnlyList<Clip> targets, EffectRef fx, string key, bool forward);
 
+    /// <summary>Move the playhead to the previous / next keyframe of any parameter on <paramref name="targets"/>.</summary>
+    void GoToAnyKeyframe(IReadOnlyList<Clip> targets, bool forward);
+
     /// <summary>Move the playhead (timeline frame).</summary>
     void SetPlayhead(int frame);
 
@@ -95,5 +98,11 @@ public interface IEffectCommands
     /// <summary>Like <see cref="UpdateScrub"/>, but every target clip has its own value (clip id -> value). <paramref name="shown"/> is what the Effect Controls panel shows while it runs.</summary>
     /// <param name="companion">A second parameter that changes together with this one (the viewer's Group mode: Position follows Rotation / Scale). Written in the same undo step. Null = none.</param>
     void UpdateScrubPerClip(IReadOnlyDictionary<int, ParamValue> values, ParamValue shown, Components mask, ScrubCompanion? companion = null, IReadOnlyList<ScrubCompanion>? extras = null);
+
+    /// <summary>
+    /// The running drag spreads one component over the clips by track height (<see cref="ParamSpread"/>), and (Ctrl + Shift) by the size
+    /// of the elements: <paramref name="sizeGap"/> = the gap between neighbouring edges in Position units (0 = touching); null = not by size.
+    /// </summary>
+    void UpdateScrubSpread(int component, double shared, double step, double? sizeGap = null);
     void EndScrub(bool commit);
 }

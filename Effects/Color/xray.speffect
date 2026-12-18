@@ -1,0 +1,14 @@
+{
+  "id": "xray",
+  "name": "X-Ray Radiograph",
+  "description": "High-contrast inverted radiograph look with luminous cyan-blue midtones and glowing bone-white highlights.",
+  "category": "Color",
+  "shader": "xray.hlsl",
+  "params": [
+    { "name": "Tint",      "type": "color", "default": [0.18, 0.78, 1.0, 1.0] },
+    { "name": "Intensity", "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",  "default": 135, "min": 50, "max": 250, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Glow",      "default": 55,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Invert",    "type": "checkbox", "default": 1 }
+  ]
+}

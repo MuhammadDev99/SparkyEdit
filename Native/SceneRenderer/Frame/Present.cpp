@@ -8,13 +8,13 @@ void SRRenderer::Blit()
     {
         SparkyPerf::Scoped perfClear(SparkyPerf::BlitClear);
         Ctx->SetRenderTargets(1, &rtv, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-        const float surround[] = {0.22f, 0.22f, 0.24f, 1}; // the window outside the canvas: lighter than the black canvas so its bounds are visible
+        const float surround[] = {SurroundColor[0], SurroundColor[1], SurroundColor[2], 1.f};
         Ctx->ClearRenderTarget(rtv, surround, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
     }
     GpuSub(SparkyPerf::GpuBlitClear); // GPU timing: back buffer clear
 
     SparkyPerf::Scoped perfBlitDraw(SparkyPerf::BlitDraw);
-    const SwapChainDesc& sc = Swap->GetDesc();
+    const OutputDesc sc = OutputSize(); // the visible part of the swap chain
     if (sc.Width > 0 && sc.Height > 0 && CanvasRT && CanvasValid && BlitPointSrb && BlitLinearSrb)
     {
         // Letterbox the CANVAS into the window
@@ -63,6 +63,11 @@ void SRRenderer::Blit()
     perfBlitDraw.Stop();
     GpuSub(SparkyPerf::GpuBlitCanvas); // GPU timing: the canvas -> window draw
 
+    FinishPresent();
+}
+
+void SRRenderer::FinishPresent()
+{
     const auto overlayT0 = std::chrono::steady_clock::now();
     {
         SparkyPerf::Scoped perfOverlay(SparkyPerf::OverlayRecord);
@@ -76,10 +81,75 @@ void SRRenderer::Blit()
     GpuSub(SparkyPerf::GpuHud);
     LastStats.OverlayMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - overlayT0).count();
 
+    if (CaptureBackBuffer && Swap && !g_deviceLost && !DeviceLost)
+    {
+        ITextureView* rtv = Swap->GetCurrentBackBufferRTV();
+        ITexture*     bb  = rtv ? rtv->GetTexture() : nullptr;
+        if (bb)
+        {
+            const TextureDesc& bd = bb->GetDesc();
+            const int bw = (int)bd.Width;
+            const int bh = (int)bd.Height;
+            if (bw > 0 && bh > 0)
+            {
+                if (!BackBufferStaging || BackBufferStagingW != bw || BackBufferStagingH != bh)
+                {
+                    BackBufferStaging.Release();
+                    TextureDesc sd;
+                    sd.Name           = "Sparky backbuffer readback";
+                    sd.Type           = RESOURCE_DIM_TEX_2D;
+                    sd.Width          = (Uint32)bw;
+                    sd.Height         = (Uint32)bh;
+                    sd.MipLevels      = 1;
+                    sd.Format         = bd.Format;
+                    sd.Usage          = USAGE_STAGING;
+                    sd.BindFlags      = BIND_NONE;
+                    sd.CPUAccessFlags = CPU_ACCESS_READ;
+                    Device->CreateTexture(sd, nullptr, &BackBufferStaging);
+                    BackBufferStagingW = BackBufferStaging ? bw : 0;
+                    BackBufferStagingH = BackBufferStaging ? bh : 0;
+                }
+                if (BackBufferStaging)
+                {
+                    if (Shared || D12)
+                        Ctx->InvalidateState();
+                    CopyTextureAttribs copy(bb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION, BackBufferStaging, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+                    Ctx->CopyTexture(copy);
+                    Ctx->Flush();
+                    Ctx->WaitForIdle();
+
+                    MappedTextureSubresource mapped;
+                    Ctx->MapTextureSubresource(BackBufferStaging, 0, 0, MAP_READ, MAP_FLAG_NONE, nullptr, mapped);
+                    if (mapped.pData)
+                    {
+                        const OutputDesc sc = OutputSize();
+                        const int visW = std::min((int)sc.Width, bw);
+                        const int visH = std::min((int)sc.Height, bh);
+                        if (visW > 0 && visH > 0)
+                        {
+                            const size_t rowBytes = (size_t)visW * 4;
+                            BackBufferCpu.resize(rowBytes * (size_t)visH);
+                            const uint8_t* src = (const uint8_t*)mapped.pData;
+                            for (int y = 0; y < visH; ++y)
+                                std::memcpy(BackBufferCpu.data() + (size_t)y * rowBytes, src + (size_t)y * (size_t)mapped.Stride, rowBytes);
+                            BackBufferW = visW;
+                            BackBufferH = visH;
+                        }
+                        Ctx->UnmapTextureSubresource(BackBufferStaging, 0, 0);
+                    }
+                }
+            }
+        }
+    }
+
     // Investigation switches (environment variables, read once):
     //   SPARKYEDIT_PRESENT_INTERVAL=n  Present(n) instead of Present(0)  (1 = vsync)
     //   SPARKYEDIT_GPU_WAIT=1          wait for the GPU after every frame, so SR_EndFrame's time on the C# side is the REAL GPU time of the frame
+#ifdef _WIN32
     static const Uint32 s_presentInterval = GetEnvInt("SPARKYEDIT_PRESENT_INTERVAL", 0);
+#else
+    static const Uint32 s_presentInterval = GetEnvInt("SPARKYEDIT_PRESENT_INTERVAL", 1);
+#endif
     static const bool   s_gpuWait         = GetEnvInt("SPARKYEDIT_GPU_WAIT", 0) != 0;
 
     // Default to 0 (uncapped, like s_presentInterval above) so a frame that slightly exceeds one display refresh (e.g. 9-10 ms on a 112-120 Hz monitor)
@@ -144,7 +214,7 @@ void SRRenderer::Blit()
 
 // renderCanvas: draw the layers into the canvas again (a new frame). false: only scale the canvas that is already there (the window changed size).
 // ---------------------------------------------------------------- Scene Viewer presenter thread
-
+#ifdef _WIN32
 static std::atomic<int> g_presentsRunning{0}; // presenter threads (every renderer of the process) currently inside IDXGISwapChain::Present
 
 static HRESULT RawDxgiPresent(IDXGISwapChain* sc, UINT interval, UINT flags)
@@ -306,6 +376,12 @@ bool SRRenderer::WaitPresentIdleFor(int ms)
     std::unique_lock<std::mutex> lock(AP.Mtx);
     return AP.Cv.wait_for(lock, std::chrono::milliseconds(ms < 0 ? 0 : ms), [this] { return !AP.Pending; });
 }
+#else
+bool SRRenderer::PresentAsync(Uint32 /*interval*/) { return false; }
+void SRRenderer::AsyncPresentLoop() {}
+void SRRenderer::WaitPresentIdle() {}
+bool SRRenderer::WaitPresentIdleFor(int /*ms*/) { return true; }
+#endif
 
 void SparkyReleaseIsoDepthMerge(const SRRenderer* r); // Frame/Canvas.cpp
 
@@ -323,6 +399,7 @@ SRRenderer::~SRRenderer()
 
 bool SRRenderer::CheckDeviceLost(const char* where)
 {
+#ifdef _WIN32
     if (DeviceLost)
         return true;
     if (!Dev12)
@@ -341,6 +418,155 @@ bool SRRenderer::CheckDeviceLost(const char* where)
     CrashLogf("  Diligent errors: %s", g_errorTrail.empty() ? "none" : g_errorTrail.c_str());
     DumpDred(dev);
     return true;
+#else
+    (void)where;
+    return DeviceLost;
+#endif
+}
+
+bool SRRenderer::CanDrawDirect2D() const
+{
+    static const bool s_direct2d = GetEnvInt("SPARKYEDIT_DIRECT_2D", 1) != 0;
+    if (!s_direct2d || !PsoDirect || ViewActive || OffscreenOnly)
+        return false;
+    if (SkyEnabled || DofWanted() || WeatherWanted())
+        return false;
+    if (!FrameParticles.empty() || !FrameEmitters.empty() || !FrameTextVertices.empty())
+        return false;
+
+    for (const DrawCmd& d : Draws)
+    {
+        if (d.Mesh >= 0 || d.IsText || d.Depth || d.FxCount != 0 || d.TransEffect != 0 ||
+            d.PairRole >= 0 || d.SceneRole >= 0 || d.Blend != 0 ||
+            d.Slot < 0 || d.Slot >= (int)Slots.size())
+            return false;
+    }
+    return true;
+}
+
+void SRRenderer::DrawDirect2D()
+{
+    CanvasValid = false;
+    {
+        SparkyPerf::Scoped perfWaitP(SparkyPerf::DrawWaitProducers);
+        WaitProducers();
+    }
+
+    const auto drawT0 = std::chrono::steady_clock::now();
+    ITextureView* rtv = Swap->GetCurrentBackBufferRTV();
+    Ctx->SetRenderTargets(1, &rtv, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    const float surround[] = {SurroundColor[0], SurroundColor[1], SurroundColor[2], 1.f};
+    Ctx->ClearRenderTarget(rtv, surround, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+
+    const OutputDesc sc = OutputSize(); // the visible part of the swap chain
+    if (sc.Width > 0 && sc.Height > 0)
+    {
+        const float windowAspect = (float)sc.Width / (float)sc.Height;
+        const float canvasAspect = (float)CanvasW / (float)CanvasH;
+        float fx = 1.f, fy = 1.f;
+        if (windowAspect > canvasAspect)
+            fx = canvasAspect / windowAspect;
+        else
+            fy = windowAspect / canvasAspect;
+
+        Int32 left = (Int32)std::lround((1.f - fx) / 2.f * sc.Width);
+        Int32 top  = (Int32)std::lround((1.f - fy) / 2.f * sc.Height);
+        Int32 w    = std::max<Int32>(1, (Int32)std::lround(fx * sc.Width));
+        Int32 h    = std::max<Int32>(1, (Int32)std::lround(fy * sc.Height));
+        if (ViewZoom != 1.f || ViewPanX != 0.f || ViewPanY != 0.f)
+        {
+            const double cx = (double)left + (double)w * 0.5 + (double)ViewPanX;
+            const double cy = (double)top + (double)h * 0.5 + (double)ViewPanY;
+            const Int32 zw = std::max<Int32>(1, (Int32)std::lround((double)w * (double)ViewZoom));
+            const Int32 zh = std::max<Int32>(1, (Int32)std::lround((double)h * (double)ViewZoom));
+            left = (Int32)std::lround(cx - (double)zw * 0.5);
+            top  = (Int32)std::lround(cy - (double)zh * 0.5);
+            w = zw;
+            h = zh;
+        }
+
+        Rect scissor;
+        scissor.left   = std::max<Int32>(0, left);
+        scissor.top    = std::max<Int32>(0, top);
+        scissor.right  = std::min<Int32>((Int32)sc.Width, left + w);
+        scissor.bottom = std::min<Int32>((Int32)sc.Height, top + h);
+        if (scissor.right > scissor.left && scissor.bottom > scissor.top)
+        {
+            Viewport vp;
+            vp.TopLeftX = (float)left;
+            vp.TopLeftY = (float)top;
+            vp.Width    = (float)w;
+            vp.Height   = (float)h;
+            Ctx->SetViewports(1, &vp, sc.Width, sc.Height);
+            Ctx->SetScissorRects(1, &scissor, sc.Width, sc.Height);
+            Ctx->SetPipelineState(PsoDirect);
+
+            if (Bg.Srb && Bg.Cb)
+            {
+                MapHelper<Consts> cb(Ctx, Bg.Cb, MAP_WRITE, MAP_FLAG_DISCARD);
+                const Mat4 bgMvp = Scale(2.f, 2.f, 1.f);
+                std::memcpy(cb->Mvp, bgMvp.m, sizeof(cb->Mvp));
+                cb->Mode[0] = (float)SR_BGRA;
+                cb->Mode[1] = 0.f;
+                cb->Mode[2] = 1.f;
+                cb->Mode[3] = 0.f;
+                std::memset(cb->Trans, 0, sizeof(cb->Trans));
+                std::memset(cb->TIn, 0, sizeof(cb->TIn));
+                std::memset(cb->TParams, 0, sizeof(cb->TParams));
+                std::memset(cb->FxP, 0, sizeof(cb->FxP));
+                std::memset(cb->FxIn, 0, sizeof(cb->FxIn));
+                std::memset(cb->FxM, 0, sizeof(cb->FxM));
+                Ctx->CommitShaderResources(Bg.Srb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+                DrawAttribs da;
+                da.NumVertices = 6;
+                Ctx->Draw(da);
+            }
+
+            const float halfH    = kCanvasWorldHeight / 2.f;
+            const float halfW    = halfH * canvasAspect;
+            const Mat4  viewProj = Scale(1.f / halfW, 1.f / halfH, 0.f);
+
+            for (const DrawCmd& d : Draws)
+            {
+                Slot& s = Slots[d.Slot];
+                IShaderResourceBinding* srb = d.Srb ? d.Srb : s.Srb.RawPtr();
+                if (!srb || !s.Cb)
+                    continue;
+                {
+                    MapHelper<Consts> cb(Ctx, s.Cb, MAP_WRITE, MAP_FLAG_DISCARD);
+                    const Mat4 mvp = Mul(d.Model, viewProj);
+                    std::memcpy(cb->Mvp, mvp.m, sizeof(cb->Mvp));
+                    cb->Mode[0] = d.Srb ? (float)SR_BGRA : (float)s.Layout;
+                    cb->Mode[1] = (!d.Srb && s.Hd) ? 1.f : 0.f;
+                    cb->Mode[2] = d.Opacity;
+                    cb->Mode[3] = d.Alpha;
+                    std::memset(cb->Trans, 0, sizeof(cb->Trans));
+                    std::memset(cb->TIn, 0, sizeof(cb->TIn));
+                    std::memset(cb->TParams, 0, sizeof(cb->TParams));
+                    std::memset(cb->FxP, 0, sizeof(cb->FxP));
+                    std::memset(cb->FxIn, 0, sizeof(cb->FxIn));
+                    std::memset(cb->FxM, 0, sizeof(cb->FxM));
+                }
+                Ctx->CommitShaderResources(srb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+                DrawAttribs da;
+                da.NumVertices = 6;
+                Ctx->Draw(da);
+            }
+
+            Rect fullScissor{0, 0, (Int32)sc.Width, (Int32)sc.Height};
+            Ctx->SetScissorRects(1, &fullScissor, sc.Width, sc.Height);
+        }
+    }
+
+    {
+        SparkyPerf::Scoped perfSignal(SparkyPerf::DrawSignalConsumers);
+        SignalConsumers();
+    }
+    PerfAcc.Add(SparkyPerf::FrameCount, 0);
+    GpuMark(1);
+    GpuMark(2);
+    LastStats.CanvasMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - drawT0).count();
+    FinishPresent();
 }
 
 void SRRenderer::Draw(bool renderCanvas)
@@ -378,12 +604,13 @@ void SRRenderer::Draw(bool renderCanvas)
         // behind Diligent's back. Forget what Diligent thinks is bound so everything below is set again.
         if (Shared || D12)   // D12: the immediate context is shared with the other renderer(s) of the process
             Ctx->InvalidateState();
+        TouchFxExt();        // g_FxPX (extended effect parameters) is part of every binding of the layer layout: map it once per frame, before the first commit (see TouchFxExt)
     }
 
     if (ViewActive)
     {
         // The scene view is the window itself: a canvas of exactly the window's size, drawn again every time (the camera may have moved)
-        const SwapChainDesc& sc = Swap->GetDesc();
+        const OutputDesc sc = OutputSize(); // the visible part of the swap chain
         CanvasW      = std::max<int>(1, (int)sc.Width);
         CanvasH      = std::max<int>(1, (int)sc.Height);
         renderCanvas = true;
@@ -399,6 +626,18 @@ void SRRenderer::Draw(bool renderCanvas)
         GpuMark(0);
     }
     const bool canvasDrawn = renderCanvas || !CanvasValid;
+    if (!renderOnly && canvasDrawn && CanDrawDirect2D())
+    {
+        DrawDirect2D();
+        if (g_deviceLost || DeviceLost)
+            return;
+        LastStats.TotalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - drawT0).count();
+        {
+            SparkyPerf::Scoped perfGpuEnd(SparkyPerf::DrawGpuEnd);
+            GpuEnd();
+        }
+        return;
+    }
     if (canvasDrawn)
     {
         {

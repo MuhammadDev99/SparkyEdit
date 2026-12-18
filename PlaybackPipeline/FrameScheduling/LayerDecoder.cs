@@ -10,6 +10,9 @@ using System.Runtime.Versioning;
 using SparkyEdit.PlaybackPipeline.GpuRendering;
 using SparkyEdit.PlaybackPipeline.SceneComposition;
 using SparkyEdit.PlaybackPipeline.VideoAndImageDecoding;
+using SparkyEdit.TimelinePanel.Core;
+
+public sealed record CustomClipRequest(CustomManifest Manifest, int Frame, double Time, double Fps, int Width, int Height, Newtonsoft.Json.Linq.JObject Params, CustomCameraPose? Camera = null);
 
 /// <summary>
 /// Everything needed to decode one layer, copied out of the editor on the UI thread (so the decoding thread never touches the
@@ -17,7 +20,7 @@ using SparkyEdit.PlaybackPipeline.VideoAndImageDecoding;
 /// (file, owner), so two clips of the same file at different source times never fight over one position.
 /// </summary>
 public sealed record LayerSource(string? ProxyPath, string OriginalPath, double Seconds, int Owner, string? AssetName, bool IsStill = false, PrimitiveShape? Shape = null, ModelAsset? Model = null, string? ParticleJson = null, ProjectPlan? Project = null,
-                          double TimeStep = 0.0, double SourceLo = 0.0, double SourceHi = 0.0, bool PreviewOnly = false)
+                          double TimeStep = 0.0, double SourceLo = 0.0, double SourceHi = 0.0, bool PreviewOnly = false, CustomClipRequest? Custom = null)
 {
     // PreviewOnly: the layer was planned for the viewer (preferProxy). Effects that decode EXTRA pictures of the clip (time window, Picture emitter) then use the proxy only, never the original (see LayerDecoder.TryDecodeEffectPicture).
     // TimeStep / SourceLo / SourceHi (Stage 08): source seconds per timeline frame (signed: a reversed clip walks backwards) and the range of source seconds the clip covers, for FetchAt. 0 = unknown: no time window.
@@ -46,24 +49,62 @@ public sealed record LayerSource(string? ProxyPath, string OriginalPath, double 
     public static LayerSource From(ResolvedLayer layer, bool preferProxy) => From(layer, preferProxy, 0);
 
     /// <summary>UI thread. <paramref name="depth"/>: how many projects the layer is already inside (a project clip's inner scene is planned here too, see <see cref="ProjectPlan"/>).</summary>
-    public static LayerSource From(ResolvedLayer layer, bool preferProxy, int depth)
+    public static LayerSource From(ResolvedLayer layer, bool preferProxy, int depth, bool forceSmoothFrames = false, double subFrameSec = 0.0)
     {
+        bool smoothFrames = forceSmoothFrames || layer.SmoothFramesFromAdjustment || ClipEffects.HasActiveSmoothFrames(layer.Clip);
+
         // A project clip: the picture is the project's own timeline drawn off screen at its own moment (exact = the original, never the proxy: export, capture)
-        ProjectPlan? project = layer.Asset is ProjectAsset projectAsset ? ProjectPlan.Build(projectAsset, layer.SourceSeconds, exact: !preferProxy, depth) : null;
+        ProjectPlan? project = layer.Asset is SequenceAsset sequenceAsset ? ProjectPlan.Build(sequenceAsset, layer.SourceSeconds, exact: !preferProxy, depth, smoothFrames) : null;
         string? proxyPath = preferProxy ? ProxyPathOf(layer.Asset) : null;
         string originalPath = OriginalPathOf(layer.Asset, layer.Clip, layer.Phase?.Shader != null);
 
+        double sourceSeconds = layer.SourceSeconds;
+        bool depthOverridden = false;
+
         // The viewer's depth view (preview only, never export / capture): a frame whose depth was generated shows the depth picture instead of the footage
-        if (preferProxy && SparkyEdit.DepthPanel.DepthView.TryGetMedia(SparkyEdit.DepthPanel.DepthRanges.SourcePathOf(layer.Asset), layer.SourceSeconds, out string depthMedia))
+        if (preferProxy && SparkyEdit.DepthPanel.DepthView.TryGetMedia(SparkyEdit.DepthPanel.DepthRanges.SourcePathOf(layer.Asset), sourceSeconds, out string depthMedia))
         {
             proxyPath = null;
             originalPath = depthMedia;
+            depthOverridden = true;
+        }
+
+        // AI Slow-Mo (RIFE): when the Smooth Frames effect is active on the clip (or an enclosing sequence), sample cached high-FPS media in both preview and export.
+        if (!depthOverridden && layer.Asset is VideoAsset && smoothFrames)
+        {
+            double interpQuerySeconds = sourceSeconds;
+            if (subFrameSec > 0.0)
+            {
+                double speed = layer.Clip.Speed > 0.0 ? layer.Clip.Speed : 1.0;
+                interpQuerySeconds = Math.Max(0.0, sourceSeconds + (layer.Clip.IsReversed ? -1.0 : 1.0) * subFrameSec * speed);
+            }
+            if (SparkyEdit.SlowMoPanel.SlowMoCache.TryGetInterpolatedMedia(
+                SparkyEdit.DepthPanel.DepthRanges.SourcePathOf(layer.Asset),
+                interpQuerySeconds,
+                out string interpMedia,
+                out double interpSeconds))
+            {
+                proxyPath = null;
+                originalPath = interpMedia;
+                sourceSeconds = interpSeconds;
+            }
         }
 
         double step = 0.0, lo = 0.0, hi = 0.0;
         if (layer.Fps > 0.0 && layer.Asset is VideoAsset)
+        {
             (step, lo, hi) = ClipResolver.TemporalStep(layer.Clip, layer.Fps);
-        return new(proxyPath, originalPath, layer.SourceSeconds, layer.Clip.Id, layer.Asset.Name, layer.Asset is ImageAsset, (layer.Asset as PrimitiveAsset)?.Shape, layer.Asset as ModelAsset, (layer.Asset as ImageAsset)?.ParticleJson, project, step, lo, hi, preferProxy);
+            if (layer.TimeWarped)
+            {
+                // A Speed Ramp adjustment layer above re-times the media: one timeline frame is TimeRate frames of media, and the clip may read past its own edges (the whole file is reachable)
+                step *= layer.TimeRate;
+                lo = 0.0;
+                double fileSeconds = (layer.Asset as VideoAsset)?.Metadata?.Duration.TotalSeconds ?? 0.0;
+                if (fileSeconds > 0.0)
+                    hi = fileSeconds;
+            }
+        }
+        return new(proxyPath, originalPath, sourceSeconds, layer.Clip.Id, layer.Asset.Name, layer.Asset is ImageAsset, (layer.Asset as PrimitiveAsset)?.Shape, layer.Asset as ModelAsset, (layer.Asset as ImageAsset)?.ParticleJson, project, step, lo, hi, preferProxy, layer.Custom);
     }
 }
 
@@ -117,6 +158,9 @@ public static class LayerDecoder
         if (source.ParticleJson != null)
             return TryDecodeParticles(source, out frame, out error);
 
+        if (source.Custom != null)
+            return TryDecodeCustom(source, out frame, out error);
+
         // VideoDecoder.dll decodes VIDEO (FFmpeg + D3D11VA). A native crash cannot be caught in .NET, so a still image must never reach it:
         // stills have their own path (CPU decode in the background, one cached GPU texture)
         if (source.IsStill)
@@ -148,6 +192,43 @@ public static class LayerDecoder
 
         error = service.LastError ?? "Could not decode " + source.OriginalPath;
         return false;
+    }
+
+    /// <summary>
+    /// Linux zero copy: the picture of a plain video layer as a VRAM picture (NVDEC -> CUDA -> Vulkan), or null = use <see cref="TryDecode"/>. Only for the viewer (PreviewOnly: export and capture keep the host path)
+    /// and only when nothing needs the host pixels: no effect that reads a time window or depth, no depth mesh. A proxy that has no device picture falls back to the host path as a whole (proxy first, then original).
+    /// </summary>
+    private static LayerPicture? TryDecodeDevice(LayerSource source, RenderLayer layer, out bool usedProxy)
+    {
+        usedProxy = false;
+        if (!OperatingSystem.IsLinux() || !source.PreviewOnly || source.IsStill || source.Shape != null || source.Model != null || source.ParticleJson != null
+            || source.Custom != null || source.Project != null || layer.DepthMesh != null || GifMedia.IsGifPath(source.OriginalPath)
+            || s_renderer is not DiligentRenderer renderer || !renderer.CanImportDeviceFrames())
+            return null;
+        if (layer.ShaderEffects is { Count: > 0 } effects)
+            foreach (LayerEffect fx in effects)
+                if (fx.Def.NeedsTime || fx.Def.NeedsDepth)
+                    return null;
+
+        VideoDecoderService service = VideoDecoderService.Instance;
+        string? proxy = !string.IsNullOrEmpty(source.ProxyPath) && File.Exists(source.ProxyPath) ? source.ProxyPath : null;
+        GpuVideoDecoder.DevFrame f;
+        if (proxy != null)
+        {
+            if (!service.TryGetDevFrame(proxy, source.Seconds, out f, source.Owner))
+                return null;
+            usedProxy = true;
+        }
+        else if (!service.TryGetDevFrame(source.OriginalPath, source.Seconds, out f, source.Owner))
+        {
+            return null;
+        }
+        if (f.Layout != 1 || f.Fd < 0 || f.Width <= 0 || f.Height <= 0)
+        {
+            usedProxy = false;
+            return null;
+        }
+        return new LayerPicture(IntPtr.Zero, f.Width, f.Height, false, default, f.PicId + 1, 0, 1, new DevNv12(f.Fd, f.Id, f.Alloc, f.Pitch, f.UvOffset));
     }
 
     /// <summary>
@@ -210,6 +291,26 @@ public static class LayerDecoder
 
         error = state == ImageState.Loading ? "Loading image..." : images.LastError ?? "Could not load " + source.OriginalPath;
         return false;
+    }
+
+    /// <summary>A live custom clip at <see cref="LayerSource.Custom"/>, rendered by <see cref="CustomClipHost"/> into a GPU texture.</summary>
+    private static bool TryDecodeCustom(LayerSource source, out GpuVideoFrame frame, out string? error)
+    {
+        frame = default;
+        CustomClipRequest req = source.Custom!;
+        if (!CustomTextureCache.Instance.TryGet(source.Owner, req.Manifest, req.Frame, req.Time, req.Fps, req.Width, req.Height, req.Params, req.Camera, out IntPtr texture, out int w, out int h, out bool hasAlpha, out error))
+            return false;
+
+        frame = new GpuVideoFrame
+        {
+            Width = w,
+            Height = h,
+            DisplayAspect = h > 0 ? (double)w / h : 1.0,
+            RgbTexture = texture,
+            RgbDxgiFormat = 87,
+            HasAlpha = hasAlpha,
+        };
+        return true;
     }
 
     /// <summary>A particle emitter at <see cref="LayerSource.Seconds"/> into its clip, as a texture with straight alpha.</summary>
@@ -350,10 +451,40 @@ public static class LayerDecoder
         if (VideoDecoderService.Instance.TryGetFrame(depthMedia, source.Seconds, out GpuVideoFrame depth, owner) && depth.RgbTexture != IntPtr.Zero)
         {
             AuxHints.Note(layer.Source.Clip.Id, missingDepth: false);
-            return new LayerPicture(depth.RgbTexture, depth.Width, depth.Height, false, depth.RgbSharedHandle, depth.RgbId, depth.FenceValue);
+            return new LayerPicture(depth.RgbTexture, depth.Width, depth.Height, false, depth.RgbSharedHandle, depth.RgbId, depth.FenceValue, PictureLayoutOf(depth));
         }
         return null;
     }
+
+    private static LayerPicture? TryDecodeMatte(LayerSource source, RenderLayer layer)
+    {
+        if (layer.ShaderEffects is not { Count: > 0 } effects)
+            return null;
+        bool wants = false;
+        foreach (LayerEffect fx in effects)
+        {
+            if (fx.Def.DefId == SparkyEdit.RotoPanel.RotoMask.DefId)
+            {
+                wants = true;
+                break;
+            }
+        }
+        if (!wants)
+            return null;
+
+        string? sourcePath = SparkyEdit.DepthPanel.DepthRanges.SourcePathOf(layer.Source.Asset);
+        if (!SparkyEdit.RotoPanel.RotoMatteStore.TryGetMatteMedia(sourcePath, source.Seconds, out string matteMedia, out double matteSeconds))
+            return null;
+
+        int owner = unchecked(source.Owner + 1_500_000_000);
+        if (VideoDecoderService.Instance.TryGetFrame(matteMedia, matteSeconds, out GpuVideoFrame matte, owner) && matte.RgbTexture != IntPtr.Zero)
+            return new LayerPicture(matte.RgbTexture, matte.Width, matte.Height, false, matte.RgbSharedHandle, matte.RgbId, matte.FenceValue, PictureLayoutOf(matte));
+        return null;
+    }
+
+    /// <summary>On Linux, VideoDecoder_Linux passes SRLayout (0 = BGRA, 1 = NV12, 2 = I420) in YuvFormat; Windows always outputs RGB.</summary>
+    private static int PictureLayoutOf(in GpuVideoFrame frame) =>
+        OperatingSystem.IsLinux() && frame.YuvFormat is >= 0 and <= 2 ? frame.YuvFormat : 0;
 
     /// <summary>
     /// Stage 08: trims a time window to the VRAM cap of one layer (<paramref name="capBytes"/>; SPARKYEDIT_FX_TEMPORAL_CAP_MB, default 128 MB): the window keeps its frame 0 and as many neighbours as fit
@@ -447,7 +578,7 @@ public static class LayerDecoder
                 keys[k] = TemporalPictureKey(keyPath, seconds);
             if (offset == 0 || Math.Abs(seconds - source.Seconds) < 1e-9)
             {
-                pictures[k] = new LayerPicture(current.RgbTexture, current.Width, current.Height, current.HasAlpha, current.RgbSharedHandle, current.RgbId, current.FenceValue);
+                pictures[k] = new LayerPicture(current.RgbTexture, current.Width, current.Height, current.HasAlpha, current.RgbSharedHandle, current.RgbId, current.FenceValue, PictureLayoutOf(current));
                 continue;
             }
             if (keys != null && ringRenderer!.TemporalRingHas(layer.Source.Clip.Id, keys[k]))
@@ -459,7 +590,7 @@ public static class LayerDecoder
             LayerSource other = source with { Seconds = seconds, Owner = unchecked(source.Owner + 1_500_000_000 + ((offset + 13) * 1_000_000)) };
             if (!TryDecodeEffectPicture(other, out GpuVideoFrame f))
                 return null;
-            pictures[k] = new LayerPicture(f.RgbTexture, f.Width, f.Height, f.HasAlpha, f.RgbSharedHandle, f.RgbId, f.FenceValue);
+            pictures[k] = new LayerPicture(f.RgbTexture, f.Width, f.Height, f.HasAlpha, f.RgbSharedHandle, f.RgbId, f.FenceValue, PictureLayoutOf(f));
         }
         return new TemporalFrames(layer.Source.Clip.Id, min, pictures, keys);
     }
@@ -514,7 +645,7 @@ public static class LayerDecoder
                 ParticleEmitter? emitter = ParticleEmitterGpu.BuildPicture(settings, particleSource.Seconds, sourceLayer.Model, particleWorld, depth.HasValue);
                 if (emitter == null)
                     return null;   // nothing alive yet / any more
-                LayerPicture picture = new(frame.RgbTexture, frame.Width, frame.Height, frame.HasAlpha, frame.RgbSharedHandle, frame.RgbId, frame.FenceValue);
+                LayerPicture picture = new(frame.RgbTexture, frame.Width, frame.Height, frame.HasAlpha, frame.RgbSharedHandle, frame.RgbId, frame.FenceValue, PictureLayoutOf(frame));
                 return new RenderItem(particleLayer, default, Emitter: emitter, EmitterPicture: picture, EmitterDepth: depth);
             }
         }
@@ -537,6 +668,7 @@ public static class LayerDecoder
             ImageTextureService.Instance.BeginFrame();   // the previous frame is drawn: image textures retired meanwhile can be freed now
             PrimitiveTextureCache.Instance.BeginFrame();
             ParticleTextureCache.Instance.BeginFrame();
+            CustomTextureCache.Instance.BeginFrame();
             ProjectTextureCache.Instance.BeginFrame();
         }
         long start = Stopwatch.GetTimestamp();
@@ -616,6 +748,20 @@ public static class LayerDecoder
                 continue;
             }
 
+            // A custom world in the 3D scene (contract output "geometry"): the worker's real 3D content, drawn by the renderer from the layer's CustomWorld. There is no picture to decode.
+            // Without mesh support (an older SceneRenderer.dll) it stays its flat picture below: every capability has a fallback.
+            if (source.Custom is { } worldRequest && scene.Layers[i].CustomWorld.HasValue && DiligentRenderer.MeshSupported && DiligentRenderer.ModelSupported)
+            {
+                CustomFrameResult worldFrame = CustomClipHost.Instance.RenderFrame(source.Owner, worldRequest.Manifest, worldRequest.Frame, worldRequest.Time, worldRequest.Fps, worldRequest.Width, worldRequest.Height, worldRequest.Params, geometryOnly: true);
+                if (worldFrame.Error != null)
+                    firstError ??= worldFrame.Error;
+                else if (worldFrame.World is { IsEmpty: false } world)
+                    items.Add(new RenderItem(scene.Layers[i], default, World: world));
+                topAsset = source.AssetName;
+                topProxy = false;
+                continue;
+            }
+
             // A particle emitter in the 3D scene: simulated in 3D and drawn by the GPU as real, depth tested puffs (no picture). Without GPU particles (an older SceneRenderer.dll) it
             // stays the flat CPU picture below.
             if (source.ParticleJson != null && scene.Layers[i].ParticleWorld.HasValue && DiligentRenderer.ParticlesSupported)
@@ -677,12 +823,21 @@ public static class LayerDecoder
                 continue;
             }
 
+            // Linux zero copy: a plain video layer in the viewer is not decoded to the CPU at all: the picture stays in VRAM and the renderer copies it GPU to GPU
+            if (TryDecodeDevice(source, scene.Layers[i], out bool devProxy) is { } devPicture)
+            {
+                items.Add(new RenderItem(scene.Layers[i], devPicture));
+                topAsset = source.AssetName;
+                topProxy = devProxy;
+                continue;
+            }
+
             bool ok = TryDecode(source, out GpuVideoFrame frame, out bool proxy, out string? error);
 
             if (ok)
             {
                 RenderLayer drawn = scene.Layers[i];
-                items.Add(new RenderItem(drawn, new LayerPicture(frame.RgbTexture, frame.Width, frame.Height, frame.HasAlpha, frame.RgbSharedHandle, frame.RgbId, frame.FenceValue), Depth: TryDecodeDepth(source, drawn), Temporal: TryDecodeTemporal(source, drawn, frame), DepthGrid: drawn.DepthMesh != null ? DepthMeshSource.TryBuild(source, drawn) : null)); // Stage 10
+                items.Add(new RenderItem(drawn, new LayerPicture(frame.RgbTexture, frame.Width, frame.Height, frame.HasAlpha, frame.RgbSharedHandle, frame.RgbId, frame.FenceValue, PictureLayoutOf(frame)), Depth: TryDecodeDepth(source, drawn), Temporal: TryDecodeTemporal(source, drawn, frame), DepthGrid: drawn.DepthMesh != null ? DepthMeshSource.TryBuild(source, drawn) : null, Matte: TryDecodeMatte(source, drawn))); // Stage 10
                 topAsset = source.AssetName; // later layers are higher
                 topProxy = proxy;
             }

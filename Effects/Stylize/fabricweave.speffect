@@ -1,0 +1,44 @@
+{
+  "id": "fabricweave",
+  "name": "Woven Tapestry",
+  "description": "Interlocking horizontal weft and vertical warp textile threads shading the image.",
+  "category": "Stylize",
+  "shader": "fabricweave.hlsl",
+  "params": [
+    {
+      "name": "Thread Count",
+      "default": 64,
+      "min": 16,
+      "max": 180,
+      "step": 1,
+      "decimals": 0
+    },
+    {
+      "name": "Weave Depth",
+      "default": 65,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Saturation",
+      "default": 115,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Mix",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

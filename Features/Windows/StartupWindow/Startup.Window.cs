@@ -307,13 +307,14 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         var window = new Window
         {
             Title = "SparkyEdit",
-            Width = 900,
-            Height = 560,
-            MinWidth = 760,
-            MinHeight = 480,
+            Width = Math.Round(900 * UiLook.StartWindowScale),
+            Height = Math.Round(560 * UiLook.StartWindowScale),
+            MinWidth = Math.Round(760 * UiLook.StartWindowScale),
+            MinHeight = Math.Round(480 * UiLook.StartWindowScale),
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
             Background = ThemeColors.Neutral[0],
         };
+        UiLook.FadeButtons(window); // hover / press colours fade, like in the settings window
 
         _homePage = BuildHomePage();
         _newPage = BuildNewPage();
@@ -399,7 +400,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
                             _loadingText,
                             new TextBlock
                             {
-                                Text = "Large projects can take a moment.",
+                                Text = Loc.T("Large projects can take a moment."),
                                 FontSize = 11,
                                 Foreground = ThemeColors.Neutral[10],
                                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -413,7 +414,13 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         var layers = new Grid { Focusable = true };
         layers.Children.Add(root);
         layers.Children.Add(_loadingOverlay);
-        window.Content = layers;
+        // The whole page is laid out at a larger scale (text, icons, buttons, spacing together) so it reads as big as the settings window.
+        // The window is larger by the same factor, so the content area keeps the proportions the pages were designed for.
+        window.Content = new LayoutTransformControl
+        {
+            LayoutTransform = new ScaleTransform(UiLook.StartWindowScale, UiLook.StartWindowScale),
+            Child = layers,
+        };
 
         window.AddHandler(InputElement.KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         window.Closing += (_, e) =>
@@ -617,25 +624,26 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
     /// otherwise a raised dark button. All three get their own hover / pressed colours, so the Fluent template's grey does not leak in.</summary>
     private static Button MakeButton(string text, IconDrawAction icon, bool primary = false, bool ghost = false)
     {
-        IBrush foreground = primary ? ThemeColors.Neutral[15] : ThemeColors.Neutral[14];
+        IBrush foreground = primary ? ThemeColors.OnStrong : ThemeColors.Neutral[14];
         IBrush fill = primary ? ThemeColors.Primary[8] : ghost ? Brushes.Transparent : ThemeColors.Neutral[3];
-        IBrush fillHover = primary ? ThemeColors.Primary[9] : ghost ? ThemeColors.Neutral[3] : ThemeColors.Neutral[4];
-        IBrush fillPressed = primary ? ThemeColors.Primary[7] : ghost ? ThemeColors.Neutral[4] : ThemeColors.Neutral[5];
-        IBrush border = primary || ghost ? Brushes.Transparent : ThemeColors.Neutral[5];
-        IBrush borderHover = primary || ghost ? Brushes.Transparent : ThemeColors.Neutral[7];
+        // The raised button turns accent blue on hover, exactly like the buttons of the settings window
+        IBrush fillHover = primary ? ThemeColors.Primary[9] : ghost ? ThemeColors.Neutral[3] : ThemeColors.Primary[1];
+        IBrush fillPressed = primary ? ThemeColors.Primary[7] : ghost ? ThemeColors.Neutral[4] : ThemeColors.Primary[2];
+        IBrush border = primary || ghost ? Brushes.Transparent : ThemeColors.Neutral[6];
+        IBrush borderHover = primary || ghost ? Brushes.Transparent : ThemeColors.Primary[7];
 
         var button = new Button
         {
             Content = StartupIcons.Labeled(icon, text, foreground, 15, 8, 13),
             Padding = new Thickness(14, 0),
-            Height = 34,
-            MinHeight = 34,
-            CornerRadius = new CornerRadius(7),
+            Height = UiLook.StartButtonHeight,
+            MinHeight = UiLook.StartButtonHeight,
+            CornerRadius = new CornerRadius(UiLook.ControlRadius),
             FontWeight = primary ? FontWeight.SemiBold : FontWeight.Medium,
             Background = fill,
             Foreground = foreground,
             BorderBrush = border,
-            BorderThickness = new Thickness(1),
+            BorderThickness = new Thickness(UiLook.BorderWidth),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -656,8 +664,8 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
 
     private Control BuildHomePage()
     {
-        const double ToolbarHeight = 36;
-        const double ToolbarRadius = 7; // same as the project rows below
+        const double ToolbarHeight = UiLook.StartButtonHeight;
+        const double ToolbarRadius = UiLook.ControlRadius; // same as the project rows below
 
         // ---- search: a rounded field with the magnifier inside and a clear button that only shows while there is text ----
         var clearButton = MakeFlatButton(StartupIcons.Make(StartupIcons.Close, ThemeColors.Neutral[11], 11), 24);
@@ -667,8 +675,8 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
 
         _searchBox = new TextBox
         {
-            PlaceholderText = "Search projects...",
-            FontSize = 13,
+            PlaceholderText = Loc.T("Search projects..."),
+            FontSize = 14,
             Height = ToolbarHeight,
             MinHeight = ToolbarHeight,
             Padding = new Thickness(4, 0, 8, 0),
@@ -676,8 +684,8 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
             CornerRadius = new CornerRadius(ToolbarRadius),
             Background = ThemeColors.Neutral[2],
             Foreground = ThemeColors.Neutral[14],
-            BorderBrush = ThemeColors.Neutral[5],
-            BorderThickness = new Thickness(1),
+            BorderBrush = ThemeColors.Neutral[6],
+            BorderThickness = new Thickness(UiLook.BorderWidth),
             InnerLeftContent = new Border { Margin = new Thickness(12, 0, 6, 0), Child = StartupIcons.Make(StartupIcons.Search, ThemeColors.Neutral[10], 15) },
             InnerRightContent = clearButton,
         };
@@ -757,7 +765,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
             Children =
             {
                 StartupIcons.Make(StartupIcons.SortDescending, ThemeColors.Neutral[10], 14),
-                new TextBlock { Text = "Sort by", FontSize = 11, Foreground = ThemeColors.Neutral[10], VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = Loc.T("Sort by"), FontSize = 11, Foreground = ThemeColors.Neutral[10], VerticalAlignment = VerticalAlignment.Center },
             },
         };
         var divider = new Border
@@ -773,8 +781,8 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
             Padding = new Thickness(2),
             CornerRadius = new CornerRadius(ToolbarRadius),
             Background = ThemeColors.Neutral[2],
-            BorderBrush = ThemeColors.Neutral[5],
-            BorderThickness = new Thickness(1),
+            BorderBrush = ThemeColors.Neutral[6],
+            BorderThickness = new Thickness(UiLook.BorderWidth),
             Child = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -792,7 +800,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         toolbar.Children.Add(_searchBox);
         toolbar.Children.Add(sortGroup);
 
-        _listPanel = new StackPanel { Spacing = 2, Margin = new Thickness(14, 0, 14, 16), Background = Brushes.Transparent };
+        _listPanel = new StackPanel { Spacing = 4, Margin = new Thickness(14, 0, 14, 16), Background = Brushes.Transparent };
 
         var page = new DockPanel { Background = Brushes.Transparent };
         // A click on empty space (not on a row, button, text box or scroll bar) clears the selection. Rows mark their own clicks as handled.
@@ -969,7 +977,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
             Children =
             {
                 new Spinner(12, ThemeColors.Neutral[10]) { VerticalAlignment = VerticalAlignment.Center },
-                new TextBlock { Text = "Looking for more projects...", FontSize = 11, Foreground = ThemeColors.Neutral[9], VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = Loc.T("Looking for more projects..."), FontSize = 11, Foreground = ThemeColors.Neutral[9], VerticalAlignment = VerticalAlignment.Center },
             },
         };
 
@@ -982,7 +990,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
             Children =
             {
                 new Spinner(28, ThemeColors.Primary[9]) { HorizontalAlignment = HorizontalAlignment.Center },
-                new TextBlock { Text = "Looking for your projects...", FontSize = 12, Foreground = ThemeColors.Neutral[10], HorizontalAlignment = HorizontalAlignment.Center },
+                new TextBlock { Text = Loc.T("Looking for your projects..."), FontSize = 12, Foreground = ThemeColors.Neutral[10], HorizontalAlignment = HorizontalAlignment.Center },
             },
         };
 
@@ -996,7 +1004,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         panel.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = ThemeColors.Neutral[13], HorizontalAlignment = HorizontalAlignment.Center });
         if (!isFilter)
         {
-            panel.Children.Add(new TextBlock { Text = "Create a new project to get started.", FontSize = 11, Foreground = ThemeColors.Neutral[10], HorizontalAlignment = HorizontalAlignment.Center });
+            panel.Children.Add(new TextBlock { Text = Loc.T("Create a new project to get started."), FontSize = 11, Foreground = ThemeColors.Neutral[10], HorizontalAlignment = HorizontalAlignment.Center });
             var create = MakeButton("New project", StartupIcons.Plus, primary: true);
             create.HorizontalAlignment = HorizontalAlignment.Center;
             create.Margin = new Thickness(0, 8, 0, 0);
@@ -1018,7 +1026,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         {
             Width = ThumbWidth,
             Height = ThumbHeight,
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(UiLook.ControlRadius),
             ClipToBounds = true,
             Background = broken ? ThemeColors.Neutral[5] : ThemeColors.Primary[8],
             VerticalAlignment = VerticalAlignment.Center,
@@ -1037,7 +1045,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
                 Text = row.Name.Length > 0 ? char.ToUpperInvariant(row.Name[0]).ToString() : "?",
                 FontSize = 52,
                 FontWeight = FontWeight.SemiBold,
-                Foreground = ThemeColors.Neutral[15],
+                Foreground = ThemeColors.OnStrong,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -1137,10 +1145,10 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         {
             Padding = new Thickness(14, 12),
             MinHeight = RowMinHeight, // 50% taller than the old 115 px row; the thumbnail and text are scaled up to fill it
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(UiLook.ControlRadius),
             Background = Brushes.Transparent,
             BorderBrush = Brushes.Transparent,
-            BorderThickness = new Thickness(1),
+            BorderThickness = new Thickness(UiLook.BorderWidth),
             Opacity = missing ? 0.7 : 1.0,
             Cursor = new Cursor(StandardCursorType.Hand),
             Child = grid,
@@ -1246,10 +1254,10 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
     private static Button SmallButton(IconDrawAction icon, string text, IBrush? color = null, bool danger = false)
     {
         IBrush fill = danger ? ThemeColors.Danger[1] : ThemeColors.Neutral[3];
-        IBrush fillHover = danger ? ThemeColors.Danger[3] : ThemeColors.Neutral[5];
-        IBrush fillPressed = danger ? ThemeColors.Danger[2] : ThemeColors.Neutral[4];
-        IBrush border = danger ? ThemeColors.Danger[3] : ThemeColors.Neutral[5];
-        IBrush borderHover = danger ? ThemeColors.Danger[5] : ThemeColors.Neutral[8];
+        IBrush fillHover = danger ? ThemeColors.Danger[3] : ThemeColors.Primary[1];
+        IBrush fillPressed = danger ? ThemeColors.Danger[2] : ThemeColors.Primary[2];
+        IBrush border = danger ? ThemeColors.Danger[3] : ThemeColors.Neutral[6];
+        IBrush borderHover = danger ? ThemeColors.Danger[5] : ThemeColors.Primary[7];
         IBrush foreground = color ?? ThemeColors.Neutral[13];
 
         var button = new Button
@@ -1258,11 +1266,11 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
             Padding = new Thickness(13, 0),
             Height = 32,
             MinHeight = 32,
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(UiLook.SmallRadius),
             FontWeight = FontWeight.Medium,
             Background = fill,
             BorderBrush = border,
-            BorderThickness = new Thickness(1),
+            BorderThickness = new Thickness(UiLook.BorderWidth),
             VerticalContentAlignment = VerticalAlignment.Center,
             Cursor = new Cursor(StandardCursorType.Hand),
         };
@@ -1507,7 +1515,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         back.Click += (_, _) => ShowPage(StartupPage.Home);
         _createButton = new Button
         {
-            Content = StartupIcons.Labeled(StartupIcons.Check, "Create project", ThemeColors.Neutral[15], 16, 9, 14),
+            Content = StartupIcons.Labeled(StartupIcons.Check, "Create project", ThemeColors.OnStrong, 16, 9, 14),
         };
         StylePrimaryButton(_createButton);
         _createButton.Click += (_, _) => CreateProject();
@@ -1561,7 +1569,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
     /// <summary>Big accent tile with an icon, the page title and a one-line subtitle.</summary>
     private static Control MakeHeading(IconDrawAction icon, string title, string subtitle)
     {
-        Control headingIcon = StartupIcons.Make(icon, ThemeColors.Neutral[15], 36);
+        Control headingIcon = StartupIcons.Make(icon, ThemeColors.OnStrong, 36);
         headingIcon.HorizontalAlignment = HorizontalAlignment.Center;
         headingIcon.VerticalAlignment = VerticalAlignment.Center;
         return new StackPanel
@@ -1657,7 +1665,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
                 bool on = current != null && current.Value.Width == w && current.Value.Height == h;
                 button.Background = on ? ThemeColors.Primary[8] : Brushes.Transparent;
                 button.BorderBrush = on ? ThemeColors.Primary[8] : ThemeColors.Neutral[5];
-                button.Foreground = on ? ThemeColors.Neutral[15] : ThemeColors.Neutral[12];
+                button.Foreground = on ? ThemeColors.OnStrong : ThemeColors.Neutral[12];
             }
         }
 
@@ -1909,7 +1917,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         r["ComboBoxItemBackgroundSelectedPressed"] = ThemeColors.Primary[5];
 
         if (control is Avalonia.Controls.Primitives.TemplatedControl templated)
-            templated.CornerRadius = new CornerRadius(8);
+            templated.CornerRadius = new CornerRadius(UiLook.ControlRadius);
         if (control is TextBox)
             ((TextBox)control).Padding = new Thickness(14, 0);
         else if (control is ComboBox combo)
@@ -1946,10 +1954,10 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         button.Height = 42;
         button.MinHeight = 42;
         button.Padding = new Thickness(26, 0);
-        button.CornerRadius = new CornerRadius(8);
+        button.CornerRadius = new CornerRadius(UiLook.ControlRadius);
         button.BorderThickness = new Thickness(0);
         button.Background = ThemeColors.Primary[8];
-        button.Foreground = ThemeColors.Neutral[15];
+        button.Foreground = ThemeColors.OnStrong;
         button.FontWeight = FontWeight.SemiBold;
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.VerticalContentAlignment = VerticalAlignment.Center;
@@ -1960,10 +1968,10 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         r["ButtonBackgroundPointerOver"] = ThemeColors.Primary[9];
         r["ButtonBackgroundPressed"] = ThemeColors.Primary[7];
         r["ButtonBackgroundDisabled"] = ThemeColors.Primary[8];
-        r["ButtonForeground"] = ThemeColors.Neutral[15];
-        r["ButtonForegroundPointerOver"] = ThemeColors.Neutral[15];
-        r["ButtonForegroundPressed"] = ThemeColors.Neutral[15];
-        r["ButtonForegroundDisabled"] = ThemeColors.Neutral[15];
+        r["ButtonForeground"] = ThemeColors.OnStrong;
+        r["ButtonForegroundPointerOver"] = ThemeColors.OnStrong;
+        r["ButtonForegroundPressed"] = ThemeColors.OnStrong;
+        r["ButtonForegroundDisabled"] = ThemeColors.OnStrong;
         r["ButtonBorderBrush"] = Brushes.Transparent;
         r["ButtonBorderBrushPointerOver"] = Brushes.Transparent;
         r["ButtonBorderBrushPressed"] = Brushes.Transparent;
@@ -1983,7 +1991,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         button.Height = 42;
         button.MinHeight = 42;
         button.Padding = new Thickness(22, 0);
-        button.CornerRadius = new CornerRadius(8);
+        button.CornerRadius = new CornerRadius(UiLook.ControlRadius);
         button.BorderThickness = new Thickness(1);
         button.Background = Brushes.Transparent;
         button.BorderBrush = ThemeColors.Neutral[6];
@@ -1993,11 +2001,11 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
 
         var r = button.Resources;
         r["ButtonBackground"] = Brushes.Transparent;
-        r["ButtonBackgroundPointerOver"] = ThemeColors.Neutral[3];
-        r["ButtonBackgroundPressed"] = ThemeColors.Neutral[4];
+        r["ButtonBackgroundPointerOver"] = ThemeColors.Primary[1];
+        r["ButtonBackgroundPressed"] = ThemeColors.Primary[2];
         r["ButtonBorderBrush"] = ThemeColors.Neutral[6];
-        r["ButtonBorderBrushPointerOver"] = ThemeColors.Neutral[8];
-        r["ButtonBorderBrushPressed"] = ThemeColors.Neutral[8];
+        r["ButtonBorderBrushPointerOver"] = ThemeColors.Primary[7];
+        r["ButtonBorderBrushPressed"] = ThemeColors.Primary[6];
     }
 
     /// <summary>A number box with one border of its own and a small up / down stepper on the right (the stock spinner is two boxy
@@ -2208,6 +2216,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         }
         catch (Exception ex)
         {
+            Console.Error.WriteLine($"[StartupWindow] CreateProject failed: {ex}");
             ShowMessage($"Could not create the project: {ex.Message}");
         }
         finally
@@ -2380,7 +2389,7 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         var back = new Button { Content = StartupIcons.Labeled(StartupIcons.Back, "Back", ThemeColors.Neutral[13], 16, 9, 14) };
         StyleGhostButton(back);
         back.Click += (_, _) => ShowPage(StartupPage.Home);
-        _editSaveButton = new Button { Content = StartupIcons.Labeled(StartupIcons.Check, "Save changes", ThemeColors.Neutral[15], 16, 9, 14) };
+        _editSaveButton = new Button { Content = StartupIcons.Labeled(StartupIcons.Check, "Save changes", ThemeColors.OnStrong, 16, 9, 14) };
         StylePrimaryButton(_editSaveButton);
         _editSaveButton.Click += (_, _) => SaveEdit();
 
@@ -2712,9 +2721,9 @@ public sealed class StartupWindow : IStartupOperations, ISingleton<StartupWindow
         try
         {
             if (File.Exists(path))
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+                SparkyPaths.RevealInFileManager(path);
             else if (Path.GetDirectoryName(path) is { } dir && Directory.Exists(dir))
-                Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+                SparkyPaths.RevealInFileManager(dir);
             else
                 ShowMessage("The folder of this project does not exist.");
         }

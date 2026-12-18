@@ -14,6 +14,7 @@ using SparkyEdit.TimelinePanel;
 using SparkyEdit.TimelinePanel.Core;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 /// <summary>
@@ -38,6 +39,9 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
     private readonly StackPanel _sectionHost;
     private readonly KeyframeLaneCanvas _lanes = new();
     private readonly SpeedCurveEditor _curveEditor = new();
+    private readonly Border _rampLengthToggle;
+    private TextBlock _rampLengthText = null!;
+    private bool _followRampLength; // UI state only: false = keep base clip length, true = follow Speed Ramp timeline length
     private readonly Border _curveToggle;
     private readonly CurveToggleIcon _curveToggleIcon = new() { IsHitTestVisible = false };
     private bool _curveOpen; // UI state only: the speed curve panel is shown
@@ -52,6 +56,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
     private string _laneGeometry = string.Empty;
 
     private readonly List<EffectSectionView> _sections = [];
+    private SharedTransformSection? _group; // the Shared transform section (the movement of the group a selected clip belongs to): built from the same section and row views as an effect, but not in _sections (its values live in the group, its keys in timeline frames); put back on top like the Text card
     private Border? _textCard; // the Text card (the text, font, size, colours ... of a selected text clip): not an effect, so not in _sections; the lanes find the rows by position
     private SparkyEdit.AssetPanel.TextAsset? _textCardAsset;
     private Clip? _textCardClip; // the clip the card's form edits first: another first clip means another form
@@ -61,6 +66,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
 
     // Row hover: worked out from the pointer position over the parameter column (see OnHostPointerMoved)
     private ParamRowView? _hoverRow;
+    private IKeyframableControlRow? _hoverControlRow;
     private bool _pointerInHost;
     private Point _lastViewportPointer;
 
@@ -105,7 +111,10 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         titles.Children.Add(_subtitle);
 
         var fxBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        fxBox.Children.Add(BuildSavePresetButton());
+        _rampLengthToggle = BuildRampLengthToggle();
         _curveToggle = BuildCurveToggle();
+        fxBox.Children.Add(_rampLengthToggle);
         fxBox.Children.Add(_curveToggle);
         fxBox.Children.Add(_fxToggle);
 
@@ -211,13 +220,51 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         };
         _lanes.MoveRequested += (keys, delta) =>
         {
-            if (WithTargets() is { } targets)
-                _commands.MoveKeys(targets, keys, delta);
+            keys = SplitGroupKeys(keys, out IReadOnlyList<KeyRef> groupKeys);
+            _group?.MoveKeys(groupKeys, delta, LaneStart);
+            if (keys.Count > 0 && WithTargets() is { } targets)
+            {
+                if (_followRampLength && SplitRampKeys(keys, out var rampKeys, out var otherKeys))
+                {
+                    if (otherKeys.Count > 0)
+                        _commands.MoveKeys(targets, otherKeys, delta);
+                    foreach (KeyRef rk in rampKeys)
+                    {
+                        KeyRef baseKey = UnprojectRampKey(targets, rk);
+                        int baseDelta = UnprojectRampDelta(targets, rk, delta);
+                        if (baseDelta != 0)
+                            _commands.MoveKeys(targets, [baseKey], baseDelta);
+                    }
+                }
+                else
+                {
+                    _commands.MoveKeys(targets, keys, delta);
+                }
+            }
         };
         _lanes.DuplicateRequested += (keys, delta) =>
         {
-            if (WithTargets() is { } targets)
-                _commands.DuplicateKeys(targets, keys, delta);
+            // (a group's keys are not duplicated by dragging yet: only the clips' own)
+            keys = SplitGroupKeys(keys, out _);
+            if (keys.Count > 0 && WithTargets() is { } targets)
+            {
+                if (_followRampLength && SplitRampKeys(keys, out var rampKeys, out var otherKeys))
+                {
+                    if (otherKeys.Count > 0)
+                        _commands.DuplicateKeys(targets, otherKeys, delta);
+                    foreach (KeyRef rk in rampKeys)
+                    {
+                        KeyRef baseKey = UnprojectRampKey(targets, rk);
+                        int baseDelta = UnprojectRampDelta(targets, rk, delta);
+                        if (baseDelta != 0)
+                            _commands.DuplicateKeys(targets, [baseKey], baseDelta);
+                    }
+                }
+                else
+                {
+                    _commands.DuplicateKeys(targets, keys, delta);
+                }
+            }
         };
         _lanes.VerticalScrollRequested += notches =>
         {
@@ -228,29 +275,48 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         _lanes.EditKeyRequested += (key, value, mask, delta) =>
         {
             // A key marker dragged in a speed graph: it moves in time (mask None = value untouched), one undo step
-            if (WithTargets() is { } targets)
-                _commands.EditKey(targets, key, value, mask, delta);
+            if (key.Fx == SharedTransformSection.GroupRef)
+                _group?.EditKey(key, value, mask, delta, LaneStart);
+            else if (WithTargets() is { } targets)
+            {
+                if (_followRampLength && string.Equals(key.Fx.DefId, SpeedRamp.DefId, StringComparison.Ordinal))
+                    _commands.EditKey(targets, UnprojectRampKey(targets, key), value, mask, UnprojectRampDelta(targets, key, delta));
+                else
+                    _commands.EditKey(targets, key, value, mask, delta);
+            }
         };
         _lanes.DeleteRequested += keys =>
         {
-            if (WithTargets() is { } targets)
-                _commands.DeleteKeys(targets, keys);
+            keys = SplitGroupKeys(keys, out IReadOnlyList<KeyRef> groupKeys);
+            _group?.DeleteKeys(groupKeys, LaneStart);
+            if (keys.Count > 0 && WithTargets() is { } targets)
+                _commands.DeleteKeys(targets, UnprojectRampKeys(targets, keys));
         };
         _lanes.InterpolationRequested += (keys, interp) =>
         {
-            if (WithTargets() is { } targets)
-                _commands.SetKeyInterpolation(targets, keys, interp);
+            keys = SplitGroupKeys(keys, out IReadOnlyList<KeyRef> groupKeys);
+            _group?.SetInterpolation(groupKeys, interp, LaneStart);
+            if (keys.Count > 0 && WithTargets() is { } targets)
+                _commands.SetKeyInterpolation(targets, UnprojectRampKeys(targets, keys), interp);
         };
         _lanes.ClearKeysRequested += (fx, key) =>
         {
+            // The group's own row: its keys, not the clips'
+            if (fx == SharedTransformSection.GroupRef)
+            {
+                ((IParamEditor)_group!).ClearKeyframes(fx.Value, key);
+                return;
+            }
             // fx == null: every effect of the clip
             _commands.ClearKeyframes(_commands.GetTargets(), fx, key);
         };
         _lanes.SpeedCurveEditorRequested += OpenCurveEditor;
         _lanes.SpeedCurveRequested += (keys, curve) =>
         {
-            if (WithTargets() is { } targets)
-                _commands.SetKeySpeedCurve(targets, keys, curve);
+            keys = SplitGroupKeys(keys, out IReadOnlyList<KeyRef> groupKeys);
+            _group?.SetSpeedCurve(groupKeys, curve, LaneStart);
+            if (keys.Count > 0 && WithTargets() is { } targets)
+                _commands.SetKeySpeedCurve(targets, UnprojectRampKeys(targets, keys), curve);
         };
 
         // The speed curve panel is docked right of the lanes (its own column: the lane canvas is a native window that paints over anything it overlaps)
@@ -258,7 +324,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         _curveEditor.Committed += curve =>
         {
             if (_curveKeys.Count > 0 && FirstTarget() is { } clip && ReferenceEquals(clip, _curveClip) && WithTargets() is { } targets)
-                _commands.SetKeySpeedCurve(targets, _curveKeys, curve);
+                _commands.SetKeySpeedCurve(targets, UnprojectRampKeys(targets, _curveKeys), curve);
         };
         _curveEditor.Previewing += curve => _lanes.SetCurvePreview(true, curve); // the lanes follow the handle while it is dragged
         _curveEditor.PreviewEnded += () => _lanes.SetCurvePreview(false, null);
@@ -403,6 +469,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         // Esc: the fields forget their drag and the numbers snap back to the model
         foreach (EffectSectionView section in _sections)
             section.AbortScrub();
+        _group?.View.AbortScrub();
         QueueRefresh();
     }
 
@@ -410,6 +477,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
     {
         foreach (EffectSectionView section in _sections)
             section.ApplyCollapsed();
+        _group?.View.ApplyCollapsed();
     }
 
     /// <summary>Coalesced: at most one rebuild per UI tick, however many changes arrive.</summary>
@@ -461,7 +529,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         var scrub = SessionManager.Instance.Current as EffectScrubSession;
         bool hasProject = TimelineContext.Instance.ActiveTimeline != null;
         IReadOnlyList<Clip> targets = hasProject ? _commands.GetTargets() : [];
-        PanelModel built = ModelBuilder.Build(targets, _commands.PlayheadFrame, scrub, hasProject);
+        PanelModel built = ModelBuilder.Build(targets, _commands.PlayheadFrame, scrub, hasProject, _followRampLength);
         Phase("model");
         ApplyModel(built);
         Phase("apply(total)");
@@ -480,6 +548,13 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
     }
 
     /// <summary>The selected clips, or null when there are none.</summary>
+    /// <summary>Takes the group's keys out of what a lane reported: they are edited on the group, the rest on the clips.</summary>
+    private static IReadOnlyList<KeyRef> SplitGroupKeys(IReadOnlyList<KeyRef> keys, out IReadOnlyList<KeyRef> groupKeys)
+    {
+        groupKeys = [.. keys.Where(k => k.Fx == SharedTransformSection.GroupRef)];
+        return groupKeys.Count == 0 ? keys : [.. keys.Where(k => k.Fx != SharedTransformSection.GroupRef)];
+    }
+
     private IReadOnlyList<Clip>? WithTargets()
     {
         IReadOnlyList<Clip> targets = _commands.GetTargets();
@@ -516,6 +591,15 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         double rulerTop = _rulerSpacer.TranslatePoint(default, _lanes) is { } corner ? Math.Min(0, corner.Y) : 0;
         sig.Append(rulerTop.ToString("F1")).Append('#');
 
+        // The group's section sits above the effects: its keys are already shifted to local time (see SharedTransformSection.BuildModel)
+        if (_group is { } group && group.View.TranslatePoint(default, _lanes) is { } groupTop)
+        {
+            SectionModel gm = group.BuildModel(LaneStart);
+            cards.Add(new LaneSection(groupTop.Y, group.View.Bounds.Height, EffectSectionView.HeaderHeight + 1, gm.Ref, gm.Def.Name));
+            sig.Append(groupTop.Y.ToString("F1")).Append(',').Append(group.View.Bounds.Height.ToString("F1")).Append(';');
+            AddLaneRows(group.View, gm, model.IsReadOnly, rows, sig);
+        }
+
         for (int i = 0; i < _sections.Count; i++)
         {
             EffectSectionView view = _sections[i];
@@ -526,35 +610,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
             cards.Add(new LaneSection(top.Y, view.Bounds.Height, EffectSectionView.HeaderHeight + 1, section.Ref, section.Def.Name));
             sig.Append(top.Y.ToString("F1")).Append(',').Append(view.Bounds.Height.ToString("F1")).Append(';');
 
-            for (int j = 0; j < view.Rows.Count && j < section.Rows.Count; j++)
-            {
-                ParamRowView rowView = view.Rows[j];
-                RowModel rm = section.Rows[j];
-                if (!rowView.IsEffectivelyVisible || !rm.Def.Animatable)
-                    continue;
-                if (rowView.TranslatePoint(default, _lanes) is not { } at)
-                    continue;
-
-                bool dormant = rm.HasDormantKeys && !rm.Animated; // keyframing is off: the keys are shown dimmed and cannot be edited
-                bool editable = !model.IsReadOnly && rm.IsEnabled && !dormant;
-
-                // An open value-graph track: where it sits (the strip under the row) and what the graph needs to scale itself
-                double graphY = 0;
-                double graphH = 0;
-                if (rowView.IsGraphExpanded && rowView.GraphTrack.IsEffectivelyVisible && rowView.GraphTrack.TranslatePoint(default, _lanes) is { } gp)
-                {
-                    graphY = gp.Y;
-                    graphH = rowView.GraphTrack.Bounds.Height;
-                }
-
-                ParamDef d = rm.Def;
-                double softLow = d.SoftMax > d.SoftMin ? d.SoftMin : 0;
-                double softHigh = d.SoftMax > d.SoftMin ? d.SoftMax : 1;
-                rows.Add(new LaneRow(
-                    section.Ref, d.Key, at.Y, ParamRowView.LineHeight, rm.Keys ?? [], rm.Animated, d.IsInterpolable, editable, dormant, d.Label, section.Def.Name,
-                    graphY, graphH, d.Kind, rm.Value, softLow, softHigh, d.Min, d.Max, d.Decimals, d.Unit));
-                sig.Append(at.Y.ToString("F1")).Append('|').Append(graphY.ToString("F1")).Append('/').Append(graphH.ToString("F1")).Append('|');
-            }
+            AddLaneRows(view, section, model.IsReadOnly, rows, sig);
         }
 
         string geometry = sig.ToString();
@@ -562,6 +618,58 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
             return;
         _laneGeometry = geometry;
         _lanes.SetLayout(cards, rows, model.LaneDuration, model.LanePlayhead, model.IsReadOnly, rulerTop);
+    }
+
+    /// <summary>The lane rows of one section: where each animatable parameter row sits (measured from the real row) and the keys it shows.</summary>
+    private void AddLaneRows(EffectSectionView view, SectionModel section, bool readOnly, List<LaneRow> rows, StringBuilder sig)
+    {
+        foreach (IControlRow controlRow in view.ControlRows)
+        {
+            if (controlRow is not IKeyframableControlRow keyRow || controlRow is not Control ctrl || keyRow.RowModel is not { } rm)
+                continue;
+            if (!ctrl.IsEffectivelyVisible || !rm.Def.Animatable)
+                continue;
+            if (ctrl.TranslatePoint(default, _lanes) is not { } at)
+                continue;
+
+            bool dormant = rm.HasDormantKeys && !rm.Animated;
+            bool editable = !readOnly && rm.IsEnabled && !dormant;
+            ParamDef d = rm.Def;
+            rows.Add(new LaneRow(
+                section.Ref, d.Key, at.Y, ParamRowView.LineHeight, rm.Keys ?? [], rm.Animated, keyRow.IsInterpolable && d.IsInterpolable, editable, dormant, d.Label, section.Def.Name,
+                0, 0, d.Kind, rm.Value, 0, 1, d.Min, d.Max, d.Decimals, d.Unit));
+            sig.Append(at.Y.ToString("F1")).Append('|');
+        }
+
+        for (int j = 0; j < view.Rows.Count && j < section.Rows.Count; j++)
+        {
+            ParamRowView rowView = view.Rows[j];
+            RowModel rm = section.Rows[j];
+            if (!rowView.IsEffectivelyVisible || !rm.Def.Animatable)
+                continue;
+            if (rowView.TranslatePoint(default, _lanes) is not { } at)
+                continue;
+
+            bool dormant = rm.HasDormantKeys && !rm.Animated; // keyframing is off: the keys are shown dimmed and cannot be edited
+            bool editable = !readOnly && rm.IsEnabled && !dormant;
+
+            // An open value-graph track: where it sits (the strip under the row) and what the graph needs to scale itself
+            double graphY = 0;
+            double graphH = 0;
+            if (rowView.IsGraphExpanded && rowView.GraphTrack.IsEffectivelyVisible && rowView.GraphTrack.TranslatePoint(default, _lanes) is { } gp)
+            {
+                graphY = gp.Y;
+                graphH = rowView.GraphTrack.Bounds.Height;
+            }
+
+            ParamDef d = rm.Def;
+            double softLow = d.SoftMax > d.SoftMin ? d.SoftMin : 0;
+            double softHigh = d.SoftMax > d.SoftMin ? d.SoftMax : 1;
+            rows.Add(new LaneRow(
+                section.Ref, d.Key, at.Y, ParamRowView.LineHeight, rm.Keys ?? [], rm.Animated, d.IsInterpolable, editable, dormant, d.Label, section.Def.Name,
+                graphY, graphH, d.Kind, rm.Value, softLow, softHigh, d.Min, d.Max, d.Decimals, d.Unit));
+            sig.Append(at.Y.ToString("F1")).Append('|').Append(graphY.ToString("F1")).Append('/').Append(graphH.ToString("F1")).Append('|');
+        }
     }
 
     private void ApplyModel(PanelModel model)
@@ -574,6 +682,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
 
         bool ready = model.Mode == PanelMode.Ready;
         _fxToggle.IsVisible = ready || model.Mode == PanelMode.Unsupported;
+        _rampLengthToggle.IsVisible = ready;
         _curveToggle.IsVisible = ready;
         // The lane canvas is a native window: it paints over the empty state, so it must go. It is collapsed to zero width, NOT hidden:
         // hiding destroys the window, and the new one stayed blank until the panel was resized. Zero width keeps the window alive, and the
@@ -616,6 +725,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
             };
             SetHasEffects(false);
             UpdateTextCard();
+            UpdateSharedTransformSection();
             PushLanes(geometryChangeOnly: false);
             ClearCurveTargets();
             return;
@@ -633,12 +743,13 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         bool anyModified = false;
         for (int i = 0; i < _sections.Count && i < model.Sections.Count; i++)
         {
-            _sections[i].Update(model.Sections[i], model.IsReadOnly);
+            _sections[i].Update(model.Sections[i], model.IsReadOnly, model.LanePlayhead);
             anyModified |= model.Sections[i].IsModified;
         }
         Phase("update-rows");
         SetHasEffects(anyModified);
         UpdateTextCard();
+        UpdateSharedTransformSection();
         Phase("text-card");
         PushLanes(geometryChangeOnly: false);
         Phase("push-lanes");
@@ -660,7 +771,9 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         _structureKey = key;
         _activeParam = null; // the rows are new
         _hoverRow = null;
+        _hoverControlRow = null;
         _sectionHost.Children.Clear();
+        _group = null; // cleared with the rest: UpdateSharedTransformSection puts it back on top
         _textCard = null; // cleared with the rest: UpdateTextCard puts it back on top
         _textCardAsset = null;
         _textCardClip = null;
@@ -774,6 +887,45 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         _sectionHost.Children.Insert(0, _textCard);
     }
 
+    /// <summary>The playhead as a frame of the timeline (a group's keys are measured in them).</summary>
+    private int PlayheadFrame => (_model?.LaneStart ?? 0) + (_model?.LanePlayhead ?? 0);
+
+    /// <summary>
+    /// Shows the Shared transform section (the same rows as an effect) on top of the other sections while a selected clip has a <see cref="SparkyEdit.AssetPanel.SharedTransformAsset"/>: the group's position, rotation, scale and pivot, the same for every clip
+    /// that has it. With several selected clips in different groups the card shows the first one's.
+    /// </summary>
+    private void UpdateSharedTransformSection()
+    {
+        SparkyEdit.AssetPanel.SharedTransformAsset? asset = null;
+        if (_model is { Mode: PanelMode.Ready })
+        {
+            foreach (Clip clip in _commands.GetTargets())
+            {
+                if (clip.SharedTransform != null)
+                {
+                    asset = clip.SharedTransform;
+                    break;
+                }
+            }
+        }
+
+        if (ReferenceEquals(asset, _group?.Asset))
+        {
+            _group?.View.Update(_group.BuildModel(LaneStart), readOnly: false);
+            return;
+        }
+
+        if (_group != null)
+            _sectionHost.Children.Remove(_group.View);
+        _group = null;
+        if (asset == null)
+            return;
+
+        _group = new SharedTransformSection(asset, () => PlayheadFrame, () => _commands.GetTargets(), (fx, key) => ((IParamEditor)this).SetActive(fx, key));
+        _sectionHost.Children.Insert(0, _group.View);
+        _group.View.Update(_group.BuildModel(LaneStart), readOnly: false);
+    }
+
     private void SetHasEffects(bool value)
     {
         if (_hasEffects == value)
@@ -813,6 +965,10 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
 
     void IParamEditor.EndScrub(bool commit) => _commands.EndScrub(commit);
 
+    bool IParamEditor.CanSpread(EffectRef fx) => ParamSpread.CanSpread(_commands.GetTargets(), fx);
+
+    void IParamEditor.ScrubSpread(int component, double shared, double step, double? sizeGap) => _commands.UpdateScrubSpread(component, shared, step, sizeGap);
+
     void IParamEditor.ResetParam(EffectRef fx, string key) => _commands.ResetParam(_commands.GetTargets(), fx, key);
 
     void IParamEditor.ResetEffect(EffectRef fx) => _commands.ResetEffect(_commands.GetTargets(), fx);
@@ -831,9 +987,100 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
 
     bool IEffectLaneActions.DeleteSelectedKeys() => _lanes.DeleteSelected();
 
-    IReadOnlyList<KeyRef> IEffectLaneActions.GetSelectedKeys() => _lanes.GetSelectedKeys();
+    IReadOnlyList<KeyRef> IEffectLaneActions.GetSelectedKeys()
+    {
+        IReadOnlyList<KeyRef> selected = _lanes.GetSelectedKeys();
+        if (!_followRampLength || selected.Count == 0 || WithTargets() is not { } targets)
+            return selected;
+        return UnprojectRampKeys(targets, selected);
+    }
 
-    void IEffectLaneActions.SelectKeys(IEnumerable<KeyRef> keys) => _lanes.SelectKeys(keys);
+    void IEffectLaneActions.SelectKeys(IEnumerable<KeyRef> keys)
+    {
+        if (!_followRampLength || WithTargets() is not { } targets)
+        {
+            _lanes.SelectKeys(keys);
+            return;
+        }
+        _lanes.SelectKeys(ProjectRampKeys(targets, keys));
+    }
+
+    private static bool SplitRampKeys(IReadOnlyList<KeyRef> keys, out List<KeyRef> rampKeys, out List<KeyRef> otherKeys)
+    {
+        rampKeys = [];
+        otherKeys = [];
+        for (int i = 0; i < keys.Count; i++)
+        {
+            if (string.Equals(keys[i].Fx.DefId, SpeedRamp.DefId, StringComparison.Ordinal))
+                rampKeys.Add(keys[i]);
+            else
+                otherKeys.Add(keys[i]);
+        }
+        return rampKeys.Count > 0;
+    }
+
+    private KeyRef UnprojectRampKey(IReadOnlyList<Clip> targets, KeyRef k)
+    {
+        if (!_followRampLength || !string.Equals(k.Fx.DefId, SpeedRamp.DefId, StringComparison.Ordinal))
+            return k;
+        Clip? r = KeyAggregation.Reference(targets, _commands.PlayheadFrame);
+        if (r == null || !SpeedRamp.TryGetActive(r, out _))
+            return k;
+
+        int bestFrame = (int)Math.Round(SpeedRamp.TimelineToBaseFrame(r, k.Frame));
+        int bestDist = int.MaxValue;
+        foreach (Keyframe stored in ClipEffects.KeysOf(r.Effects, k.Fx, k.Key))
+        {
+            int projected = (int)Math.Round(SpeedRamp.BaseToTimelineFrame(r, stored.Frame));
+            int dist = Math.Abs(projected - k.Frame);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                bestFrame = stored.Frame;
+                if (dist == 0)
+                    break;
+            }
+        }
+        return k with { Frame = bestFrame };
+    }
+
+    private IReadOnlyList<KeyRef> UnprojectRampKeys(IReadOnlyList<Clip> targets, IReadOnlyList<KeyRef> keys)
+    {
+        if (!_followRampLength || keys.Count == 0)
+            return keys;
+        var mapped = new KeyRef[keys.Count];
+        for (int i = 0; i < keys.Count; i++)
+            mapped[i] = UnprojectRampKey(targets, keys[i]);
+        return mapped;
+    }
+
+    private IEnumerable<KeyRef> ProjectRampKeys(IReadOnlyList<Clip> targets, IEnumerable<KeyRef> keys)
+    {
+        Clip? r = KeyAggregation.Reference(targets, _commands.PlayheadFrame);
+        if (r == null || !SpeedRamp.TryGetActive(r, out _))
+            return keys;
+        var list = new List<KeyRef>();
+        foreach (KeyRef k in keys)
+        {
+            if (string.Equals(k.Fx.DefId, SpeedRamp.DefId, StringComparison.Ordinal))
+                list.Add(k with { Frame = (int)Math.Round(SpeedRamp.BaseToTimelineFrame(r, k.Frame)) });
+            else
+                list.Add(k);
+        }
+        return list;
+    }
+
+    private int UnprojectRampDelta(IReadOnlyList<Clip> targets, KeyRef displayedKey, int displayedDelta)
+    {
+        if (displayedDelta == 0)
+            return 0;
+        Clip? r = KeyAggregation.Reference(targets, _commands.PlayheadFrame);
+        if (r == null || !SpeedRamp.TryGetActive(r, out _))
+            return displayedDelta;
+        int baseStart = UnprojectRampKey(targets, displayedKey).Frame;
+        int baseEnd = (int)Math.Round(SpeedRamp.TimelineToBaseFrame(r, displayedKey.Frame + displayedDelta));
+        return baseEnd - baseStart;
+    }
 
     // The card owns the keyboard only while it has focus; a click on the lanes hands it back (the card stays open, the panel's keys work again)
     bool IEffectLaneActions.IsCurveEditorOpen => _curveOpen && _curveEditor.IsKeyboardFocusWithin;
@@ -854,7 +1101,8 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         {
             if (section.Ref != key.Fx)
                 continue;
-            foreach (RowModel row in section.Rows)
+            IEnumerable<RowModel> allRows = section.ControlRows != null ? section.ControlRows.Concat(section.Rows) : section.Rows;
+            foreach (RowModel row in allRows)
             {
                 if (row.Def.Key != key.Key)
                     continue;
@@ -874,6 +1122,136 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
             }
         }
         return false;
+    }
+
+    private Border BuildSavePresetButton()
+    {
+        var label = new TextBlock
+        {
+            Text = "Save Preset",
+            FontSize = 10,
+            Foreground = ThemeColors.Neutral[11],
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var btn = new Border
+        {
+            Height = 22,
+            Background = ThemeColors.Neutral[3],
+            BorderBrush = ThemeColors.Neutral[5],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(7, 0),
+            Margin = new Thickness(0, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = label,
+        };
+        ToolTip.SetTip(btn, "Save this clip's applied effects and keyframes as a reusable preset in Effects > Presets");
+
+        var flyoutBox = new TextBox { Width = 190, Watermark = "Preset name…", FontSize = 11 };
+        var okBtn = new Button { Content = "Save", FontSize = 11, Padding = new Thickness(10, 3) };
+        var flyout = new Flyout
+        {
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Children = { flyoutBox, okBtn },
+            },
+        };
+
+        void DoSave()
+        {
+            var targets = _commands.GetTargets();
+            if (targets.Count == 0)
+            {
+                flyout.Hide();
+                return;
+            }
+            string name = string.IsNullOrWhiteSpace(flyoutBox.Text) ? "Custom Preset" : flyoutBox.Text.Trim();
+            string? saved = SparkyEdit.EffectsPanel.EffectPresetLibrary.SaveFromClip(targets[0], name);
+            flyout.Hide();
+            if (saved != null)
+            {
+                label.Text = "Saved!";
+                var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+                timer.Tick += (_, _) => { label.Text = "Save Preset"; timer.Stop(); };
+                timer.Start();
+            }
+        }
+
+        okBtn.Click += (_, _) => DoSave();
+        flyoutBox.KeyDown += (_, ke) =>
+        {
+            if (ke.Key == Key.Enter)
+            {
+                DoSave();
+                ke.Handled = true;
+            }
+        };
+
+        btn.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed)
+            {
+                var targets = _commands.GetTargets();
+                if (targets.Count > 0)
+                {
+                    flyoutBox.Text = (targets[0].Asset?.Name ?? "Clip") + " Preset";
+                    flyout.ShowAt(btn);
+                    flyoutBox.Focus();
+                    flyoutBox.SelectAll();
+                }
+            }
+            e.Handled = true;
+        };
+        return btn;
+    }
+
+    private Border BuildRampLengthToggle()
+    {
+        _rampLengthText = new TextBlock
+        {
+            Text = "Sync",
+            FontSize = 10,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var toggle = new Border
+        {
+            Height = 22,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(7, 0),
+            Margin = new Thickness(0, 0, 6, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = _rampLengthText,
+        };
+        ToolTip.SetTip(toggle, "Effect Controls timeline length: Off = keep original clip length during Speed Ramp, On = match speed-ramped timeline length");
+        toggle.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(toggle).Properties.IsLeftButtonPressed)
+            {
+                _followRampLength = !_followRampLength;
+                EffectControlsContext.Instance.FollowRampLength = _followRampLength;
+                UpdateRampLengthToggle(toggle);
+                Refresh();
+            }
+            e.Handled = true;
+        };
+        UpdateRampLengthToggle(toggle);
+        return toggle;
+    }
+
+    private void UpdateRampLengthToggle(Border box)
+    {
+        bool on = _followRampLength;
+        box.Background = on ? new SolidColorBrush(ThemeColors.Primary[8].Color, 0.2) : ThemeColors.Neutral[3];
+        box.BorderBrush = on ? ThemeColors.Primary[8] : ThemeColors.Neutral[5];
+        _rampLengthText.Foreground = on ? ThemeColors.Primary[8] : ThemeColors.Neutral[10];
     }
 
     private Border BuildCurveToggle()
@@ -1042,9 +1420,11 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
 
     void IParamEditor.SetActive(EffectRef fx, string key)
     {
-        _activeParam = (fx, key);
+        // The keyboard shortcuts (K, J / L ...) act on the clips' effects, which a group's rows are not: a group row is only highlighted
+        _activeParam = fx == SharedTransformSection.GroupRef ? null : (fx, key);
         foreach (EffectSectionView section in _sections)
             section.SetActiveParam(fx, key);
+        _group?.View.SetActiveParam(fx, key);
         _lanes.SetActiveRow(fx, key);
     }
 
@@ -1170,7 +1550,8 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
 
         _pointerInHost = true;
         _lastViewportPointer = e.GetPosition(_scroll);
-        SetHoverRow(RowAtHostY(e.GetPosition(_sectionHost).Y), activate: true);
+        (ParamRowView? row, IKeyframableControlRow? controlRow) = RowAtHostY(e.GetPosition(_sectionHost).Y);
+        SetHoverRow(row, controlRow, activate: true);
     }
 
     private void RefreshHover()
@@ -1179,27 +1560,36 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
             return;
         if (_scroll.TranslatePoint(_lastViewportPointer, _sectionHost) is not { } inHost)
             return;
-        SetHoverRow(RowAtHostY(inHost.Y), activate: true);
+        (ParamRowView? row, IKeyframableControlRow? controlRow) = RowAtHostY(inHost.Y);
+        SetHoverRow(row, controlRow, activate: true);
     }
 
-    private ParamRowView? RowAtHostY(double y)
+    private (ParamRowView? Row, IKeyframableControlRow? ControlRow) RowAtHostY(double y)
     {
-        foreach (EffectSectionView section in _sections)
+        foreach (EffectSectionView section in _group == null ? _sections : new List<EffectSectionView>(_sections.Count + 1) { _group.View }.Concat(_sections))
         {
             if (!section.IsEffectivelyVisible)
                 continue;
+            foreach (IControlRow control in section.ControlRows)
+            {
+                if (control is IKeyframableControlRow keyRow && control is Control ctrl && ctrl.IsEffectivelyVisible && ctrl.TranslatePoint(default, _sectionHost) is { } ctop
+                    && y >= ctop.Y - 1 && y <= ctop.Y + ctrl.Bounds.Height + 1)
+                    return (null, keyRow);
+            }
             foreach (ParamRowView row in section.Rows)
             {
                 if (!row.IsEffectivelyVisible || row.TranslatePoint(default, _sectionHost) is not { } top)
                     continue;
                 if (y >= top.Y - 1 && y <= top.Y + row.Bounds.Height + 1)
-                    return row;
+                    return (row, null);
             }
         }
-        return null;
+        return (null, null);
     }
 
-    private void SetHoverRow(ParamRowView? row, bool activate)
+    private void SetHoverRow(ParamRowView? row, bool activate) => SetHoverRow(row, null, activate);
+
+    private void SetHoverRow(ParamRowView? row, IKeyframableControlRow? controlRow, bool activate)
     {
         if (!ReferenceEquals(row, _hoverRow))
         {
@@ -1209,9 +1599,19 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
             if (row != null)
                 row.IsHovered = true;
         }
+        if (!ReferenceEquals(controlRow, _hoverControlRow))
+        {
+            if (_hoverControlRow != null)
+                _hoverControlRow.IsHovered = false;
+            _hoverControlRow = controlRow;
+            if (controlRow != null)
+                controlRow.IsHovered = true;
+        }
 
         if (row != null && activate && (_activeParam is not { } a || a.Fx != row.Fx || a.Key != row.Def.Key))
             ((IParamEditor)this).SetActive(row.Fx, row.Def.Key);
+        else if (controlRow != null && activate && (_activeParam is not { } b || b.Fx != controlRow.Fx || b.Key != controlRow.AnchorKey))
+            ((IParamEditor)this).SetActive(controlRow.Fx, controlRow.AnchorKey);
     }
 
     void IParamEditor.SetSectionEnabled(EffectRef fx, bool enabled) => _commands.SetEnabled(_commands.GetTargets(), fx, enabled);

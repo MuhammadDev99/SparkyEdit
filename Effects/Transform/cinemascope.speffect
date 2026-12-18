@@ -1,0 +1,14 @@
+{
+  "id": "cinemascope",
+  "name": "CinemaScope Letterbox",
+  "description": "Instant theatrical cinema finish with selectable aspect-ratio matte bars (2.39:1, 2.00:1, 1.85:1, 4:3), edge vignette, and contrast polish.",
+  "category": "Transform",
+  "shader": "cinemascope.hlsl",
+  "params": [
+    { "name": "Aspect",      "type": "dropdown", "choices": ["2.39:1 Scope", "2.00:1 Univisium", "1.85:1 Flat", "4:3 Vintage"], "default": 0 },
+    { "name": "Bar Opacity", "default": 100, "min": 0,   "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Vignette",    "default": 35,  "min": 0,   "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Contrast",    "default": 110, "min": 70,  "max": 160, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Border Soft", "default": 0.0, "min": 0.0, "max": 5.0, "step": 0.1, "unit": "%", "decimals": 1 }
+  ]
+}

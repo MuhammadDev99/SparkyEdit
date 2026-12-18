@@ -1,0 +1,15 @@
+{
+  "id": "threshold",
+  "name": "Threshold (Manga Ink)",
+  "description": "High-contrast 1-bit or duotone manga ink cut with adjustable softness, paper grain, and invert.",
+  "category": "Stylize",
+  "shader": "threshold.hlsl",
+  "params": [
+    { "name": "Threshold", "default": 50, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Softness", "default": 8, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grain", "default": 15, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Invert", "type": "checkbox", "default": 0 },
+    { "name": "Dark Color", "type": "color", "default": [0.04, 0.04, 0.06, 1.0] },
+    { "name": "Light Color", "type": "color", "default": [0.97, 0.96, 0.93, 1.0] }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "pixelconsole",
+  "name": "Retro Console LCD",
+  "description": "Handheld console LCD matrix with chunky pixel quantization, authentic LCD pixel gaps, and classic 4-color palettes.",
+  "category": "Stylize",
+  "shader": "pixelconsole.hlsl",
+  "params": [
+    { "name": "Palette",    "type": "dropdown", "choices": ["Game Boy Pocket", "PICO-8 Sunset", "Indigo GBA", "Amber LCD"], "default": 1 },
+    { "name": "Pixel Size", "default": 5,   "min": 2,  "max": 18,  "step": 1, "unit": "px", "decimals": 0 },
+    { "name": "Grid Depth", "default": 55,  "min": 0,  "max": 100, "step": 1, "unit": "%",  "decimals": 0 },
+    { "name": "Contrast",   "default": 120, "min": 50, "max": 200, "step": 1, "unit": "%",  "decimals": 0 },
+    { "name": "Vignette",   "default": 35,  "min": 0,  "max": 100, "step": 1, "unit": "%",  "decimals": 0 },
+    { "name": "Mix",        "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%",  "decimals": 0 }
+  ]
+}

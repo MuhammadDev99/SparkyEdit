@@ -1,0 +1,21 @@
+{
+  "id": "curves",
+  "name": "Curves",
+  "description": "Reshapes the tones with a curve, the way colourists add contrast or fix flat footage. Click the graph to add a point, drag it to bend the curve, double click a point to delete it. RGB bends all channels together; R, G and B bend one channel each (warm the highlights by raising the top of R, cool the shadows by raising the bottom of B). An S-shape adds natural contrast, raising the bottom-left point lifts the blacks into a faded look. Up to 16 points per channel; the curve never overshoots between points.",
+  "category": "Color",
+  "shader": "curves.hlsl",
+  "params": [],
+  "controls": [
+    {
+      "type": "curve",
+      "label": "Curve",
+      "maxPoints": 16,
+      "channels": [
+        { "key": "master", "name": "RGB" },
+        { "key": "red", "name": "R", "color": "#E24B4A" },
+        { "key": "green", "name": "G", "color": "#3FB950" },
+        { "key": "blue", "name": "B", "color": "#4C8DFF" }
+      ]
+    }
+  ]
+}

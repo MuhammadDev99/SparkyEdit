@@ -97,7 +97,7 @@ public class TransitionCommands : ITransitionCommands, ITransitionSettingsComman
     }
 
     /// <summary>
-    /// Puts a transition of <paramref name="kind"/> on the selected clips, as one undo step: between two neighbours of the same type that touch, on the head and tail of a clip
+    /// Puts a transition of <paramref name="kind"/> on the selected clips, as one undo step: between two compatible neighbours that touch, on the head and tail of a clip
     /// that has no such neighbour (a clip with a Head / Tail edge selected only gets that edge). A transition that is already there takes the new look and keeps its length.
     /// Transitions only play on 2D clips: others in the selection (audio, 3D, ...) are left out, and when no 2D clip is selected nothing happens and the user is told why.
     /// </summary>
@@ -518,8 +518,20 @@ public class TransitionCommands : ITransitionCommands, ITransitionSettingsComman
                 leftDuration = Math.Min(length, limit.SideFrames(left!.Duration));
             }
 
-            if (existing != null)
+            if (existing != null && !toReplace.Contains(existing))
                 toReplace.Add(existing);
+            if (type == TransitionType.Between)
+            {
+                foreach (Transition t in track.Transitions)
+                {
+                    if (((t.Type == TransitionType.Head && ReferenceEquals(t.ClipRight, right))
+                        || (t.Type == TransitionType.Tail && ReferenceEquals(t.ClipLeft, left)))
+                        && !toReplace.Contains(t))
+                    {
+                        toReplace.Add(t);
+                    }
+                }
+            }
 
             toAdd.Add(
                 new Transition
@@ -546,34 +558,34 @@ public class TransitionCommands : ITransitionCommands, ITransitionSettingsComman
                 : clip.SelectType is ClipSelectType.Full or ClipSelectType.Tail or ClipSelectType.Edges or ClipSelectType.None;
 
             if (head)
-                Edge(NeighbourEndingAt(clip.Track, clip.Start, clip.Type, kind), clip);
+                Edge(NeighbourEndingAt(clip.Track, clip.Start, kind), clip);
             if (tail)
-                Edge(clip, NeighbourStartingAt(clip.Track, clip.End, clip.Type, kind));
+                Edge(clip, NeighbourStartingAt(clip.Track, clip.End, kind));
         }
 
         return result;
     }
 
     /// <summary>
-    /// The 2D clip of the track that ends exactly at <paramref name="frame"/> (the one to the left of a cut), or null. It has to be of the same type: a transition
-    /// between two clips cannot bridge different types (a video and an image each get their own head / tail instead).
+    /// The compatible clip of the track that ends exactly at <paramref name="frame"/> (the one to the left of a cut), or null. Any two compatible 2D visual clips
+    /// (video, image, text, vector, sequence...) or two audio clips can share a transition across their cut.
     /// </summary>
-    private static Clip? NeighbourEndingAt(Track track, int frame, ClipType type, TransitionDefinition kind)
+    private static Clip? NeighbourEndingAt(Track track, int frame, TransitionDefinition kind)
     {
         foreach (Clip candidate in track.Clips)
         {
-            if (candidate.End == frame && candidate.Type == type && TransitionOperations.CanTransition(candidate, kind))
+            if (candidate.End == frame && TransitionOperations.CanTransition(candidate, kind))
                 return candidate;
         }
         return null;
     }
 
-    /// <summary>The 2D clip of the track that starts exactly at <paramref name="frame"/> (the one to the right of a cut), or null. Same type rule as <see cref="NeighbourEndingAt"/>.</summary>
-    private static Clip? NeighbourStartingAt(Track track, int frame, ClipType type, TransitionDefinition kind)
+    /// <summary>The compatible clip of the track that starts exactly at <paramref name="frame"/> (the one to the right of a cut), or null. Same compatibility rule as <see cref="NeighbourEndingAt"/>.</summary>
+    private static Clip? NeighbourStartingAt(Track track, int frame, TransitionDefinition kind)
     {
         foreach (Clip candidate in track.Clips)
         {
-            if (candidate.Start == frame && candidate.Type == type && TransitionOperations.CanTransition(candidate, kind))
+            if (candidate.Start == frame && TransitionOperations.CanTransition(candidate, kind))
                 return candidate;
         }
         return null;

@@ -38,6 +38,7 @@ public static partial class SceneSettings
     {
         public float? Ambient, Specular;
         public bool? Shadows;
+        public ShadowType? SunShadowType, LightShadowType;
         public float? ShadowSoftness, ShadowStrength, ShadowBias;
         public int? RtShadowQuality;
         public bool? TrueRayTracedShadows;
@@ -115,6 +116,8 @@ public static partial class SceneSettings
             if (d.Ambient is { } ambient) Ambient = ambient;
             if (d.Specular is { } specular) Specular = specular;
             if (d.Shadows is { } shadows) Shadows = shadows;
+            if (d.SunShadowType is { } sunType && Enum.IsDefined(sunType)) SunShadowType = sunType;
+            if (d.LightShadowType is { } lightType && Enum.IsDefined(lightType)) LightShadowType = lightType;
             if (d.ShadowSoftness is { } softness) ShadowSoftness = softness;
             if (d.RtShadowQuality is { } rtQuality) RtShadowQuality = rtQuality;
             if (d.TrueRayTracedShadows is { } trueRt) TrueRayTracedShadows = trueRt;
@@ -188,6 +191,7 @@ public static partial class SceneSettings
             {
                 Ambient = Ambient, Specular = Specular,
                 Shadows = Shadows,
+                SunShadowType = SunShadowType, LightShadowType = LightShadowType,
                 RtShadowQuality = RtShadowQuality,
                 TrueRayTracedShadows = TrueRayTracedShadows,
                 BulbShadows = BulbShadows, BulbShadowCount = BulbShadowCount, ContactHardeningShadows = ContactHardeningShadows,

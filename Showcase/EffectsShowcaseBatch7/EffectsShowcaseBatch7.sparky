@@ -1,0 +1,905 @@
+{
+  "format": "sparky",
+  "formatVersion": 12,
+  "writtenBy": "SparkyEdit Batch 7 Finale Showcase Generator",
+  "savedAtUtc": "2026-12-02T18:18:21.0000000Z",
+  "project": {
+    "name": "EffectsShowcaseBatch7",
+    "activeTimelineId": 1
+  },
+  "assets": [
+    {
+      "id": 1,
+      "kind": "Video",
+      "name": "finale_reel.mp4",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch7/media/finale_reel.mp4",
+        "relativePath": "media/finale_reel.mp4",
+        "sizeBytes": 318513
+      },
+      "video": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch7/media/finale_reel.mp4",
+        "fileName": "finale_reel.mp4",
+        "fileSizeBytes": 318513,
+        "width": 1280,
+        "height": 720,
+        "frameRate": 30,
+        "durationSeconds": 6.0
+      },
+      "inPool": true
+    },
+    {
+      "id": 2,
+      "kind": "Image",
+      "name": "noir_studio.png",
+      "source": {
+        "absolutePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch7/media/noir_studio.png",
+        "relativePath": "media/noir_studio.png",
+        "sizeBytes": 11965
+      },
+      "image": {
+        "filePath": "/home/muhammad/Desktop/SparkyEdit/Showcase/EffectsShowcaseBatch7/media/noir_studio.png",
+        "fileName": "noir_studio.png",
+        "fileSizeBytes": 11965,
+        "width": 1280,
+        "height": 720
+      },
+      "inPool": true
+    },
+    {
+      "id": 3,
+      "kind": "Text",
+      "name": "01 - Diamond Crystal Prism",
+      "inPool": true,
+      "text": {
+        "text": "01 - Diamond Crystal Prism",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 4,
+      "kind": "Text",
+      "name": "02 - Liquid Mercury",
+      "inPool": true,
+      "text": {
+        "text": "02 - Liquid Mercury",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 5,
+      "kind": "Text",
+      "name": "03 - Plasma Energy Field",
+      "inPool": true,
+      "text": {
+        "text": "03 - Plasma Energy Field",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 6,
+      "kind": "Text",
+      "name": "04 - Retro Console LCD",
+      "inPool": true,
+      "text": {
+        "text": "04 - Retro Console LCD",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 7,
+      "kind": "Text",
+      "name": "05 - Charcoal & Chalk Noir",
+      "inPool": true,
+      "text": {
+        "text": "05 - Charcoal & Chalk Noir",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 8,
+      "kind": "Text",
+      "name": "06 - Origami Paper Fold",
+      "inPool": true,
+      "text": {
+        "text": "06 - Origami Paper Fold",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 9,
+      "kind": "Text",
+      "name": "07 - Broadcast Signal Loss",
+      "inPool": true,
+      "text": {
+        "text": "07 - Broadcast Signal Loss",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 10,
+      "kind": "Text",
+      "name": "08 - Golden Bokeh Dust",
+      "inPool": true,
+      "text": {
+        "text": "08 - Golden Bokeh Dust",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 11,
+      "kind": "Text",
+      "name": "09 - Marbled Ink Fluid",
+      "inPool": true,
+      "text": {
+        "text": "09 - Marbled Ink Fluid",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    },
+    {
+      "id": 12,
+      "kind": "Text",
+      "name": "10 - Cinema Bleach Bypass",
+      "inPool": true,
+      "text": {
+        "text": "10 - Cinema Bleach Bypass",
+        "fontFamily": "Segoe UI",
+        "fontSize": 36.0,
+        "bold": true,
+        "align": 1,
+        "color": 4294967295,
+        "outlineWidth": 3.0,
+        "outlineColor": 4278190080,
+        "shadow": true
+      }
+    }
+  ],
+  "timelines": [
+    {
+      "id": 1,
+      "name": "Batch 7 Finale Showcase",
+      "frameRate": "Fps30",
+      "width": 1280,
+      "height": 720,
+      "sampleRate": 48000,
+      "playheadPosition": 0,
+      "tracks": [
+        {
+          "index": 0,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 1,
+              "type": "Video",
+              "assetId": 1,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.diamondprism",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "facetcount",
+                      "value": [
+                        16
+                      ]
+                    },
+                    {
+                      "key": "refraction",
+                      "value": [
+                        60
+                      ]
+                    },
+                    {
+                      "key": "dispersion",
+                      "value": [
+                        75
+                      ]
+                    },
+                    {
+                      "key": "sparkle",
+                      "value": [
+                        95
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 3,
+              "type": "Video",
+              "assetId": 1,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.mercury",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "relief",
+                      "value": [
+                        85
+                      ]
+                    },
+                    {
+                      "key": "ripple",
+                      "value": [
+                        50
+                      ]
+                    },
+                    {
+                      "key": "shine",
+                      "value": [
+                        125
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 5,
+              "type": "Video",
+              "assetId": 1,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.plasmafield",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "intensity",
+                      "value": [
+                        95
+                      ]
+                    },
+                    {
+                      "key": "scale",
+                      "value": [
+                        3.5
+                      ]
+                    },
+                    {
+                      "key": "speed",
+                      "value": [
+                        80
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 7,
+              "type": "Image",
+              "assetId": 2,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.pixelconsole",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "palette",
+                      "value": [
+                        1
+                      ]
+                    },
+                    {
+                      "key": "pixelsize",
+                      "value": [
+                        5
+                      ]
+                    },
+                    {
+                      "key": "griddepth",
+                      "value": [
+                        60
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 9,
+              "type": "Image",
+              "assetId": 2,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.charcoal",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "chalkglow",
+                      "value": [
+                        95
+                      ]
+                    },
+                    {
+                      "key": "edgedetail",
+                      "value": [
+                        85
+                      ]
+                    },
+                    {
+                      "key": "grain",
+                      "value": [
+                        55
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 11,
+              "type": "Image",
+              "assetId": 2,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.origami",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "foldcount",
+                      "value": [
+                        8
+                      ]
+                    },
+                    {
+                      "key": "folddepth",
+                      "value": [
+                        60
+                      ]
+                    },
+                    {
+                      "key": "warp",
+                      "value": [
+                        45
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 13,
+              "type": "Video",
+              "assetId": 1,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.signalloss",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "intensity",
+                      "value": [
+                        70
+                      ]
+                    },
+                    {
+                      "key": "tearamount",
+                      "value": [
+                        60
+                      ]
+                    },
+                    {
+                      "key": "colorbars",
+                      "value": [
+                        45
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 15,
+              "type": "Video",
+              "assetId": 1,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.bokehdust",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "density",
+                      "value": [
+                        70
+                      ]
+                    },
+                    {
+                      "key": "orbsize",
+                      "value": [
+                        60
+                      ]
+                    },
+                    {
+                      "key": "intensity",
+                      "value": [
+                        110
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 17,
+              "type": "Video",
+              "assetId": 1,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.marblefluid",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "swirl",
+                      "value": [
+                        75
+                      ]
+                    },
+                    {
+                      "key": "scale",
+                      "value": [
+                        5.0
+                      ]
+                    },
+                    {
+                      "key": "combwaves",
+                      "value": [
+                        55
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 19,
+              "type": "Image",
+              "assetId": 2,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "fx.bleachbypass",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "intensity",
+                      "value": [
+                        90
+                      ]
+                    },
+                    {
+                      "key": "contrast",
+                      "value": [
+                        140
+                      ]
+                    },
+                    {
+                      "key": "desaturate",
+                      "value": [
+                        65
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "index": 1,
+          "isEnabled": true,
+          "clips": [
+            {
+              "id": 2,
+              "type": "Text",
+              "assetId": 3,
+              "start": 0,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 4,
+              "type": "Text",
+              "assetId": 4,
+              "start": 90,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 6,
+              "type": "Text",
+              "assetId": 5,
+              "start": 180,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 8,
+              "type": "Text",
+              "assetId": 6,
+              "start": 270,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 10,
+              "type": "Text",
+              "assetId": 7,
+              "start": 360,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 12,
+              "type": "Text",
+              "assetId": 8,
+              "start": 450,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 14,
+              "type": "Text",
+              "assetId": 9,
+              "start": 540,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 16,
+              "type": "Text",
+              "assetId": 10,
+              "start": 630,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 18,
+              "type": "Text",
+              "assetId": 11,
+              "start": 720,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 20,
+              "type": "Text",
+              "assetId": 12,
+              "start": 810,
+              "duration": 90,
+              "sourceIn": 0,
+              "effects": [
+                {
+                  "id": "transform",
+                  "instance": 0,
+                  "enabled": true,
+                  "params": [
+                    {
+                      "key": "position",
+                      "value": [
+                        0.0,
+                        40.0,
+                        0.0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "markers": [
+        {
+          "frame": 0,
+          "name": "01 - Diamond Crystal Prism",
+          "color": "Cyan"
+        },
+        {
+          "frame": 90,
+          "name": "02 - Liquid Mercury",
+          "color": "Cyan"
+        },
+        {
+          "frame": 180,
+          "name": "03 - Plasma Energy Field",
+          "color": "Cyan"
+        },
+        {
+          "frame": 270,
+          "name": "04 - Retro Console LCD",
+          "color": "Cyan"
+        },
+        {
+          "frame": 360,
+          "name": "05 - Charcoal & Chalk Noir",
+          "color": "Cyan"
+        },
+        {
+          "frame": 450,
+          "name": "06 - Origami Paper Fold",
+          "color": "Cyan"
+        },
+        {
+          "frame": 540,
+          "name": "07 - Broadcast Signal Loss",
+          "color": "Cyan"
+        },
+        {
+          "frame": 630,
+          "name": "08 - Golden Bokeh Dust",
+          "color": "Cyan"
+        },
+        {
+          "frame": 720,
+          "name": "09 - Marbled Ink Fluid",
+          "color": "Cyan"
+        },
+        {
+          "frame": 810,
+          "name": "10 - Cinema Bleach Bypass",
+          "color": "Cyan"
+        }
+      ]
+    }
+  ]
+}

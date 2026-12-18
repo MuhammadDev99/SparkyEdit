@@ -1,0 +1,18 @@
+{
+  "id": "selectivecolor",
+  "name": "Selective Color (HSL)",
+  "description": "Isolate one hue range to shift its color, boost or pull saturation, or desaturate everything outside it (AE Leave Color / Change to Color).",
+  "category": "Color",
+  "shader": "selectivecolor.hlsl",
+  "params": [
+    { "name": "Target Hue", "default": 0, "min": 0, "max": 360, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Hue Width", "default": 40, "min": 5, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Min Saturation", "default": 20, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Softness", "default": 35, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Hue Shift", "default": 0, "min": -180, "max": 180, "step": 1, "unit": "°", "decimals": 0 },
+    { "name": "Saturation", "default": 0, "min": -100, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Lightness", "default": 0, "min": -100, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Desaturate Outside", "default": 80, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Show Matte", "type": "checkbox", "default": 0 }
+  ]
+}

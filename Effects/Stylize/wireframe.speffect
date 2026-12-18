@@ -1,0 +1,17 @@
+{
+  "id": "wireframe",
+  "name": "Neon Wireframe Relief",
+  "description": "Retro-futuristic elevation scanlines displaced upward by image brightness, with glowing 2-color synthwave gradients.",
+  "category": "Stylize",
+  "shader": "wireframe.hlsl",
+  "params": [
+    { "name": "Color 1",    "type": "color", "default": [0.08, 0.95, 1.0, 1.0] },
+    { "name": "Color 2",    "type": "color", "default": [1.0, 0.18, 0.72, 1.0] },
+    { "name": "Line Count", "default": 42,  "min": 10, "max": 120, "step": 1, "decimals": 0 },
+    { "name": "Height",     "default": 55,  "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Thickness",  "default": 35,  "min": 5,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Glow",       "default": 85,  "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Background", "default": 15,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Mix",        "default": 100, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

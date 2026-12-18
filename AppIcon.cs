@@ -21,7 +21,10 @@ internal static class AppIcon
     {
         try
         {
-            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName);
+            var asm = Assembly.GetExecutingAssembly();
+            using var stream = OperatingSystem.IsWindows()
+                ? asm.GetManifestResourceStream(ResourceName)
+                : asm.GetManifestResourceStream(LogoResourceName) ?? asm.GetManifestResourceStream(ResourceName);
             return stream == null ? null : new WindowIcon(stream);
         }
         catch (Exception ex)

@@ -104,14 +104,28 @@ public partial class ClipOperations : IClipOperations
             Track track = clip.Track;
 
             // Both pieces are worked out from the clip as it is now, before it is shortened
+            int cutOffset = frame - clip.Start;
+            bool hasRamp = SpeedRamp.TryGetActive(clip, out EffectInstance rampInst);
+            int oldRampSpan = hasRamp ? SpeedRamp.GetStoredSourceSpan(rampInst) : 0;
+
             Clip right = Clip.CloneWith(
                 clip,
                 start: frame,
                 duration: clip.End - frame,
-                sourceIn: SourceInAfter(clip, frame - clip.Start)
+                sourceIn: SourceInAfter(clip, cutOffset)
             );
             remap.Apply(right, frame);
-            clip.Duration = frame - clip.Start;
+            clip.Duration = cutOffset;
+
+            if (hasRamp)
+            {
+                double baseCut = SpeedRamp.TimelineToBaseFrame(rampInst, cutOffset);
+                int leftSpan = Math.Max(1, (int)Math.Round(SpeedRamp.SourceOffsetAt(clip, rampInst, cutOffset)));
+                int rightSpan = Math.Max(1, (oldRampSpan > 0 ? oldRampSpan : Math.Max(1, clip.SourceDuration)) - leftSpan);
+                SpeedRampTimeline.SetSourceSpan(clip, rampInst.Ref, leftSpan);
+                SpeedRampTimeline.SetSourceSpan(right, rampInst.Ref, rightSpan);
+                SpeedRampTimeline.ShiftSpeedKeys(right, rampInst.Ref, -(int)Math.Round(baseCut));
+            }
 
             // The selection moves to the right piece: the clone copied it, so without this both halves stay selected
             if (clip.SelectType != ClipSelectType.None)
@@ -186,7 +200,10 @@ public partial class ClipOperations : IClipOperations
     /// every other cut in the engine (resize, ripple trim, overwrite): the source advances by the cut length times
     /// the speed. Reversal is not taken into account anywhere yet, so it is not here either.
     /// </summary>
-    internal static int SourceInAfter(Clip clip, int cutDelta) => clip.SourceIn + (int)Math.Round(cutDelta * clip.Speed);
+    internal static int SourceInAfter(Clip clip, int cutDelta) =>
+        SpeedRamp.TryGetActive(clip, out EffectInstance inst)
+            ? clip.SourceIn + (int)Math.Round(SpeedRamp.SourceOffsetAt(clip, inst, cutDelta))
+            : clip.SourceIn + (int)Math.Round(cutDelta * clip.Speed);
 }
 
 /// <summary>

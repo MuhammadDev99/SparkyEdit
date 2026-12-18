@@ -20,12 +20,10 @@ public static class AiHardwareProbe
         0,
         0,
         0,
-        HasVcRuntime: CheckVcRuntime(),
         AiComputeProfile.Cpu);
 
     public static AiHardwareInfo Probe(CancellationToken ct = default)
     {
-        bool hasVcRuntime = CheckVcRuntime();
         try
         {
             var psi = new ProcessStartInfo
@@ -40,7 +38,7 @@ public static class AiHardwareProbe
 
             using Process? proc = Process.Start(psi);
             if (proc == null)
-                return CpuOnly(hasVcRuntime);
+                return CpuOnly();
 
             string output = string.Empty;
             Task readTask = Task.Run(() => { output = proc.StandardOutput.ReadToEnd(); }, CancellationToken.None);
@@ -56,21 +54,21 @@ public static class AiHardwareProbe
             catch
             {
                 try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
-                return CpuOnly(hasVcRuntime);
+                return CpuOnly();
             }
 
             if (proc.ExitCode != 0 || string.IsNullOrWhiteSpace(output))
-                return CpuOnly(hasVcRuntime);
+                return CpuOnly();
 
             string? firstLine = output
                 .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
                 .FirstOrDefault();
             if (string.IsNullOrWhiteSpace(firstLine))
-                return CpuOnly(hasVcRuntime);
+                return CpuOnly();
 
             string[] parts = firstLine.Split(',');
             if (parts.Length < 4)
-                return CpuOnly(hasVcRuntime);
+                return CpuOnly();
 
             string name = parts[0].Trim();
             double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double driver);
@@ -79,19 +77,19 @@ public static class AiHardwareProbe
             double vramGb = vramMb / 1024.0;
 
             if (driver > 0 && driver < 528)
-                return new AiHardwareInfo(AiHardwareStatus.NvidiaDriverOld, name, vramGb, driver, computeCap, hasVcRuntime, AiComputeProfile.Cpu);
+                return new AiHardwareInfo(AiHardwareStatus.NvidiaDriverOld, name, vramGb, driver, computeCap, AiComputeProfile.Cpu);
 
             if (computeCap > 0 && computeCap < 7.0)
-                return new AiHardwareInfo(AiHardwareStatus.NvidiaPascal, name, vramGb, driver, computeCap, hasVcRuntime, AiComputeProfile.Cu126);
+                return new AiHardwareInfo(AiHardwareStatus.NvidiaPascal, name, vramGb, driver, computeCap, AiComputeProfile.Cu126);
 
             if ((computeCap >= 12.0 && driver > 0 && driver < 570) || (driver > 0 && driver < 550))
-                return new AiHardwareInfo(AiHardwareStatus.NvidiaDriverOld, name, vramGb, driver, computeCap, hasVcRuntime, AiComputeProfile.Cu128);
+                return new AiHardwareInfo(AiHardwareStatus.NvidiaDriverOld, name, vramGb, driver, computeCap, AiComputeProfile.Cu128);
 
-            return new AiHardwareInfo(AiHardwareStatus.NvidiaReady, name, vramGb, driver, computeCap, hasVcRuntime, AiComputeProfile.Cu128);
+            return new AiHardwareInfo(AiHardwareStatus.NvidiaReady, name, vramGb, driver, computeCap, AiComputeProfile.Cu128);
         }
         catch
         {
-            return CpuOnly(hasVcRuntime);
+            return CpuOnly();
         }
     }
 
@@ -179,8 +177,11 @@ public static class AiHardwareProbe
         }
     }
 
-    private static bool CheckVcRuntime()
+    public static bool IsVcRuntimeInstalled()
     {
+        if (!OperatingSystem.IsWindows())
+            return true;
+
         try
         {
             return File.Exists(Path.Combine(Environment.SystemDirectory, "vcruntime140_1.dll"))
@@ -192,6 +193,6 @@ public static class AiHardwareProbe
         }
     }
 
-    private static AiHardwareInfo CpuOnly(bool hasVcRuntime) =>
-        new(AiHardwareStatus.CpuOnly, string.Empty, 0, 0, 0, hasVcRuntime, AiComputeProfile.Cpu);
+    private static AiHardwareInfo CpuOnly() =>
+        new(AiHardwareStatus.CpuOnly, string.Empty, 0, 0, 0, AiComputeProfile.Cpu);
 }
