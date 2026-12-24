@@ -257,7 +257,7 @@ def step_build_windows(args: argparse.Namespace, version: str) -> Artifact:
 
     try:
         log("windows", f"Waiting for SSH on '{args.win_host}'...")
-        wait_for_win_ssh(args.win_host, timeout_sec=120)
+        wait_for_win_ssh(args.win_host, timeout_sec=240)
 
         if not args.skip_native:
             log("windows", "Building native Windows DLLs via BuildDlls.py...")
