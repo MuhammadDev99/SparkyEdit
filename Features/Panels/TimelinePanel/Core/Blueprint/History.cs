@@ -51,7 +51,8 @@ public readonly record struct ClipData(
     Asset? Asset, // changes only when a sequence clip is made unique (see ClipOperations.MakeSequencesUnique)
     ClipEffects? Effects, // immutable, held by reference; compared structurally
     bool IsViewLocked = false,
-    SharedTransformAsset? SharedTransform = null // the shared transform the clip moves with (held by reference)
+    SharedTransformAsset? SharedTransform = null, // the shared transform the clip moves with (held by reference)
+    int? TemplateClipId = null // the template clip whose effects this clip inherits live
 ); // deliberately no SelectType
 
 public readonly record struct TransitionData(

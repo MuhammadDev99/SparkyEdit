@@ -731,7 +731,7 @@ public static class SceneBuilder
 
         Clip clip = source.Clip;
         EffectRef fx = EffectRegistry.Sky.Ref;
-        if (!ClipEffects.IsEnabled(clip.Effects, fx))
+        if (!ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), fx))
             return null;
 
         int local = Math.Max(0, frame - clip.Start);
@@ -757,7 +757,7 @@ public static class SceneBuilder
 
         // The compass: the clip's Rotation Y turns where the sun rises
         EffectRef transform = EffectRegistry.Transform.Ref;
-        if (ClipEffects.IsEnabled(clip.Effects, transform))
+        if (ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), transform))
             sky = sky.Turned((float)Param(clip, transform, "rotation", local, scrub).Y);
 
         // The rays of the picture: the pinhole of the camera through every pixel of the canvas (orthographic: the default distance, so the sky is still a sky)
@@ -845,21 +845,21 @@ public static class SceneBuilder
         EffectRef lens = EffectRegistry.Camera.Ref;
 
         ParamValue position = default, rotation = default;
-        if (ClipEffects.IsEnabled(clip.Effects, transform))
+        if (ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), transform))
         {
             position = Param(clip, transform, "position", localFrame, scrub);
             rotation = Param(clip, transform, "rotation", localFrame, scrub);
         }
 
-        double fov = ClipEffects.IsEnabled(clip.Effects, lens)
+        double fov = ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), lens)
             ? Param(clip, lens, "fov", localFrame, scrub).X
             : EffectRegistry.Camera.FindParam("fov")!.Default.X;
         fov = double.IsFinite(fov) ? Math.Clamp(fov, SceneProjection.MinFieldOfViewDegrees, SceneProjection.MaxFieldOfViewDegrees) : SceneProjection.DefaultFieldOfViewDegrees;
-        bool perspective = !ClipEffects.IsEnabled(clip.Effects, lens) || Math.Round(Param(clip, lens, "projection", localFrame, scrub).X) < 1.0; // 0 = Perspective, 1 = Orthographic
+        bool perspective = !ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), lens) || Math.Round(Param(clip, lens, "projection", localFrame, scrub).X) < 1.0; // 0 = Perspective, 1 = Orthographic
 
         // Depth of field: Focus Distance is in metres, the renderer wants world units
         SceneDepthOfField dof = default;
-        if (ClipEffects.IsEnabled(clip.Effects, lens) && Param(clip, lens, "dof", localFrame, scrub).AsBool)
+        if (ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), lens) && Param(clip, lens, "dof", localFrame, scrub).AsBool)
         {
             double focus = Param(clip, lens, "focusDistance", localFrame, scrub).X;
             double amount = Param(clip, lens, "blurAmount", localFrame, scrub).X;
@@ -1064,7 +1064,7 @@ public static class SceneBuilder
     {
         EffectRef transform = EffectRegistry.Transform.Ref;
         Vector3 toLight = SceneEnvironment.DefaultKeyLight.Vector;
-        if (!ClipEffects.IsEnabled(clip.Effects, transform))
+        if (!ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), transform))
             return toLight;
 
         ParamValue rotation = Param(clip, transform, "rotation", localFrame, scrub);
@@ -1096,7 +1096,7 @@ public static class SceneBuilder
         EffectRef transform = EffectRegistry.Transform.Ref;
         EffectRef light = EffectRegistry.Light.Ref;
         double reach = ClipEffects.IsEnabled(clip.Effects, light) ? Param(clip, light, "range", localFrame, scrub).X : ScenePolicy.PointLightRange;
-        if (ClipEffects.IsEnabled(clip.Effects, transform))
+        if (ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), transform))
             reach *= Param(clip, transform, "scale", localFrame, scrub).X / 100.0;
         return (float)Math.Max(0.05, reach);
     }
@@ -1139,9 +1139,28 @@ public static class SceneBuilder
     /// <paramref name="layerWorldW"/> / H are the sequence clip's layer size, needed because the anchor is a percentage of it.
     /// <paramref name="flat"/>: a 2D layer. The Z of position, anchor and scale and the X / Y rotation are ignored (they stay stored in the clip), so the layer is a flat picture in the canvas plane.
     /// </summary>
+    /// <summary>
+    /// Builds a guide-only <see cref="RenderLayer"/> for a <see cref="ClipType.Template"/> clip so the viewer can show its
+    /// transform quad and interactive gizmo when selected, even though templates never render pixels.
+    /// </summary>
+    public static RenderLayer TemplateGuideLayer(Clip clip, RenderScene scene, EffectScrubSession? scrub = null)
+    {
+        int cw = Math.Max(1, scene.CanvasWidth);
+        int ch = Math.Max(1, scene.CanvasHeight);
+        double cWorldH = ScenePolicy.CanvasWorldHeight;
+        double cWorldW = cWorldH * cw / ch;
+        int localFrame = Math.Clamp(scene.Frame - clip.Start, 0, Math.Max(0, clip.Duration - 1));
+        (double lw, double lh) = LayerWorldSize(cw, ch, cw, ch, cWorldW, cWorldH);
+
+        Matrix4x4 scale = Matrix4x4.CreateScale((float)lw, (float)lh, 1f);
+        Matrix4x4 model = scale * ClipTransform(clip, localFrame, lw, lh, cWorldW, cWorldH, scrub, applyPin: true, bakeRotation: false, flat: true);
+        Matrix4x4 frameModel = scale * ClipTransform(clip, localFrame, lw, lh, cWorldW, cWorldH, scrub, applyPin: false, bakeRotation: false, flat: true);
+        return new RenderLayer(new ResolvedLayer(clip, clip.Asset!, 0.0, null, null), model, 1f, 0, cw, ch, FrameModel: frameModel);
+    }
+
     public static Matrix4x4 ClipTransform(Clip clip, int localFrame, double layerWorldW, double layerWorldH, double canvasWorldW, double canvasWorldH, EffectScrubSession? scrub = null, bool applyPin = true, bool bakeRotation = false, bool flat = false)
     {
-        ClipEffects? fx = clip.Effects;
+        ClipEffects? fx = ClipTemplates.EffectiveEffects(clip, clip.Start + localFrame);
         EffectRef transform = EffectRegistry.Transform.Ref;
 
         if (!ClipEffects.IsEnabled(fx, transform))
@@ -1192,7 +1211,7 @@ public static class SceneBuilder
             return null;
 
         EffectRef transform = EffectRegistry.Transform.Ref;
-        if (!ClipEffects.IsEnabled(clip.Effects, transform))
+        if (!ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), transform))
             return null;
 
         IReadOnlyList<string> keys = CornerPin.FlatKeys;
@@ -1225,7 +1244,7 @@ public static class SceneBuilder
             return null;
 
         EffectRef transform = EffectRegistry.Transform.Ref;
-        if (!ClipEffects.IsEnabled(clip.Effects, transform))
+        if (!ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), transform))
             return null;
 
         IReadOnlyList<string> keys = CornerPin.DepthKeys;
@@ -1245,7 +1264,7 @@ public static class SceneBuilder
     private static Vector3 BakedRotationOf(Clip clip, int localFrame, EffectScrubSession? scrub)
     {
         EffectRef transform = EffectRegistry.Transform.Ref;
-        if (!ClipEffects.IsEnabled(clip.Effects, transform))
+        if (!ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), transform))
             return default;
 
         ParamValue r = Param(clip, transform, "rotation", localFrame, scrub);
@@ -1261,7 +1280,7 @@ public static class SceneBuilder
         if (!DepthMeshSettings.Enabled)
             return null;
         EffectRef transform = EffectRegistry.Transform.Ref;
-        if (!ClipEffects.IsEnabled(clip.Effects, transform) || !Param(clip, transform, "depthMesh", localFrame, scrub).AsBool)
+        if (!ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), transform) || !Param(clip, transform, "depthMesh", localFrame, scrub).AsBool)
             return null;
         double strength = Math.Clamp(Param(clip, transform, "depthStrength", localFrame, scrub).X / 100.0, 0.0, 2.0);
         double focus = Math.Clamp(Param(clip, transform, "depthFocus", localFrame, scrub).X / 100.0, 0.0, 1.0);
@@ -1302,7 +1321,7 @@ public static class SceneBuilder
     public static double ClipOpacity(Clip clip, int localFrame, EffectScrubSession? scrub = null)
     {
         EffectRef opacity = EffectRegistry.Opacity.Ref;
-        if (!ClipEffects.IsEnabled(clip.Effects, opacity))
+        if (!ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), opacity))
             return 1.0;
 
         return Math.Clamp(Param(clip, opacity, "opacity", localFrame, scrub).X / 100.0, 0.0, 1.0);
@@ -1444,7 +1463,7 @@ public static class SceneBuilder
     {
         if (SkipShaderEffects)
             return null;
-        List<(ShaderEffectDefinition Def, EffectRef Ref)>? chain = EffectLibrary.ChainOf(clip);
+        List<(ShaderEffectDefinition Def, EffectRef Ref)>? chain = EffectLibrary.ChainOf(clip, clip.Start + localFrame);
         if (chain == null)
             return null;
 
@@ -1501,7 +1520,7 @@ public static class SceneBuilder
                         continue;
                 }
             }
-            float[]? data = def.Controls.Count > 0 ? EffectData.Pack(def.Controls, clip.Effects, fx, localFrame, key => Param(clip, fx, key, localFrame, scrub), scrub) : null;
+            float[]? data = def.Controls.Count > 0 ? EffectData.Pack(def.Controls, ClipTemplates.EffectiveEffects(clip, clip.Start + localFrame), fx, localFrame, key => Param(clip, fx, key, localFrame, scrub), scrub) : null;
             list.Add(new LayerEffect(def, values, mask, maskPoints, data));
         }
         return list;
@@ -1552,7 +1571,7 @@ public static class SceneBuilder
         ParamValue value = ParamCore(clip, fx, key, localFrame, scrub);
 
         // A Link effect on the clip rewrites the parameter it targets (from another parameter or a wobble, live). Before the offsets below: they go on top of the linked value.
-        if (clip.Effects is { HasLinks: true })
+        if (ClipTemplates.EffectiveEffects(clip, clip.Start + localFrame) is { HasLinks: true })
             value = LinkResolver.Apply(clip, fx, key, localFrame, value, scrub);
 
         // A track on the clip (the Tracking effect) moves it ON TOP of its own Position: the keys the user made stay theirs.
@@ -1583,8 +1602,62 @@ public static class SceneBuilder
     /// <summary>The value of a parameter as the clip says it (and the value being dragged), without what a track adds. <see cref="Param"/> is what everything that draws reads.</summary>
     internal static ParamValue ParamCore(Clip clip, EffectRef fx, string key, int localFrame, EffectScrubSession? scrub)
     {
+        // Live Template inheritance: Template is the base, child's Transform/Opacity/Volume layer additively/multiplicatively on top.
+        if (clip.Type != ClipType.Template && clip.TemplateClipId != null && ClipTemplates.Resolve(clip, clip.Start + localFrame) is { } tpl)
+        {
+            int tplLocalFrame = Math.Clamp(clip.Start + localFrame - tpl.Start, 0, Math.Max(0, tpl.Duration - 1));
+            bool isTransformAdditive = fx.DefId == EffectRegistry.Transform.Id && key is "position" or "rotation" or "anchor" or "scale";
+            bool isOpacityMult = fx.DefId == EffectRegistry.Opacity.Id && key == "opacity";
+            bool isVolumeAdd = fx.DefId == EffectRegistry.Volume.Id && key == "level";
+            if (isTransformAdditive || isOpacityMult || isVolumeAdd)
+            {
+                ParamDef? def = EffectRegistry.FindParam(fx.DefId, key);
+                ParamValue defVal = def?.Default ?? default;
+
+                bool tplOn = tpl.FxEnabled && ClipEffects.IsEnabled(tpl.Effects, fx);
+                ParamValue tplVal = tplOn ? ClipEffects.Get(tpl.Effects, fx, key, tplLocalFrame) : defVal;
+                if (tplOn)
+                    tplVal = ApplyScrub(tpl, fx, key, tplVal, scrub);
+
+                bool childOn = ClipEffects.IsEnabled(clip.Effects, fx);
+                ClipEffects? childLive = SparkyEdit.Paths.PathPose.LiveEffects(clip);
+                ParamValue childVal = childOn ? ClipEffects.Get(childLive, fx, key, localFrame) : defVal;
+                childVal = TextTransitions.Overlay(clip, fx, key, localFrame, childVal);
+                if (childOn)
+                    childVal = ApplyScrub(clip, fx, key, childVal, scrub);
+
+                ParamValue combined = key switch
+                {
+                    "position" or "rotation" or "anchor" => new ParamValue(tplVal.X + childVal.X, tplVal.Y + childVal.Y, tplVal.Z + childVal.Z, tplVal.W + childVal.W),
+                    "scale" => new ParamValue(tplVal.X * childVal.X / 100.0, tplVal.Y * childVal.Y / 100.0, tplVal.Z * childVal.Z / 100.0, tplVal.W),
+                    "opacity" => new ParamValue(Math.Clamp(tplVal.X * childVal.X / 100.0, 0.0, 100.0)),
+                    "level" => new ParamValue(Math.Clamp(tplVal.X + childVal.X, -96.0, 15.0)),
+                    _ => childVal,
+                };
+                return def != null ? def.Clamp(combined) : combined;
+            }
+
+            if (tpl.FxEnabled && tpl.Effects != null && tpl.Effects.Has(fx) && !ClipEffects.IsOverridden(clip.Effects, fx, key))
+            {
+                ParamValue tplOtherVal = TextTransitions.Overlay(clip, fx, key, localFrame, ClipEffects.Get(tpl.Effects, fx, key, tplLocalFrame));
+                return ApplyScrub(tpl, fx, key, tplOtherVal, scrub);
+            }
+
+            ClipEffects? tplMergedLive = SparkyEdit.Paths.PathPose.LiveEffects(clip);
+            if (ReferenceEquals(tplMergedLive, clip.Effects))
+                tplMergedLive = ClipTemplates.EffectiveEffects(clip, clip.Start + localFrame);
+            ParamValue mergedVal = TextTransitions.Overlay(clip, fx, key, localFrame, ClipEffects.Get(tplMergedLive, fx, key, localFrame));
+            mergedVal = ApplyScrub(clip, fx, key, mergedVal, scrub);
+            return ApplyScrub(tpl, fx, key, mergedVal, scrub);
+        }
+
         // A text transition of the clip (Head / Tail) plays on top of what the clip's own effects say
         ParamValue value = TextTransitions.Overlay(clip, fx, key, localFrame, ClipEffects.Get(SparkyEdit.Paths.PathPose.LiveEffects(clip), fx, key, localFrame)); // LiveEffects: a path point being dragged moves the picture before it is written
+        return ApplyScrub(clip, fx, key, value, scrub);
+    }
+
+    private static ParamValue ApplyScrub(Clip targetClip, EffectRef fx, string key, ParamValue value, EffectScrubSession? scrub)
+    {
         if (scrub == null || scrub.Mask == Components.None || scrub.Effect != fx)
             return value;
 
@@ -1598,7 +1671,7 @@ public static class SceneBuilder
         bool targeted = false;
         foreach (Clip c in scrub.Clips)
         {
-            if (c.Id == clip.Id)
+            if (c.Id == targetClip.Id)
             {
                 targeted = true;
                 break;
@@ -1612,11 +1685,11 @@ public static class SceneBuilder
         if (isCompanion)
         {
             ScrubCompanion companion = companionOfKey!;
-            if (!companion.Values.TryGetValue(clip.Id, out preview))
+            if (!companion.Values.TryGetValue(targetClip.Id, out preview))
                 return value;
             mask = companion.Mask;
         }
-        else if (scrub.PerClip != null && !scrub.PerClip.TryGetValue(clip.Id, out preview))
+        else if (scrub.PerClip != null && !scrub.PerClip.TryGetValue(targetClip.Id, out preview))
         {
             return value;
         }

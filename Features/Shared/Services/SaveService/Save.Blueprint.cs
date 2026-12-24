@@ -77,7 +77,7 @@ public static class SparkyFormat
     public const string Extension = ".sparky";
 
     /// <summary>The version this build WRITES. Reading older versions goes through migrations.</summary>
-    public const int CurrentVersion = 13; // 13: PBR Material assets (Kind Material, MaterialDto on AssetDto) and materialAsset param on Material effect; 12: the project can carry shared transforms (Kind SharedTransform, its movement in "sharedEffects" of the AssetDto) and clips can point at one ("sharedTransformId" of the ClipDto): older builds would drop them on their next save, so they refuse the file; 11: the project can carry the custom effects and transitions ("customEffects" / "customTransitions", each the self-contained JSON of one definition): older builds would drop them on their next save, so they refuse the file; 10: the project can carry the Assets panel's folders ("assetFolders", see AssetFolderDto): older builds would drop them on their next save, so they refuse the file; 9: the project can carry roto effects ("rotoAssets", see RotoAssetDto): older builds would drop them on their next save, so they refuse the file; 8: a track can carry a second point ("x2" / "y2" of TrackAssetDto: a two point track that also follows rotation and scale; older builds would read it as a one point track and drop the second point on their next save, so they refuse the file); 7: the project can carry tracks ("trackAssets", see TrackAssetDto) and clips the Tracking effect; 6: transitions can carry settings (shader parameters and a speed curve); 5: imported 3D model assets (glTF) with a "model" block; 4: 3D primitive assets (cube / sphere) with a "shape"; 2: clips can carry effects; 3: keyframes can carry a speed curve. Older builds would drop either on their next save, so they refuse the file
+    public const int CurrentVersion = 14; // 14: Template assets & timeline clips (AssetType.Template, ClipType.Template, ClipDto.TemplateClipId); 13: PBR Material assets (Kind Material, MaterialDto on AssetDto) and materialAsset param on Material effect; 12: the project can carry shared transforms (Kind SharedTransform, its movement in "sharedEffects" of the AssetDto) and clips can point at one ("sharedTransformId" of the ClipDto): older builds would drop them on their next save, so they refuse the file; 11: the project can carry the custom effects and transitions ("customEffects" / "customTransitions", each the self-contained JSON of one definition): older builds would drop them on their next save, so they refuse the file; 10: the project can carry the Assets panel's folders ("assetFolders", see AssetFolderDto): older builds would drop them on their next save, so they refuse the file; 9: the project can carry roto effects ("rotoAssets", see RotoAssetDto): older builds would drop them on their next save, so they refuse the file; 8: a track can carry a second point ("x2" / "y2" of TrackAssetDto: a two point track that also follows rotation and scale; older builds would read it as a one point track and drop the second point on their next save, so they refuse the file); 7: the project can carry tracks ("trackAssets", see TrackAssetDto) and clips the Tracking effect; 6: transitions can carry settings (shader parameters and a speed curve); 5: imported 3D model assets (glTF) with a "model" block; 4: 3D primitive assets (cube / sphere) with a "shape"; 2: clips can carry effects; 3: keyframes can carry a speed curve. Older builds would drop either on their next save, so they refuse the file
 
     /// <summary>Oldest version this build still knows how to migrate. Older files are rejected with a clear message.</summary>
     public const int OldestReadableVersion = 1;
@@ -463,6 +463,10 @@ public sealed record ClipDto
     /// <summary>The id of the shared transform asset this clip moves with (see SharedTransformAsset). Omitted when it has none. Not the same thing as <see cref="GroupId"/> (clips selected together).</summary>
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
     public int? SharedTransformId { get; init; }
+
+    /// <summary>The id of the <see cref="ClipType.Template"/> clip on the same timeline whose effects this clip inherits live. Omitted when it has none.</summary>
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public int? TemplateClipId { get; init; }
 
     /// <summary>Effect parameters that differ from their defaults. Omitted from the file when the clip has none.</summary>
     [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
@@ -861,6 +865,22 @@ internal sealed class MigrateV10ToV11 : ISparkyMigration
 internal sealed class MigrateV11ToV12 : ISparkyMigration
 {
     public int FromVersion => 11;
+
+    public void Apply(Newtonsoft.Json.Linq.JObject root) { }
+}
+
+/// <summary>v12 -> v13 only ADDS the optional PBR Material asset kind, so a v12 tree is already a valid v13 tree.</summary>
+internal sealed class MigrateV12ToV13 : ISparkyMigration
+{
+    public int FromVersion => 12;
+
+    public void Apply(Newtonsoft.Json.Linq.JObject root) { }
+}
+
+/// <summary>v13 -> v14 only ADDS Template assets/clips and optional "templateClipId" on clips, so a v13 tree is already a valid v14 tree.</summary>
+internal sealed class MigrateV13ToV14 : ISparkyMigration
+{
+    public int FromVersion => 13;
 
     public void Apply(Newtonsoft.Json.Linq.JObject root) { }
 }

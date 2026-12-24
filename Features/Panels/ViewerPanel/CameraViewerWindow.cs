@@ -1991,6 +1991,15 @@ public sealed partial class CameraViewerWindow : Border
             hash.Add(rl.Clip.SharedTransform?.Id ?? 0);
             hash.Add((int?)rl.Clip.SharedTransform?.PivotMode ?? 0); // Median Point / Individual Origins changes how the group draws its members
             hash.Add(rl.Clip.SharedTransform?.Effects?.ContentHash ?? 0); // the group's movement is part of how this clip looks: an edit of it (Effect Controls, a drag, undo) redraws the frame
+            hash.Add(rl.Clip.TemplateClipId ?? 0);
+            if (ClipTemplates.Resolve(rl.Clip, frame) is { } tpl)
+            {
+                hash.Add(tpl.Id);
+                hash.Add(tpl.Start);
+                hash.Add(tpl.Duration);
+                hash.Add(tpl.FxEnabled);
+                hash.Add(tpl.Effects?.ContentHash ?? 0);
+            }
             hash.Add(SparkyEdit.TimelinePanel.Core.TextTransitions.SignatureOf(rl.Clip)); // a text transition added, resized or switched to another preset redraws the frame
             if (rl.Parents != null)
             {

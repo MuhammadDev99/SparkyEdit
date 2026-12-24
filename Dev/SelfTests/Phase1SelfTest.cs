@@ -2,11 +2,14 @@ namespace SparkyEdit.Dev.SelfTests;
 
 using SparkyEdit.AssetPanel;
 using SparkyEdit.Features;
+using SparkyEdit.PlaybackPipeline.FrameScheduling;
+using SparkyEdit.PlaybackPipeline.SceneComposition;
 using SparkyEdit.TimelinePanel.Core;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 
 /// <summary>
 /// <c>SparkyEdit --phase1-test</c> checks Phase 1 features without a window or GPU:
@@ -239,5 +242,72 @@ public static class Phase1SelfTest
         Check("NVENC API too new is explained", tooNew.Contains("newer NVIDIA driver") && tooNew.Contains("13.1") && tooNew.Contains("13.0"));
         Check("NVENC unsupported device is explained", HardwareEncoders.Explain("h264_nvenc", "OpenEncodeSessionEx failed: unsupported device (2)").Contains("unsupported device"));
         Check("VAAPI without a display is explained", HardwareEncoders.Explain("h264_vaapi", "No VA display found for device /dev/dri/renderD129.").Contains("VAAPI"));
+
+        // Raw NV12 GPU conversion path
+        Check("CanUseRawNv12 H264 8-bit", ExportFormats.CanUseRawNv12(s264));
+        Check("CanUseRawNv12 H265 8-bit", ExportFormats.CanUseRawNv12(s265));
+        Check("CanUseRawNv12 H265 10-bit false", !ExportFormats.CanUseRawNv12(s265 with { ColorDepth = ExportColorDepth.Bit10 }));
+        Check("CanUseRawNv12 ProRes false", !ExportFormats.CanUseRawNv12(s264 with { Codec = ExportCodec.ProRes }));
+        Check("CanUseRawNv12 VP9 false", !ExportFormats.CanUseRawNv12(s264 with { Codec = ExportCodec.VP9 }));
+        Check("CanUseRawNv12 PNG false", !ExportFormats.CanUseRawNv12(s264 with { Codec = ExportCodec.PngSequence }));
+        Check("CanUseRawNv12 subtitle burn-in false", !ExportFormats.CanUseRawNv12(s264 with { SubtitleBurnInPath = "subs.srt" }));
+
+        var sScaled = s264 with { OutputShortSide = 720 };
+        List<string> nvencNv12 = ExportFormats.Arguments(sScaled, 1920, 1080, 60, null, "out.mp4", hardware: true, hardwareEncoderOverride: "h264_nvenc", rawNv12: true);
+        Check("NVENC rawNv12 uses nv12 input, scaled size, no -vf scale, nv12 output",
+            nvencNv12.Contains("nv12") && nvencNv12.Contains("1280x720") && !nvencNv12.Contains("-vf") && nvencNv12.Contains("-pix_fmt"));
+        int pfIdx = nvencNv12.IndexOf("-pix_fmt");
+        Check("NVENC rawNv12 output pix_fmt is nv12", pfIdx >= 0 && nvencNv12[pfIdx + 1] == "nv12");
+
+        List<string> vaapiNv12 = ExportFormats.Arguments(s265, 1920, 1080, 60, null, "out.mp4", hardware: true, hardwareEncoderOverride: "hevc_vaapi", rawNv12: true);
+        int vfIdx = vaapiNv12.IndexOf("-vf");
+        Check("VAAPI rawNv12 uses -vf hwupload only", vfIdx >= 0 && vaapiNv12[vfIdx + 1] == "hwupload");
+
+        List<string> cpuNv12 = ExportFormats.Arguments(s264, 1920, 1080, 60, null, "out.mp4", hardware: false, rawNv12: true);
+        Check("CPU rawNv12 omits -vf scale and outputs yuv420p", !cpuNv12.Contains("-vf") && cpuNv12.Contains("yuv420p"));
+
+        // Opaque full-frame occlusion culling
+        TestOpaqueFloor();
+    }
+
+    private static void TestOpaqueFloor()
+    {
+        double h = ScenePolicy.CanvasWorldHeight;
+        double w = h * 1920.0 / 1080.0;
+        Matrix4x4 fullFrame = Matrix4x4.CreateScale((float)w, (float)h, 1f);
+        Matrix4x4 halfFrame = Matrix4x4.CreateScale((float)(w * 0.5), (float)(h * 0.5), 1f);
+        Matrix4x4 rotated = Matrix4x4.CreateScale((float)w, (float)h, 1f) * Matrix4x4.CreateRotationZ(0.2f);
+
+        var tl = new Timeline { Width = 1920, Height = 1080 };
+        var track = tl.EnsureTrackExists(0);
+        var assetA = new VideoAsset { Name = "a.mp4", SourcePath = "a.mp4" };
+        var assetB = new VideoAsset { Name = "b.mp4", SourcePath = "b.mp4" };
+        var clipA = new Clip { Type = ClipType.Video, Track = track, Asset = assetA, Start = 0, Duration = 100 };
+        var clipB = new Clip { Type = ClipType.Video, Track = track, Asset = assetB, Start = 0, Duration = 100 };
+        var srcA = new ResolvedLayer(clipA, assetA, 0.0, Fps: 60.0);
+        var srcB = new ResolvedLayer(clipB, assetB, 0.0, Fps: 60.0);
+        var lsA = new LayerSource(null, "a.mp4", 0.0, clipA.Id, "a");
+        var lsB = new LayerSource(null, "b.mp4", 0.0, clipB.Id, "b");
+
+        RenderScene MakeScene(RenderLayer top)
+        {
+            var s = new RenderScene { CanvasWidth = 1920, CanvasHeight = 1080 };
+            s.Layers.Add(new RenderLayer(srcA, fullFrame, 1f, 0, 1920, 1080));
+            s.Layers.Add(top);
+            return s;
+        }
+
+        Check("Opaque full-frame video culls below",
+            LayerDecoder.ComputeOpaqueFloor(MakeScene(new RenderLayer(srcB, fullFrame, 1f, 1, 1920, 1080)), [lsA, lsB]) == 1);
+        Check("Semi-transparent top does NOT cull",
+            LayerDecoder.ComputeOpaqueFloor(MakeScene(new RenderLayer(srcB, fullFrame, 0.5f, 1, 1920, 1080)), [lsA, lsB]) == 0);
+        Check("Scaled-down top does NOT cull",
+            LayerDecoder.ComputeOpaqueFloor(MakeScene(new RenderLayer(srcB, halfFrame, 1f, 1, 1920, 1080)), [lsA, lsB]) == 0);
+        Check("Rotated top does NOT cull",
+            LayerDecoder.ComputeOpaqueFloor(MakeScene(new RenderLayer(srcB, rotated, 1f, 1, 1920, 1080)), [lsA, lsB]) == 0);
+        Check("Blended top does NOT cull",
+            LayerDecoder.ComputeOpaqueFloor(MakeScene(new RenderLayer(srcB, fullFrame, 1f, 1, 1920, 1080, BlendMode: 1)), [lsA, lsB]) == 0);
+        Check("Matte top prevents culling",
+            LayerDecoder.ComputeOpaqueFloor(MakeScene(new RenderLayer(srcB, fullFrame, 1f, 1, 1920, 1080, MatteRole: 0)), [lsA, lsB]) == 0);
     }
 }

@@ -1013,6 +1013,9 @@ public static class SceneSelfTest
         PathEditorChecks();
         SmoothKeyChecks();
 
+        // 22. DecoderOwner: sequential jump cuts on the same track reuse one decoder lane; separate tracks, overlapping transitions, and nested instances stay isolated
+        DecoderOwnerChecks();
+
         Console.WriteLine(_failures == 0 ? "scene-test: all passed" : $"scene-test: {_failures} FAILED");
         return _failures == 0 ? 0 : 1;
     }
@@ -1324,6 +1327,86 @@ public static class SceneSelfTest
             Check("path editor: dragging a handle makes the knot a corner", e.Path.Knots[1].Kind == SparkyEdit.Paths.PathKnotKind.Corner ? 1.0 : 0.0, 1.0);
             Check("path editor: the handles are mirrored", Near(e.Path.Knots[1].HandleIn, -e.Path.Knots[1].HandleOut, 1e-3f) ? 1.0 : 0.0, 1.0);
             Check("path editor: the knot itself did not move", Math.Abs(e.Path.Knots[1].Position.X) < 1e-3f ? 1.0 : 0.0, 1.0);
+        }
+    }
+
+    private static void DecoderOwnerChecks()
+    {
+        VideoAsset video = new()
+        {
+            Name = "clip.mp4",
+            SourcePath = "clip.mp4",
+            Metadata = new VideoMetadata { FilePath = "clip.mp4", FileName = "clip.mp4", Width = 1920, Height = 1080, Duration = TimeSpan.FromSeconds(120) },
+        };
+
+        // 1. Two sequential jump cuts of the same video on the same track: different Owner (Clip.Id), same DecoderOwner
+        {
+            Timeline tl = new();
+            Track t = tl.EnsureTrackExists(0);
+            Clip a = new() { Type = ClipType.Video, Track = t, Asset = video, Start = 0, Duration = 50, SourceIn = 0, Speed = 1.0 };
+            Clip b = new() { Type = ClipType.Video, Track = t, Asset = video, Start = 50, Duration = 50, SourceIn = 200, Speed = 1.0 };
+            t.Clips.Add(a);
+            t.Clips.Add(b);
+            LayerSource sa = LayerSource.From(ClipResolver.Resolve(tl, 10).Layers[0], preferProxy: false);
+            LayerSource sb = LayerSource.From(ClipResolver.Resolve(tl, 60).Layers[0], preferProxy: false);
+            Check("decoder owner: jump cuts have different clip owners", sa.Owner != sb.Owner ? 1 : 0, 1.0);
+            Check("decoder owner: jump cuts on same track share DecoderOwner", sa.DecoderOwner == sb.DecoderOwner ? 1 : 0, 1.0);
+        }
+
+        // 2. Two clips of the same video on different tracks: different DecoderOwner
+        {
+            Timeline tl = new();
+            Track t0 = tl.EnsureTrackExists(0);
+            Track t1 = tl.EnsureTrackExists(1);
+            t0.Clips.Add(new Clip { Type = ClipType.Video, Track = t0, Asset = video, Start = 0, Duration = 100, SourceIn = 0, Speed = 1.0 });
+            t1.Clips.Add(new Clip { Type = ClipType.Video, Track = t1, Asset = video, Start = 0, Duration = 100, SourceIn = 0, Speed = 1.0 });
+            ResolveResult res = ClipResolver.Resolve(tl, 10);
+            LayerSource s0 = LayerSource.From(res.Layers[0], preferProxy: false);
+            LayerSource s1 = LayerSource.From(res.Layers[1], preferProxy: false);
+            Check("decoder owner: two tracks have different DecoderOwner", s0.DecoderOwner != s1.DecoderOwner ? 1 : 0, 1.0);
+        }
+
+        // 3. Between transition overlap on the same track: outgoing and incoming partner get different DecoderOwner
+        {
+            Timeline tl = new();
+            Track t = tl.EnsureTrackExists(0);
+            Clip a = new() { Type = ClipType.Video, Track = t, Asset = video, Start = 0, Duration = 100, SourceIn = 0, Speed = 1.0 };
+            Clip b = new() { Type = ClipType.Video, Track = t, Asset = video, Start = 100, Duration = 100, SourceIn = 200, Speed = 1.0 };
+            t.Clips.Add(a);
+            t.Clips.Add(b);
+            t.Transitions.Add(new Transition
+            {
+                Asset = new TransitionAsset { Name = "cross-dissolve", Kind = TransitionKind.CrossDissolve },
+                Type = TransitionType.Between,
+                ClipLeft = a,
+                ClipRight = b,
+                LeftDuration = 10,
+                RightDuration = 10,
+            });
+            ResolveResult res = ClipResolver.Resolve(tl, 95);
+            LayerSource outSrc = LayerSource.From(res.Layers.First(l => ReferenceEquals(l.Clip, a)), preferProxy: false);
+            LayerSource inSrc = LayerSource.From(res.Layers.First(l => ReferenceEquals(l.Clip, b)), preferProxy: false);
+            Check("decoder owner: between transition gives distinct DecoderOwner", outSrc.DecoderOwner != inSrc.DecoderOwner ? 1 : 0, 1.0);
+        }
+
+        // 4. Two instances of a nested SequenceAsset on different tracks: inner video layers get different DecoderOwner
+        {
+            Timeline inner = new();
+            Track innerTrack = inner.EnsureTrackExists(0);
+            innerTrack.Clips.Add(new Clip { Type = ClipType.Video, Track = innerTrack, Asset = video, Start = 0, Duration = 100, SourceIn = 0, Speed = 1.0 });
+            SequenceAsset seq = new() { Name = "Seq", Timeline = inner };
+
+            Timeline outer = new();
+            Track ot0 = outer.EnsureTrackExists(0);
+            Track ot1 = outer.EnsureTrackExists(1);
+            ot0.Clips.Add(new Clip { Type = ClipType.Sequence, Track = ot0, Asset = seq, Start = 0, Duration = 100, SourceIn = 0, Speed = 1.0 });
+            ot1.Clips.Add(new Clip { Type = ClipType.Sequence, Track = ot1, Asset = seq, Start = 0, Duration = 100, SourceIn = 0, Speed = 1.0 });
+
+            ResolveResult res = ClipResolver.Resolve(outer, 10);
+            Check("decoder owner: nested sequence resolves two inner layers", res.Layers.Count, 2.0);
+            LayerSource n0 = LayerSource.From(res.Layers[0], preferProxy: false);
+            LayerSource n1 = LayerSource.From(res.Layers[1], preferProxy: false);
+            Check("decoder owner: two nested instances have different DecoderOwner", n0.DecoderOwner != n1.DecoderOwner ? 1 : 0, 1.0);
         }
     }
 

@@ -387,6 +387,7 @@ void SparkyReleaseIsoDepthMerge(const SRRenderer* r); // Frame/Canvas.cpp
 
 SRRenderer::~SRRenderer()
 {
+    ResetReadback();
     SparkyReleaseIsoDepthMerge(this); // the isolated object depth merge pipeline (Frame/Canvas.cpp) lives outside the class
     {
         std::lock_guard<std::mutex> lock(AP.Mtx);
@@ -572,7 +573,7 @@ void SRRenderer::DrawDirect2D()
 void SRRenderer::Draw(bool renderCanvas)
 {
     bool renderOnly = false; // Scene Viewer, uncapped: the previous Present is still running: render the scene but do not touch the back buffer
-    if (OffscreenOnly)
+    if (OffscreenOnly != 0)
     {
         renderOnly = true; // a background read: the canvas is drawn and submitted, the window (and a Present that may still be running) is left alone
     }
@@ -663,10 +664,11 @@ void SRRenderer::Draw(bool renderCanvas)
     LastStats.CanvasMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - drawT0).count();
     if (renderOnly)
     {
-        // Submit the scene pass and wait for the GPU: the frame rate is the real cost of drawing, and the queue cannot grow without a Present to throttle it.
+        // Submit the scene pass. Pipelined async export (OffscreenOnly == 2) immediately queues SR_ReadCanvasBegin which flushes and throttles via ReadbackFence.
         Ctx->Flush();
         Device->ReleaseStaleResources();
-        Ctx->WaitForIdle();
+        if (OffscreenOnly != 2)
+            Ctx->WaitForIdle();
     }
     else
     {

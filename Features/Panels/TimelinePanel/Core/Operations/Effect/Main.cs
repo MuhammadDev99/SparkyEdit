@@ -62,7 +62,7 @@ public sealed partial class EffectOperations : IEffectOperations
     /// True when a clip can take an effect of the Effects panel: a video, image or text clip (or an adjustment layer: its effects apply to everything under it), flat 2D or switched to 3D (effects are pixel shaders on the layer's picture, which a 3D clip maps onto its quad;
     /// built-in 3D objects and models are meshes: the renderer draws the object alone and runs the effects on that, see IsObject3D).
     /// </summary>
-    public static bool CanApply(Clip clip) => clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.Adjustment or ClipType.Audio || IsObject3D(clip);
+    public static bool CanApply(Clip clip) => clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.Adjustment or ClipType.Template or ClipType.Audio || IsObject3D(clip);
 
     /// <summary>
     /// True when this clip can take THIS effect: an audio effect (equalizer, echo ...) goes on audio clips and on adjustment layers (where it works on the sound of every audio clip on the tracks below,
@@ -70,7 +70,7 @@ public sealed partial class EffectOperations : IEffectOperations
     /// With no effect given: whether the clip can take any effect of the Effects panel.
     /// </summary>
     public static bool CanApply(Clip clip, SparkyEdit.EffectsPanel.ShaderEffectDefinition? effect) =>
-        effect == null ? CanApply(clip) : effect.IsAudio ? clip.Type is ClipType.Audio or ClipType.Adjustment : effect.IsSpeedRamp ? clip.Type is ClipType.Video or ClipType.Audio or ClipType.Sequence or ClipType.Project or ClipType.Adjustment : effect.IsReverse ? clip.Type is ClipType.Video or ClipType.Audio or ClipType.Sequence or ClipType.Project : (effect.IsSmoothFrames || effect.IsPosterizeTime) ? clip.Type is ClipType.Video or ClipType.Sequence or ClipType.Project or ClipType.Adjustment : effect.IsPreset ? (clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.Adjustment || IsObject3D(clip)) : effect.IsLink ? (clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Adjustment || IsObject3D(clip)) : effect.IsPhysics ? SparkyEdit.PlaybackPipeline.Physics.PhysicsOffset.CanCarry(clip) : (clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.Adjustment || (effect.WorksOnObjects && IsObject3D(clip)));
+        effect == null ? CanApply(clip) : effect.IsAudio ? clip.Type is ClipType.Audio or ClipType.Adjustment or ClipType.Template : effect.IsSpeedRamp ? clip.Type is ClipType.Video or ClipType.Audio or ClipType.Sequence or ClipType.Project or ClipType.Adjustment : effect.IsReverse ? clip.Type is ClipType.Video or ClipType.Audio or ClipType.Sequence or ClipType.Project : (effect.IsSmoothFrames || effect.IsPosterizeTime) ? clip.Type is ClipType.Video or ClipType.Sequence or ClipType.Project or ClipType.Adjustment : effect.IsPreset ? (clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.Adjustment or ClipType.Template || IsObject3D(clip)) : effect.IsLink ? (clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Adjustment or ClipType.Template || IsObject3D(clip)) : effect.IsPhysics ? SparkyEdit.PlaybackPipeline.Physics.PhysicsOffset.CanCarry(clip) : (clip.Type is ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.Adjustment or ClipType.Template || (effect.WorksOnObjects && IsObject3D(clip)));
 
     /// <summary>
     /// True for a built-in cube or sphere and for an imported 3D model: real geometry the renderer draws itself. A picture effect has no picture there, so the renderer draws the object alone
@@ -170,6 +170,184 @@ public sealed partial class EffectOperations : IEffectOperations
             ClipEffects? next = ClipEffects.WithEffectMoved(clip.Effects, fx, delta);
             if (!ReferenceEquals(next, clip.Effects))
                 clip.Effects = next;
+        }
+    }
+
+    public void PasteEffects(IReadOnlyList<Clip> clips, IReadOnlyList<EffectInstance> effects)
+    {
+        if (clips.Count == 0 || effects.Count == 0)
+            return;
+
+        string label = effects.Count == 1
+            ? "Paste " + (EffectRegistry.Find(effects[0].Ref.DefId)?.Name ?? effects[0].Ref.DefId)
+            : $"Paste {effects.Count} effects";
+
+        using var _ = ChangeTracker.Track(label: label);
+        var rampSpans = SpeedRampTimeline.CaptureSpans(clips);
+        List<(Clip Clip, int SourceSpan)>? addedRamps = null;
+        bool touchedRamp = false;
+        EffectRef? touchedReverse = null;
+        bool touchedTransform = false;
+
+        for (int i = 0; i < clips.Count; i++)
+        {
+            Clip clip = clips[i];
+            if (clip.Track == null || clip.Track.IsLocked)
+                continue;
+
+            for (int j = 0; j < effects.Count; j++)
+            {
+                EffectInstance inst = effects[j];
+                EffectDef? def = EffectRegistry.Find(inst.Ref.DefId);
+                if (def == null)
+                    continue;
+                if (!def.IsApplied && !def.AppliesToClip(clip))
+                    continue;
+                if (def.IsApplied && !def.AppliesToType(clip.Type))
+                    continue;
+
+                EffectRef targetRef;
+                if (def.IsApplied)
+                {
+                    ShaderEffectDefinition? lib = EffectLibrary.Find(inst.Ref.DefId);
+                    if (!CanApply(clip, lib))
+                        continue;
+
+                    bool multiInstance = lib is { SingleInstance: false } || inst.Ref.DefId == SparkyEdit.RotoPanel.RotoMask.DefId;
+                    if (multiInstance)
+                    {
+                        if (EffectLibrary.IsFull(clip, lib))
+                            continue;
+                        targetRef = new EffectRef(inst.Ref.DefId, EffectLibrary.NextFreeInstance(clip, inst.Ref.DefId));
+                    }
+                    else
+                    {
+                        EffectRef? existingRef = null;
+                        if (clip.Effects != null)
+                        {
+                            foreach (EffectInstance existing in clip.Effects.Items)
+                            {
+                                if (string.Equals(existing.Ref.DefId, inst.Ref.DefId, StringComparison.Ordinal))
+                                {
+                                    existingRef = existing.Ref;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (existingRef is { } found)
+                        {
+                            targetRef = found;
+                        }
+                        else
+                        {
+                            if (EffectLibrary.IsFull(clip, lib))
+                                continue;
+                            targetRef = new EffectRef(inst.Ref.DefId, 0);
+                        }
+                    }
+                }
+                else
+                {
+                    targetRef = inst.Ref;
+                }
+
+                var filteredEntries = new List<ParamEntry>(inst.Entries.Count);
+                foreach (ParamEntry entry in inst.Entries)
+                {
+                    if (EffectRegistry.FindParam(inst.Ref.DefId, entry.Key)?.AppliesToClip(clip) == false)
+                        continue;
+                    filteredEntries.Add(entry);
+                }
+
+                bool isNewRamp = targetRef.DefId == SpeedRamp.DefId && !ClipEffects.HasEffect(clip.Effects, SpeedRamp.DefId);
+                int initialSpan = isNewRamp ? Math.Max(1, clip.SourceDuration) : 0;
+
+                ClipEffects? next = ClipEffects.WithInstance(clip.Effects, new EffectInstance(targetRef, inst.Enabled, filteredEntries));
+                if (!Equals(next, clip.Effects))
+                    clip.Effects = next;
+
+                if (isNewRamp && !SpeedRamp.IsWarpHost(clip))
+                {
+                    addedRamps ??= [];
+                    addedRamps.Add((clip, initialSpan));
+                }
+
+                if (targetRef.DefId == SpeedRamp.DefId)
+                    touchedRamp = true;
+                if (targetRef.DefId == ReverseEffect.DefId)
+                    touchedReverse = targetRef;
+                if (targetRef.DefId == EffectRegistry.Transform.Id)
+                    touchedTransform = true;
+            }
+        }
+
+        if (addedRamps is { Count: > 0 })
+            SpeedRampTimeline.OnAdded(addedRamps, new EffectRef(SpeedRamp.DefId));
+        if (touchedRamp || rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
+        if (touchedReverse is { } revFx)
+            ReverseEffect.Sync(clips, revFx, mirror: true);
+        if (touchedTransform)
+            TransitionOperations.RemoveBetweenOn3D(clips);
+    }
+
+    public void RemoveOrResetEffects(IReadOnlyList<Clip> clips, IReadOnlyList<EffectRef> effects, string label)
+    {
+        if (clips.Count == 0 || effects.Count == 0)
+            return;
+
+        using var _ = ChangeTracker.Track(label: label);
+        var rampSpans = SpeedRampTimeline.CaptureSpans(clips);
+        EffectRef? removedRamp = null;
+        EffectRef? removedReverse = null;
+        bool touchedTransform = false;
+
+        for (int j = 0; j < effects.Count; j++)
+        {
+            EffectRef fx = effects[j];
+            if (EffectRegistry.Find(fx.DefId) == null)
+                continue;
+
+            for (int i = 0; i < clips.Count; i++)
+            {
+                Clip clip = clips[i];
+                if (clip.Track == null || clip.Track.IsLocked || clip.Effects?.Has(fx) != true)
+                    continue;
+                clip.Effects = ClipEffects.WithoutEffect(clip.Effects, fx);
+            }
+
+            if (fx.DefId == SpeedRamp.DefId)
+                removedRamp = fx;
+            if (fx.DefId == ReverseEffect.DefId)
+                removedReverse = fx;
+            if (fx.DefId == EffectRegistry.Transform.Id)
+                touchedTransform = true;
+        }
+
+        if (removedRamp is { } rampFx)
+            SpeedRampTimeline.OnRemoved(clips, rampSpans, rampFx);
+        else if (rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(clips, rampSpans);
+        if (removedReverse is { } revFx)
+            ReverseEffect.Sync(clips, revFx, mirror: true);
+        if (touchedTransform)
+            TransitionOperations.RemoveBetweenOn3D(clips);
+    }
+
+    public void SetTemplate(IReadOnlyList<Clip> clips, int? templateClipId)
+    {
+        if (clips.Count == 0)
+            return;
+
+        using var _ = ChangeTracker.Track(label: templateClipId == null ? "Clear Template" : "Set Template");
+        for (int i = 0; i < clips.Count; i++)
+        {
+            Clip clip = clips[i];
+            if (clip.Track == null || clip.Track.IsLocked || !ClipTemplates.CanUseTemplate(clip) || clip.Id == templateClipId)
+                continue;
+            if (clip.TemplateClipId != templateClipId)
+                clip.TemplateClipId = templateClipId;
         }
     }
 

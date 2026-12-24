@@ -495,6 +495,7 @@ public sealed class AssetCard : Border
         ModelAsset => "3D model",
         TextAsset t => $"{t.FontFamily} {t.FontSize:0.#}px",
         AdjustmentAsset => "Adjustment layer",
+        TemplateAsset => "Template",
         SharedTransformAsset st => SharedTransformInfo(st),
         MaterialAsset m => $"PBR · M {m.Metallic:0.##} · R {m.Roughness:0.##}",
         TrackItemAsset t => $"{t.Track.GoodFrames} of {t.Track.FrameCount} frames",
@@ -676,7 +677,7 @@ public sealed class AssetCard : Border
             return;
         }
 
-        if (Asset is AdjustmentAsset or SharedTransformAsset or CaptionItemAsset or DepthItemAsset)
+        if (Asset is AdjustmentAsset or TemplateAsset or SharedTransformAsset or CaptionItemAsset or DepthItemAsset)
             return; // no picture: the card keeps its icon
 
         if (Asset is MaterialAsset mat)

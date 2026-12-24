@@ -129,7 +129,23 @@ def main() -> None:
                         "end_sec": round(float(item.end_time), 3),
                     }
                 )
+        # Pauses between words, with how much of each is audible: fillers the model left out show up here
+        gaps = []
+        hop = max(1, int(0.03 * sr))
+        frames = len(wav) // hop
+        if words and frames:
+            rms = np.sqrt(np.mean(wav[: frames * hop].reshape(frames, hop) ** 2, axis=1))
+            level = 20 * np.log10(rms + 1e-9)
+            threshold = (np.percentile(level, 10) + np.percentile(level, 80)) / 2
+            edges = [0.0] + [w["end_sec"] for w in words]
+            starts = [w["start_sec"] for w in words] + [len(wav) / sr]
+            for a, b in zip(edges, starts):
+                if b - a > 0.4:
+                    part = level[int(a * sr) // hop : int(b * sr) // hop]
+                    sound = float((part > threshold).sum()) * hop / sr
+                    gaps.append({"start_sec": round(a, 3), "end_sec": round(b, 3), "sound_sec": round(sound, 2)})
         return {
+            "gaps": gaps,
             "speaker": speaker_idx,
             "language": res.language or "",
             "text": (res.text or "").strip(),

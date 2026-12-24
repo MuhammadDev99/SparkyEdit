@@ -13,6 +13,21 @@ public sealed unsafe partial class DiligentRenderer
     private static extern int SR_ReadCanvas(IntPtr renderer, byte* dst, int dstPitch, int dstCapacity, int* width, int* height);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr SR_CopyCanvasToTexture(IntPtr renderer, int* width, int* height);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int SR_ReadCanvasBegin(IntPtr renderer, int format, int outW, int outH, int* actualW, int* actualH);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int SR_ReadCanvasFinish(IntPtr renderer, int slot, byte* dst, int dstCapacity);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SR_ReadCanvasReset(IntPtr renderer);
+
+    private static bool s_copyCanvasToTextureSupported = true;
+    private static bool s_asyncReadbackSupported = true;
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetCaptureBackBuffer(IntPtr renderer, int enabled);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -161,6 +176,115 @@ public sealed unsafe partial class DiligentRenderer
         catch (EntryPointNotFoundException)
         {
             return FailRead(OutdatedDll);
+        }
+    }
+
+    public bool AsyncReadbackSupported => s_asyncReadbackSupported && _handle != IntPtr.Zero;
+
+    public bool TryCopyCanvasToTexture(out IntPtr texture, out int width, out int height)
+    {
+        texture = IntPtr.Zero;
+        width = height = 0;
+        if (!s_copyCanvasToTextureSupported || _handle == IntPtr.Zero)
+            return false;
+
+        try
+        {
+            IntPtr native = _handle;
+            int w = 0, h = 0;
+            IntPtr tex = RenderThread.Invoke(() =>
+            {
+                int rw = 0, rh = 0;
+                IntPtr ptr = SR_CopyCanvasToTexture(native, &rw, &rh);
+                w = rw;
+                h = rh;
+                return ptr;
+            });
+            if (tex == IntPtr.Zero || w <= 0 || h <= 0)
+                return FailRead(NativeReadError("Could not copy canvas to GPU texture."));
+            texture = tex;
+            width = w;
+            height = h;
+            ReadbackError = string.Empty;
+            return true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            s_copyCanvasToTextureSupported = false;
+            return false;
+        }
+    }
+
+    public bool TryBeginReadCanvas(bool nv12, int outW, int outH, out int slot, out int width, out int height)
+    {
+        slot = -1;
+        width = height = 0;
+        if (!s_asyncReadbackSupported || _handle == IntPtr.Zero)
+            return FailRead("Async readback is not available.");
+
+        try
+        {
+            IntPtr native = _handle;
+            int fmt = nv12 ? 1 : 0;
+            int s = -1, w = 0, h = 0;
+            (s, w, h) = RenderThread.Invoke(() =>
+            {
+                int aw = 0, ah = 0;
+                int idx = SR_ReadCanvasBegin(native, fmt, outW, outH, &aw, &ah);
+                return (idx, aw, ah);
+            });
+            if (s < 0)
+                return FailRead(NativeReadError("Could not begin async canvas readback."));
+            slot = s;
+            width = w;
+            height = h;
+            ReadbackError = string.Empty;
+            return true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            s_asyncReadbackSupported = false;
+            return FailRead("SceneRenderer is too old for async readback.");
+        }
+    }
+
+    public bool TryFinishReadCanvas(int slot, byte[] dst, int byteCount)
+    {
+        if (!s_asyncReadbackSupported || _handle == IntPtr.Zero)
+            return FailRead("Async readback is not available.");
+        if (byteCount > dst.Length)
+            return FailRead("Destination buffer is too small.");
+
+        try
+        {
+            IntPtr native = _handle;
+            int ok;
+            fixed (byte* p = dst)
+                ok = SR_ReadCanvasFinish(native, slot, p, byteCount);
+            if (ok == 0)
+                return FailRead(NativeReadError("Could not finish async canvas readback."));
+            ReadbackError = string.Empty;
+            return true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            s_asyncReadbackSupported = false;
+            return FailRead("SceneRenderer is too old for async readback.");
+        }
+    }
+
+    public void ResetAsyncReadback()
+    {
+        if (!s_asyncReadbackSupported || _handle == IntPtr.Zero)
+            return;
+        try
+        {
+            IntPtr native = _handle;
+            RenderThread.Invoke(() => SR_ReadCanvasReset(native));
+        }
+        catch (EntryPointNotFoundException)
+        {
+            s_asyncReadbackSupported = false;
         }
     }
 

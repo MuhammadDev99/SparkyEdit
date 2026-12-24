@@ -254,8 +254,8 @@ public static class EffectRegistry
 
     private static readonly ParamDependency DepthMeshOn = new("depthMesh", true);
 
-    /// <summary>The clip types with a Transform: the visual ones, and sound (only its 3D switch, Position and Rotation: where the speaker stands and which way it faces).</summary>
-    private static readonly ClipType[] WithTransform = [.. Visual, ClipType.Audio];
+    /// <summary>The clip types with a Transform: the visual ones, sound (only its 3D switch, Position and Rotation: where the speaker stands and which way it faces), and templates.</summary>
+    private static readonly ClipType[] WithTransform = [.. Visual, ClipType.Audio, ClipType.Template];
 
     public static readonly EffectDef Transform = new(
         "transform",
@@ -300,8 +300,8 @@ public static class EffectRegistry
     /// <summary>False for a camera clip and for an audio clip (a speaker): the Transform parameters about size and anchor mean nothing to them.</summary>
     private static bool IsNotCameraOrSound(Clip clip) => clip.Type != ClipType.Audio && IsNotCamera(clip);
 
-    /// <summary>The clip types that have an Opacity: the visual ones, and the adjustment layer (its Opacity is how much of what its effects do is mixed in).</summary>
-    private static readonly ClipType[] WithOpacity = [.. Visual, ClipType.Adjustment];
+    /// <summary>The clip types that have an Opacity: the visual ones, adjustment layers, and templates.</summary>
+    private static readonly ClipType[] WithOpacity = [.. Visual, ClipType.Adjustment, ClipType.Template];
 
     public static readonly EffectDef Opacity = new(
         "opacity",
@@ -324,7 +324,7 @@ public static class EffectRegistry
     public static readonly EffectDef Volume = new(
         "volume",
         "Volume",
-        [ClipType.Audio, ClipType.Sequence],
+        [ClipType.Audio, ClipType.Sequence, ClipType.Template],
         [new ParamDef("level", "Level", ParamKind.Number, new ParamValue(0), -96, 15, -60, 15, Step: 0.1, Unit: "dB", Decimals: 1)]
     )
     {
@@ -1612,6 +1612,13 @@ public sealed class ClipEffects : IEquatable<ClipEffects>
     /// <summary>True when this very copy (id AND instance number) of an effect is on the clip's list.</summary>
     public bool Has(EffectRef fx) => Find(fx) != null;
 
+    /// <summary>The stored instance for this effect ref, or null if not present.</summary>
+    public static EffectInstance? FindInstance(ClipEffects? effects, EffectRef fx) => effects?.Find(fx);
+
+    /// <summary>The clip with this effect instance stored (replacing an existing copy with the same ref, or appending it).</summary>
+    public static ClipEffects? WithInstance(ClipEffects? effects, EffectInstance inst) =>
+        EffectRegistry.Find(inst.Ref.DefId) == null ? effects : Replace(effects, inst.Ref, inst);
+
     private EffectInstance? Find(EffectRef fx)
     {
         for (int i = 0; i < Items.Count; i++)
@@ -2539,6 +2546,15 @@ public interface IEffectOperations
 
     /// <summary>Moves an effect of the Effects panel earlier (delta &lt; 0) or later (delta &gt; 0) in the clips' running order: the order the effects are drawn in. One undo step.</summary>
     void MoveEffect(IReadOnlyList<Clip> clips, EffectRef fx, int delta);
+
+    /// <summary>Pastes copied effect instances (values, enabled state and keyframes) onto the clips. One undo step.</summary>
+    void PasteEffects(IReadOnlyList<Clip> clips, IReadOnlyList<EffectInstance> effects);
+
+    /// <summary>Removes applied effects or resets built-in effects to defaults on the clips. One undo step.</summary>
+    void RemoveOrResetEffects(IReadOnlyList<Clip> clips, IReadOnlyList<EffectRef> effects, string label);
+
+    /// <summary>Assigns (or clears when null) the <see cref="ClipType.Template"/> clip that these clips inherit effects from live. One undo step.</summary>
+    void SetTemplate(IReadOnlyList<Clip> clips, int? templateClipId);
 
     /// <summary>
     /// Puts a preset of the Text Effects panel on the text clips among <paramref name="clips"/> (others and locked tracks are skipped): its look is written into the clip's Text effect and its motion

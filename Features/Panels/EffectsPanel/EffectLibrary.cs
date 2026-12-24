@@ -332,10 +332,10 @@ public sealed class ShaderEffectDefinition
     /// <summary>The effect as the effect system sees it (parameters, keyframes, the Effect Controls section). Built once.</summary>
     public EffectDef Def => _def ??= BuildDef();
 
-    private static readonly ClipType[] PictureTypes = [ClipType.Video, ClipType.Project, ClipType.Image, ClipType.Sequence, ClipType.Text, ClipType.Particles, ClipType.Adjustment];   // a sequence takes picture effects too: they run on every layer inside it (see SceneBuilder.WithSequenceEffects)
+    private static readonly ClipType[] PictureTypes = [ClipType.Video, ClipType.Project, ClipType.Image, ClipType.Sequence, ClipType.Text, ClipType.Particles, ClipType.Adjustment, ClipType.Template];   // a sequence takes picture effects too: they run on every layer inside it (see SceneBuilder.WithSequenceEffects)
     private static readonly ClipType[] PhysicsTypes = [ClipType.Video, ClipType.Project, ClipType.Image, ClipType.Sequence, ClipType.Text, ClipType.ThreeD];
     private static readonly ClipType[] ObjectTypes = [.. PictureTypes, ClipType.ThreeD]; // a picture effect that also works on 3D objects (see WorksOnObjects); which 3D clips take it is EffectOperations.CanApply's call
-    private static readonly ClipType[] AudioTypes = [ClipType.Audio, ClipType.Adjustment]; // on an adjustment layer an audio effect works on the sound of the lower tracks
+    private static readonly ClipType[] AudioTypes = [ClipType.Audio, ClipType.Adjustment, ClipType.Template]; // on an adjustment layer an audio effect works on the sound of the lower tracks
     private static readonly ClipType[] SpeedRampTypes = [ClipType.Video, ClipType.Audio, ClipType.Sequence, ClipType.Project];
     private static readonly ClipType[] SpeedRampLayerTypes = [.. SpeedRampTypes, ClipType.Adjustment];   // on an adjustment layer Speed Ramp is a non-destructive time warp of the layers below it (see SpeedRamp.TryGetWarp)
     private static readonly ClipType[] SmoothFramesTypes = [ClipType.Video, ClipType.Sequence, ClipType.Project, ClipType.Adjustment];   // on an adjustment layer they change the time of every layer below it (see ClipResolver.HeldFrame)
@@ -961,15 +961,16 @@ float4 Effect(EffectInput e)
     /// The effects of one clip that are switched on, in running order, at most <see cref="ShaderEffectDefinition.MaxChain"/> (what the renderer runs). Null for the usual clip without any
     /// (or with its master effect switch off): called for every layer of every frame, so it allocates nothing then.
     /// </summary>
-    public static List<(ShaderEffectDefinition Def, EffectRef Ref)>? ChainOf(Clip clip)
+    public static List<(ShaderEffectDefinition Def, EffectRef Ref)>? ChainOf(Clip clip, int? timelineFrame = null)
     {
-        if (!clip.FxEnabled || clip.Effects == null)
+        ClipEffects? effects = ClipTemplates.EffectiveEffects(clip, timelineFrame);
+        if (!clip.FxEnabled || effects == null)
             return null;
 
         List<(ShaderEffectDefinition, EffectRef)>? chain = null;
-        for (int i = 0; i < clip.Effects.Items.Count; i++)
+        for (int i = 0; i < effects.Items.Count; i++)
         {
-            EffectInstance inst = clip.Effects.Items[i];
+            EffectInstance inst = effects.Items[i];
             if (!inst.Enabled || Find(inst.Ref.DefId) is not { IsAudio: false, IsLogic: false } def)
                 continue; // (an audio effect is not a shader: the mixer runs it; logic effects run in C#: Physics, Link, SpeedRamp)
             chain ??= new List<(ShaderEffectDefinition, EffectRef)>(ShaderEffectDefinition.MaxChain);

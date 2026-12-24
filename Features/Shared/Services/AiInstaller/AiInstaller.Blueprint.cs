@@ -2,7 +2,7 @@ namespace SparkyEdit.Features;
 
 using System;
 
-/// <summary>Stable package IDs matching SparkyEdit's 7 optional local AI workers.</summary>
+/// <summary>Stable package IDs matching SparkyEdit's 8 optional local AI workers.</summary>
 public static class AiPackageId
 {
     public const string Roto = "roto";
@@ -12,6 +12,7 @@ public static class AiPackageId
     public const string Transcribe = "transcribe";
     public const string ImageGen = "image-gen";
     public const string SlowMo = "slow-mo";
+    public const string Verbatim = "verbatim";
 }
 
 /// <summary>PyTorch wheel index selected automatically from local GPU hardware and driver version.</summary>

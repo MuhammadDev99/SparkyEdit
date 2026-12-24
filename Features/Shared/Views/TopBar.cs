@@ -43,6 +43,7 @@ internal sealed class TopBar : Border
 
         // Media
         AddTool(left, LeftPanelTab.Assets, Icons.Assets);
+        AddTool(left, LeftPanelTab.WebImages, Icons.WebImages, "Web Images\nSearch Bing, DuckDuckGo, and GIFs and drag onto the timeline.");
         AddTool(left, LeftPanelTab.Record, Icons.Record);
         AddTool(left, LeftPanelTab.Script, Icons.Script);
         left.Children.Add(Divider());
@@ -278,6 +279,7 @@ internal sealed class TopBar : Border
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
             void Tool(LeftPanelTab tab, string path) => map[ToolPanels.IdOf(tab)] = path;
             Tool(LeftPanelTab.Assets, Assets);
+            Tool(LeftPanelTab.WebImages, WebImages);
             Tool(LeftPanelTab.Record, Record);
             Tool(LeftPanelTab.Script, Script);
             Tool(LeftPanelTab.EffectsLibrary, Effects);
@@ -308,6 +310,7 @@ internal sealed class TopBar : Border
         public const string Viewer = "M3 5h18v12H3z M8 21h8 M12 17v4 M10 9l5 3-5 3z";
         public const string Timeline = "M3 6h9v3H3z M8 11h13v3H8z M3 16h11v3H3z";
         public const string Assets = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
+        public const string WebImages = "M3 5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v7 M3 15l4-4 3 3 2-2 M8.5 7.5a1.5 1.5 0 1 0 0.01 0 M16 17a3 3 0 1 0 0.01 0 M18.2 19.2L21 22";
         public const string Record = "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M6 11a6 6 0 0 0 12 0 M12 17v4 M9 21h6";
         public const string Script = "M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6";
         public const string Effects = "M10 4l1.8 5.2L17 11l-5.2 1.8L10 18l-1.8-5.2L3 11l5.2-1.8z M19 14v4 M17 16h4";

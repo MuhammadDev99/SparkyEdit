@@ -130,6 +130,7 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
         var qualityRow = default(StackPanel)!;
         var resolutionRow = default(StackPanel)!;
         var hardwareBox = new ToggleRow("Use the GPU encoder when available (checking...)") { IsChecked = _p.UseHardware };
+        var proxyBox = new ToggleRow("Use proxy files when available (faster decode, lower quality)") { IsChecked = _p.UseProxies };
         var tenBitBox = new ToggleRow("10-bit colour") { IsChecked = _p.TenBit };
         var revealBox = new ToggleRow("Show the file in its folder when finished") { IsChecked = _p.RevealWhenDone };
         var hardwareSetting = default(StackPanel)!;
@@ -252,6 +253,7 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             Quality = _p.Quality,
             IncludeAudio = _p.IncludeAudio && ExportFormats.HasAudio(_p.Codec),
             UseHardware = _p.UseHardware,
+            UseProxies = _p.UseProxies,
             CustomBitrateKbps = TargetBitrateKbps(),
             AudioBitrateKbps = _p.AudioBitrateKbps,
             ColorDepth = _p.TenBit && ExportFormats.HasTenBit(_p.Codec) ? ExportColorDepth.Bit10 : ExportColorDepth.Bit8,
@@ -312,6 +314,9 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
                 sumEncoder.Text = works && ExportFormats.ProvenHardwareEncoder(codec) is { } enc ? "GPU - " + ExportFormats.HardwareLabel(enc) : "CPU (no GPU encoder found)";
             else
                 sumEncoder.Text = "Checking the GPU encoder...";
+
+            if (_p.UseProxies)
+                sumEncoder.Text += " (proxies)";
 
             sumSubtitles.Text = settings.Subtitles switch
             {
@@ -578,6 +583,11 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             Remember(p => p with { UseHardware = hardwareBox.IsChecked == true });
             RefreshSummary();
         };
+        proxyBox.IsCheckedChanged += (_, _) =>
+        {
+            Remember(p => p with { UseProxies = proxyBox.IsChecked == true });
+            RefreshSummary();
+        };
         tenBitBox.IsCheckedChanged += (_, _) =>
         {
             Remember(p => p with { TenBit = tenBitBox.IsChecked == true });
@@ -714,6 +724,7 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             new StackPanel { Spacing = 10, Children = { rangeGrid, rangeBar, barScale, rangeButtons, durationText } });
         StackPanel pathSetting = Setting("Save as", string.Empty, pathRow, out pathLabel);
         hardwareSetting = Setting("GPU encoder", "Encoding on the graphics card is much faster than on the CPU.", hardwareBox);
+        StackPanel proxySetting = Setting("Proxies", "Decode proxy files instead of the originals when available. Much faster when video decoding is the bottleneck; clips without a proxy still use their original.", proxyBox);
         tenBitSetting = Setting("10-bit colour", "Less banding in gradients. Needs a player that supports 10-bit video.", tenBitBox);
         StackPanel revealSetting = Setting("When it is finished", string.Empty, revealBox);
 
@@ -730,6 +741,7 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
                 pathSetting,
                 new TextBlock { Text = "Advanced", FontSize = 21, FontWeight = FontWeight.SemiBold, Foreground = ThemeColors.Neutral[15], Margin = new Thickness(0, 10, 0, 0) },
                 hardwareSetting,
+                proxySetting,
                 tenBitSetting,
                 subtitleSetting,
                 revealSetting,

@@ -345,7 +345,7 @@ public sealed partial class AssetPanelControl : UserControl
 
         // ... and show what the core already knows about
         var known = Core.Instance.GetProjectItems();
-        foreach (var asset in known.Videos.Cast<Asset>().Concat(known.Audios).Concat(known.Images.Where(i => !QuadCarrier.IsEmitter(i))).Concat(known.Sequences).Concat(known.Primitives).Concat(known.Texts).Concat(known.Adjustments).Concat(known.Models).Concat(known.Customs).OrderBy(a => a.Id))
+        foreach (var asset in known.Videos.Cast<Asset>().Concat(known.Audios).Concat(known.Images.Where(i => !QuadCarrier.IsEmitter(i))).Concat(known.Sequences).Concat(known.Primitives).Concat(known.Texts).Concat(known.Adjustments).Concat(known.Templates).Concat(known.Models).Concat(known.Customs).OrderBy(a => a.Id))
             AddCard(asset, GuessStatus(asset));
         SyncTrackCards();
         SyncRotoCards();
@@ -453,6 +453,7 @@ public sealed partial class AssetPanelControl : UserControl
         PrimitiveAsset => AssetStatus.Ready,
         TextAsset => AssetStatus.Ready,
         AdjustmentAsset => AssetStatus.Ready,
+        TemplateAsset => AssetStatus.Ready,
         SharedTransformAsset => AssetStatus.Ready,
         MaterialAsset => AssetStatus.Ready,
         ModelAsset { TriangleCount: > 0 } => AssetStatus.Ready,
@@ -1273,6 +1274,7 @@ public sealed partial class AssetPanelControl : UserControl
                 new() { Text = "Add Sky", OnSelected = () => AddPrimitive(PrimitiveShape.Sky) },
                 new() { Text = "Add Text", OnSelected = AddText },
                 new() { Text = "Add Adjustment Layer", OnSelected = AddAdjustment },
+                new() { Text = "Add Template", OnSelected = AddTemplate },
                 new() { Text = "Add Shared Transform", OnSelected = AddSharedTransform },
                 new() { Text = "Add PBR Material", OnSelected = () => AddPbrMaterial() },
                 ContextMenuOption.Separator,
@@ -1550,6 +1552,8 @@ public sealed partial class AssetPanelControl : UserControl
         }
 
         card.Asset.Name = newName;
+        SparkyEdit.TimelinePanel.Features.ClipSync.Instance.RefreshTitles();
+        SparkyEdit.TimelinePanel.TimelineContext.Instance.ActiveCanvas?.Invalidate();
 
         // A sequence and its timeline share one name (the timeline tab shows it)
         if (card.Asset is SequenceAsset renamed)
@@ -1886,6 +1890,7 @@ public sealed partial class AssetPanelControl : UserControl
             ContextMenuOption.Separator,
             new() { Text = "Add Text", IconDraw = AssetIcons.Text, OnSelected = AddText },
             new() { Text = "Add Adjustment Layer", IconDraw = AssetIcons.Adjustment, OnSelected = AddAdjustment },
+            new() { Text = "Add Template", IconDraw = AssetIcons.Template, OnSelected = AddTemplate },
             new() { Text = "Add Shared Transform", IconDraw = AssetIcons.SharedTransform, OnSelected = AddSharedTransform },
             new() { Text = "Add PBR Material", IconDraw = AssetIcons.Sphere, OnSelected = () => AddPbrMaterial() },
         ]);
@@ -1925,6 +1930,25 @@ public sealed partial class AssetPanelControl : UserControl
             name = $"Adjustment Layer {i}";
 
         var asset = new AdjustmentAsset { Name = name };
+        Core.Instance.Add(asset);
+
+        if (_cards.TryGetValue(asset.Id, out var card))
+            SelectOnly(card);
+        Focus();
+    }
+
+    /// <summary>
+    /// Adds a template clip to the pool (ready at once, nothing to import) and selects it. Drag it onto the timeline and edit its effects; other clips can inherit from it live.
+    /// </summary>
+    private void AddTemplate()
+    {
+        var used = new HashSet<string>(
+            Core.Instance.GetProjectItems().Templates.Select(a => a.Name), StringComparer.OrdinalIgnoreCase);
+        string name = "Template";
+        for (int i = 2; used.Contains(name); i++)
+            name = $"Template {i}";
+
+        var asset = new TemplateAsset { Name = name };
         Core.Instance.Add(asset);
 
         if (_cards.TryGetValue(asset.Id, out var card))
@@ -2160,6 +2184,7 @@ public sealed partial class AssetPanelControl : UserControl
         AssetType.Caption => TypeFilter.Text, // SRT files show with the text and subtitles
         AssetType.Depth => TypeFilter.Video,  // a depth video shows with the videos
         AssetType.AdjustmentLayer => TypeFilter.Effects,
+        AssetType.Template => TypeFilter.Effects,
         AssetType.SharedTransform => TypeFilter.Effects,
         AssetType.Transition => TypeFilter.Effects,
         AssetType.Sequence => TypeFilter.Sequence,

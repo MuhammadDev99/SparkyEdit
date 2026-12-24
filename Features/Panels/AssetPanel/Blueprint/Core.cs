@@ -44,4 +44,5 @@ public class AssetsResult
     public IReadOnlyList<ModelAsset> Models { get; init; } = [];
     public IReadOnlyList<SharedTransformAsset> SharedTransforms { get; init; } = [];
     public IReadOnlyList<MaterialAsset> Materials { get; init; } = [];
+    public IReadOnlyList<TemplateAsset> Templates { get; init; } = [];
 }

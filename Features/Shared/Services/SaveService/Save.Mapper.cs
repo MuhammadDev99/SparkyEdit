@@ -49,7 +49,7 @@ internal static partial class SparkyMapper
         }
 
         AssetsResult items = AssetCore.Instance.GetProjectItems();
-        foreach (Asset a in items.Videos.Cast<Asset>().Concat(items.Audios).Concat(items.Images).Concat(items.Sequences).Concat(items.Primitives).Concat(items.Texts).Concat(items.Adjustments).Concat(items.Models).Concat(items.SharedTransforms).Concat(items.Materials))
+        foreach (Asset a in items.Videos.Cast<Asset>().Concat(items.Audios).Concat(items.Images).Concat(items.Sequences).Concat(items.Primitives).Concat(items.Texts).Concat(items.Adjustments).Concat(items.Templates).Concat(items.Models).Concat(items.SharedTransforms).Concat(items.Materials))
         {
             // A particle emitter belongs to the clips that play it, never to the pool: the ones no clip uses any more are left out of the file (they were never shown), the used ones are collected through their clips below.
             if (a is ImageAsset { ParticleJson: not null })
@@ -369,6 +369,13 @@ internal static partial class SparkyMapper
                 TextPresetId = tr.TextPresetId,
                 TransitionDefinition = (SparkyEdit.TransitionsPanel.TransitionLibrary.ShaderFor(tr) ?? SparkyEdit.TransitionsPanel.TransitionLibrary.AudioFor(tr))?.ToEmbeddedJson(),
             },
+            TemplateAsset tpl => new AssetDto
+            {
+                Id = tpl.Id,
+                Kind = AssetType.Template,
+                Name = tpl.Name,
+                InPool = inPool,
+            },
             SharedTransformAsset st => new AssetDto
             {
                 Id = st.Id,
@@ -474,6 +481,7 @@ internal static partial class SparkyMapper
                     LinkId = c.LinkId,
                     GroupId = c.GroupId,
                     SharedTransformId = c.SharedTransform?.Id,
+                    TemplateClipId = c.TemplateClipId,
                     Effects = EffectsToDto(c.Effects),
                 }),
             ],
@@ -637,7 +645,7 @@ internal static partial class SparkyMapper
                 continue;
 
             byId[dto.Id] = asset;
-            if (dto.InPool && dto.Kind is AssetType.Video or AssetType.Audio or AssetType.Image or AssetType.Sequence or AssetType.Project or AssetType.EditedClip or AssetType.ThreeD or AssetType.Text or AssetType.AdjustmentLayer or AssetType.Custom or AssetType.SharedTransform or AssetType.Material)
+            if (dto.InPool && dto.Kind is AssetType.Video or AssetType.Audio or AssetType.Image or AssetType.Sequence or AssetType.Project or AssetType.EditedClip or AssetType.ThreeD or AssetType.Text or AssetType.AdjustmentLayer or AssetType.Template or AssetType.Custom or AssetType.SharedTransform or AssetType.Material)
                 poolAssets.Add(asset);
         }
 
@@ -1134,6 +1142,9 @@ internal static partial class SparkyMapper
             case AssetType.AdjustmentLayer:
                 return new AdjustmentAsset { Id = dto.Id, Name = name };
 
+            case AssetType.Template:
+                return new TemplateAsset { Id = dto.Id, Name = name };
+
             case AssetType.SharedTransform:
                 // The group's movement is a Transform effect; a 2D clip type is what its parameters are checked against
                 return new SharedTransformAsset { Id = dto.Id, Name = name, Effects = EffectsFromDto(dto.SharedEffects, ClipType.Image, dto.Id, warnings), PivotMode = dto.SharedPivot == 1 ? global::SparkyEdit.AssetPanel.SharedPivotMode.Individual : global::SparkyEdit.AssetPanel.SharedPivotMode.Median };
@@ -1382,6 +1393,7 @@ internal static partial class SparkyMapper
                 LinkId = c.LinkId,
                 GroupId = c.GroupId,
                 SharedTransform = sharedTransform,
+                TemplateClipId = c.TemplateClipId,
                 Effects = EffectsFromDto(c.Effects, clipType, c.Id, warnings),
                 SelectType = ClipSelectType.None,
             };

@@ -44,8 +44,8 @@
 - `NotificationViewBlueprint.axaml.cs` (11) NotificationViewBlueprint : UserControl
 
 ## Features/Shared/Services/AiInstaller/
-- `AiInstaller.Blueprint.cs` (117) AiPackageId, AiComputeProfile, AiHardwareStatus, AiPackageState, AiCompatLevel, AiHardwareInfo, +5 more - Stable package IDs matching SparkyEdit's 7 optional local AI workers.
-- `AiInstaller.Catalog.cs` (341) AiPackageCatalog - Pinned, self-contained package specifications for SparkyEdit's 7 optional local AI workers.
+- `AiInstaller.Blueprint.cs` (118) AiPackageId, AiComputeProfile, AiHardwareStatus, AiPackageState, AiCompatLevel, AiHardwareInfo, +5 more - Stable package IDs matching SparkyEdit's 8 optional local AI workers.
+- `AiInstaller.Catalog.cs` (363) AiPackageCatalog - Pinned, self-contained package specifications for SparkyEdit's 8 optional local AI workers.
 - `AiInstaller.Hardware.cs` (199) AiHardwareProbe - Detects local NVIDIA GPU capabilities, driver version, and VC++ runtime presence in pure C#, and maps each AiPackageSpec to a PyTorch wheel index and compatibility badge.
 - `AiInstaller.HfAuth.cs` (529) AiHfAuth, AiHfAuthDialog - Manages Hugging Face token storage and gated-repo access checks for SparkyEdit's AI installer.
 - `AiInstaller.Service.cs` (1820) AiInstallService : ISingleton<AiInstallService> - Manages SparkyEdit's isolated local AI tool installations under AiModelsRoot.
@@ -58,7 +58,7 @@
 - `Cache.Events.cs` (70) CacheEventType, CacheEvent, CacheOptions, CacheJobException : System.Exception - What the cache generator reports while it works (one stream of these per RunAsync call).
 - `Cache.Ffmpeg.cs` (417) FfmpegTools - Runs the ffmpeg / ffprobe executables.
 - `Cache.Files.cs` (269) CacheFiles - File helpers of the cache.
-- `Cache.Filmstrip.cs` (191) CacheJob - Filmstrip sheets (optional) and posters (optional).
+- `Cache.Filmstrip.cs` (217) CacheJob - Filmstrip sheets (optional) and posters (optional).
 - `Cache.Generator.cs` (249) CacheGenerator - Makes the media cache (video proxies, conformed audio, waveform peaks, image proxies, filmstrips, posters, metadata) in-process.
 - `Cache.Hash.cs` (155) CacheHash - The two ids a cached file has.
 - `Cache.Job.cs` (245) CacheTarget, CacheJob - One file as the generator knows it.
@@ -102,12 +102,12 @@
 ## Features/Shared/Services/SaveService/
 - `BakeSelection.cs` (56) BakedRangeEntry, BakeManifest
 - `Save.AutoSave.cs` (111) AutoSaveLimits, AutoSaver - The range of the auto save interval (the settings slider).
-- `Save.Blueprint.cs` (997) SparkyFormat, SparkyFile, AssetFolderDto, RotoAssetDto, TrackAssetDto, ProjectDto, +40 more - ========================================================================================== SAVE SERVICE BLUEPRINT (Features/SaveService/Save.Blueprint.cs) Saves and loads a PROJECT as a single ".sparky" file.
+- `Save.Blueprint.cs` (1017) SparkyFormat, SparkyFile, AssetFolderDto, RotoAssetDto, TrackAssetDto, ProjectDto, +42 more - ========================================================================================== SAVE SERVICE BLUEPRINT (Features/SaveService/Save.Blueprint.cs) Saves and loads a PROJECT as a single ".sparky" file.
 - `Save.CachePaths.cs` (106) SaveCachePaths - Copies of asset metadata with their CACHE paths rewritten (proxies, thumbnails, filmstrip sheets).
 - `Save.Dialogs.cs` (299) SaveChoice, SparkyDialogs - What the user chose in the "unsaved changes" prompt.
 - `Save.Io.cs` (339) SparkyIo - Reading and writing the file.
-- `Save.Library.cs` (462) LibraryIds, LibraryImport, SparkyMapper - Where new ids come from when assets / timelines are copied (the library has counters of its own, a project uses the live generators).
-- `Save.Mapper.cs` (1689) SparkyMapper, LinkedWrite - Live model <-> DTOs: the only place that knows both sides.
+- `Save.Library.cs` (465) LibraryIds, LibraryImport, SparkyMapper - Where new ids come from when assets / timelines are copied (the library has counters of its own, a project uses the live generators).
+- `Save.Mapper.cs` (1701) SparkyMapper, LinkedWrite - Live model <-> DTOs: the only place that knows both sides.
 - `Save.Paths.cs` (327) SparkyPaths - See "DEFAULT LOCATION" and "CACHE PATHS" in Save.Blueprint.cs.
 - `Save.Recovery.cs` (128) CrashRecovery - Manages per-project session lock ( .sparky.lock ) and autosave sidecar ( .sparky.autosave ) so an unclean exit leaves an identifiable recovery candidate on next open.
 - `Save.Relink.cs` (287) CollectResult, MediaRelinker, ProjectCollector
@@ -125,5 +125,5 @@
 - `UpdateService.cs` (298) UpdateCheckStatus, UpdateInfo, UpdateCheckResult, UpdateService : ISingleton<UpdateService>
 
 ## Features/Shared/Views/
-- `TopBar.cs` (340) TopBar : Border - The strip above the whole top area: one icon per tool panel (grouped: media \| effects \| text and audio \| tools), the other dock panels (Export Queue), then the windows (Export, Sketchfab, Scene Viewer, Settings, ...) on 
+- `TopBar.cs` (343) TopBar : Border - The strip above the whole top area: one icon per tool panel (grouped: media \| effects \| text and audio \| tools), the other dock panels (Export Queue), then the windows (Export, Sketchfab, Scene Viewer, Settings, ...) on 
 - `UiLook.cs` (52) UiLook - The shared look of the editor's own windows (Settings, the start window): the same corner radii, outline width and fading hover, so the windows feel like one app.

@@ -243,7 +243,7 @@ internal sealed class AudioFxChain
 
     private static List<AudioFxStage>? StagesOfCore(Clip clip, double c, double d, double fps, long rangeStart, long rangeEnd, double canvasAspect)
     {
-        ClipEffects? effects = clip.Effects;
+        ClipEffects? effects = ClipTemplates.EffectiveEffects(clip);
         if (effects == null)
             return null;
 

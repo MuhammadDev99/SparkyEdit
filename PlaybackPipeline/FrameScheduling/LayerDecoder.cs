@@ -16,11 +16,12 @@ public sealed record CustomClipRequest(CustomManifest Manifest, int Frame, doubl
 
 /// <summary>
 /// Everything needed to decode one layer, copied out of the editor on the UI thread (so the decoding thread never touches the
-/// timeline while the user edits it). <see cref="Owner"/> is the timeline clip's id: the decoder service keeps one read position per
-/// (file, owner), so two clips of the same file at different source times never fight over one position.
+/// timeline while the user edits it). <see cref="Owner"/> is the timeline clip's id (for clip-scoped caches such as stills, custom clips,
+/// and logs). <see cref="DecoderOwner"/> is the track/lane id used for <see cref="VideoDecoderService"/> so sequential jump cuts of the
+/// same file on the same track reuse the open decoder on both Windows and Linux instead of re-opening it at every cut.
 /// </summary>
 public sealed record LayerSource(string? ProxyPath, string OriginalPath, double Seconds, int Owner, string? AssetName, bool IsStill = false, PrimitiveShape? Shape = null, ModelAsset? Model = null, string? ParticleJson = null, ProjectPlan? Project = null,
-                          double TimeStep = 0.0, double SourceLo = 0.0, double SourceHi = 0.0, bool PreviewOnly = false, CustomClipRequest? Custom = null)
+                          double TimeStep = 0.0, double SourceLo = 0.0, double SourceHi = 0.0, bool PreviewOnly = false, CustomClipRequest? Custom = null, int DecoderOwner = 0)
 {
     // PreviewOnly: the layer was planned for the viewer (preferProxy). Effects that decode EXTRA pictures of the clip (time window, Picture emitter) then use the proxy only, never the original (see LayerDecoder.TryDecodeEffectPicture).
     // TimeStep / SourceLo / SourceHi (Stage 08): source seconds per timeline frame (signed: a reversed clip walks backwards) and the range of source seconds the clip covers, for FetchAt. 0 = unknown: no time window.
@@ -46,15 +47,38 @@ public sealed record LayerSource(string? ProxyPath, string OriginalPath, double 
     }
 
     /// <summary>UI thread: copies what is needed to decode the layer.</summary>
-    public static LayerSource From(ResolvedLayer layer, bool preferProxy) => From(layer, preferProxy, 0);
+    public static LayerSource From(ResolvedLayer layer, bool preferProxy, bool? previewOnly = null) => From(layer, preferProxy, 0, previewOnly: previewOnly);
+
+    /// <summary>
+    /// Computes the decoder lane id for <paramref name="layer"/>: keyed by track (plus nesting path and between-transition slot)
+    /// rather than clip id, so sequential cuts of the same file on the same track reuse one open decoder across both Windows and Linux.
+    /// </summary>
+    public static int ComputeDecoderOwner(ResolvedLayer layer, int outerDecoderOwner = 0)
+    {
+        HashCode hash = new();
+        hash.Add(outerDecoderOwner);
+        if (layer.Parents != null)
+        {
+            foreach (ParentClip parent in layer.Parents)
+            {
+                hash.Add(parent.Clip.Track?.Id ?? parent.Clip.TrackIndex);
+                hash.Add(parent.Phase is { HasPartner: true, Incoming: true } ? 1 : 0);
+            }
+        }
+        hash.Add(layer.Clip.Track?.Id ?? layer.Clip.TrackIndex);
+        hash.Add(layer.Phase is { HasPartner: true, Incoming: true } ? 1 : 0);
+        return hash.ToHashCode();
+    }
 
     /// <summary>UI thread. <paramref name="depth"/>: how many projects the layer is already inside (a project clip's inner scene is planned here too, see <see cref="ProjectPlan"/>).</summary>
-    public static LayerSource From(ResolvedLayer layer, bool preferProxy, int depth, bool forceSmoothFrames = false, double subFrameSec = 0.0)
+    public static LayerSource From(ResolvedLayer layer, bool preferProxy, int depth, bool forceSmoothFrames = false, double subFrameSec = 0.0, int outerDecoderOwner = 0, bool? previewOnly = null)
     {
+        bool isPreview = previewOnly ?? preferProxy;
         bool smoothFrames = forceSmoothFrames || layer.SmoothFramesFromAdjustment || ClipEffects.HasActiveSmoothFrames(layer.Clip);
+        int decoderOwner = ComputeDecoderOwner(layer, outerDecoderOwner);
 
-        // A project clip: the picture is the project's own timeline drawn off screen at its own moment (exact = the original, never the proxy: export, capture)
-        ProjectPlan? project = layer.Asset is SequenceAsset sequenceAsset ? ProjectPlan.Build(sequenceAsset, layer.SourceSeconds, exact: !preferProxy, depth, smoothFrames) : null;
+        // A project clip: the picture is the project's own timeline drawn off screen at its own moment (exact = export / capture, preferProxy = decode proxies when enabled)
+        ProjectPlan? project = layer.Asset is SequenceAsset sequenceAsset ? ProjectPlan.Build(sequenceAsset, layer.SourceSeconds, exact: !isPreview, depth, smoothFrames, decoderOwner, preferProxy: preferProxy, previewOnly: isPreview) : null;
         string? proxyPath = preferProxy ? ProxyPathOf(layer.Asset) : null;
         string originalPath = OriginalPathOf(layer.Asset, layer.Clip, layer.Phase?.Shader != null);
 
@@ -62,7 +86,7 @@ public sealed record LayerSource(string? ProxyPath, string OriginalPath, double 
         bool depthOverridden = false;
 
         // The viewer's depth view (preview only, never export / capture): a frame whose depth was generated shows the depth picture instead of the footage
-        if (preferProxy && SparkyEdit.DepthPanel.DepthView.TryGetMedia(SparkyEdit.DepthPanel.DepthRanges.SourcePathOf(layer.Asset), sourceSeconds, out string depthMedia))
+        if (isPreview && SparkyEdit.DepthPanel.DepthView.TryGetMedia(SparkyEdit.DepthPanel.DepthRanges.SourcePathOf(layer.Asset), sourceSeconds, out string depthMedia))
         {
             proxyPath = null;
             originalPath = depthMedia;
@@ -104,7 +128,7 @@ public sealed record LayerSource(string? ProxyPath, string OriginalPath, double 
                     hi = fileSeconds;
             }
         }
-        return new(proxyPath, originalPath, sourceSeconds, layer.Clip.Id, layer.Asset.Name, layer.Asset is ImageAsset, (layer.Asset as PrimitiveAsset)?.Shape, layer.Asset as ModelAsset, (layer.Asset as ImageAsset)?.ParticleJson, project, step, lo, hi, preferProxy, layer.Custom);
+        return new(proxyPath, originalPath, sourceSeconds, layer.Clip.Id, layer.Asset.Name, layer.Asset is ImageAsset, (layer.Asset as PrimitiveAsset)?.Shape, layer.Asset as ModelAsset, (layer.Asset as ImageAsset)?.ParticleJson, project, step, lo, hi, isPreview, layer.Custom, decoderOwner);
     }
 }
 
@@ -169,7 +193,7 @@ public static class LayerDecoder
         string? proxy = !string.IsNullOrEmpty(source.ProxyPath) && File.Exists(source.ProxyPath) ? source.ProxyPath : null;
 
         if (proxy != null
-            && service.TryGetFrame(proxy, source.Seconds, out frame, source.Owner) && frame.RgbTexture != IntPtr.Zero)
+            && service.TryGetFrame(proxy, source.Seconds, out frame, source.DecoderOwner) && frame.RgbTexture != IntPtr.Zero)
         {
             usedProxy = true;
             return true;
@@ -182,7 +206,7 @@ public static class LayerDecoder
             return false;
         }
 
-        if (service.TryGetFrame(source.OriginalPath, source.Seconds, out frame, source.Owner))
+        if (service.TryGetFrame(source.OriginalPath, source.Seconds, out frame, source.DecoderOwner))
         {
             if (frame.RgbTexture != IntPtr.Zero)
                 return true;
@@ -195,13 +219,14 @@ public static class LayerDecoder
     }
 
     /// <summary>
-    /// Linux zero copy: the picture of a plain video layer as a VRAM picture (NVDEC -> CUDA -> Vulkan), or null = use <see cref="TryDecode"/>. Only for the viewer (PreviewOnly: export and capture keep the host path)
-    /// and only when nothing needs the host pixels: no effect that reads a time window or depth, no depth mesh. A proxy that has no device picture falls back to the host path as a whole (proxy first, then original).
+    /// Linux zero copy: the picture of a plain video layer as a VRAM picture (NVDEC -> CUDA -> Vulkan), or null = use <see cref="TryDecode"/>.
+    /// Used for both viewer and export when nothing needs the host pixels: no effect that reads a time window or depth, no depth mesh.
+    /// A proxy that has no device picture falls back to the host path as a whole (proxy first, then original).
     /// </summary>
     private static LayerPicture? TryDecodeDevice(LayerSource source, RenderLayer layer, out bool usedProxy)
     {
         usedProxy = false;
-        if (!OperatingSystem.IsLinux() || !source.PreviewOnly || source.IsStill || source.Shape != null || source.Model != null || source.ParticleJson != null
+        if (!OperatingSystem.IsLinux() || source.IsStill || source.Shape != null || source.Model != null || source.ParticleJson != null
             || source.Custom != null || source.Project != null || layer.DepthMesh != null || GifMedia.IsGifPath(source.OriginalPath)
             || s_renderer is not DiligentRenderer renderer || !renderer.CanImportDeviceFrames())
             return null;
@@ -215,11 +240,11 @@ public static class LayerDecoder
         GpuVideoDecoder.DevFrame f;
         if (proxy != null)
         {
-            if (!service.TryGetDevFrame(proxy, source.Seconds, out f, source.Owner))
+            if (!service.TryGetDevFrame(proxy, source.Seconds, out f, source.DecoderOwner))
                 return null;
             usedProxy = true;
         }
-        else if (!service.TryGetDevFrame(source.OriginalPath, source.Seconds, out f, source.Owner))
+        else if (!service.TryGetDevFrame(source.OriginalPath, source.Seconds, out f, source.DecoderOwner))
         {
             return null;
         }
@@ -241,7 +266,7 @@ public static class LayerDecoder
         if (!source.PreviewOnly || source.IsStill)
             return TryDecode(source, out frame, out _, out _) && frame.RgbTexture != IntPtr.Zero;
         string? proxy = !string.IsNullOrEmpty(source.ProxyPath) && File.Exists(source.ProxyPath) ? source.ProxyPath : null;
-        return proxy != null && VideoDecoderService.Instance.TryGetFrame(proxy, source.Seconds, out frame, source.Owner) && frame.RgbTexture != IntPtr.Zero;
+        return proxy != null && VideoDecoderService.Instance.TryGetFrame(proxy, source.Seconds, out frame, source.DecoderOwner) && frame.RgbTexture != IntPtr.Zero;
     }
 
     /// <summary>
@@ -362,6 +387,42 @@ public static class LayerDecoder
     }
 
     /// <summary>
+    /// Render thread. Draws the inner scene of a project clip into the renderer's canvas (off screen) and copies it directly to a GPU texture
+    /// (zero CPU readback, zero alpha loop, zero re-upload). Returns false when the backend does not support GPU canvas-to-texture copy
+    /// or when the project is empty (let the fast CPU black-fill path handle empty projects).
+    /// </summary>
+    internal static bool TryRenderProjectTextureGpu(DiligentRenderer renderer, ProjectPlan plan, out IntPtr texture, out int width, out int height, out string? error)
+    {
+        texture = IntPtr.Zero;
+        width = plan.Width;
+        height = plan.Height;
+        error = null;
+
+        bool wasOffscreen = renderer.IsOffscreen;
+        renderer.SetOffscreen(true);
+        try
+        {
+            var items = new List<RenderItem>();
+            DecodeSceneCore(plan.Scene, plan.Sources, items, nested: true);
+
+            if (items.Count == 0 && plan.Scene.Environment.Sky == null)
+                return false;
+
+            renderer.Render(plan.Width, plan.Height, items, plan.Scene.Environment);
+            if (!renderer.TryCopyCanvasToTexture(out texture, out width, out height))
+            {
+                error = renderer.ReadbackError;
+                return false;
+            }
+            return true;
+        }
+        finally
+        {
+            renderer.SetOffscreen(wasOffscreen);
+        }
+    }
+
+    /// <summary>
     /// Render thread. Draws the inner scene of a project clip into the renderer's canvas (off screen: nothing is shown in the window) and reads it back as BGRA, so it can become the
     /// picture of the project's layer. The outer frame is drawn afterwards and replaces the canvas, so nothing has to be put back. Opaque black where the project draws nothing (like a video).
     /// </summary>
@@ -447,7 +508,7 @@ public static class LayerDecoder
         }
 
         // A second stream of the same decoder service: its own owner id, so the depth never fights the colour for a read position
-        int owner = unchecked(source.Owner + 1_000_000_000);
+        int owner = HashCode.Combine(source.DecoderOwner, 0x44455054);
         if (VideoDecoderService.Instance.TryGetFrame(depthMedia, source.Seconds, out GpuVideoFrame depth, owner) && depth.RgbTexture != IntPtr.Zero)
         {
             AuxHints.Note(layer.Source.Clip.Id, missingDepth: false);
@@ -476,7 +537,7 @@ public static class LayerDecoder
         if (!SparkyEdit.RotoPanel.RotoMatteStore.TryGetMatteMedia(sourcePath, source.Seconds, out string matteMedia, out double matteSeconds))
             return null;
 
-        int owner = unchecked(source.Owner + 1_500_000_000);
+        int owner = HashCode.Combine(source.DecoderOwner, 0x4D415454);
         if (VideoDecoderService.Instance.TryGetFrame(matteMedia, matteSeconds, out GpuVideoFrame matte, owner) && matte.RgbTexture != IntPtr.Zero)
             return new LayerPicture(matte.RgbTexture, matte.Width, matte.Height, false, matte.RgbSharedHandle, matte.RgbId, matte.FenceValue, PictureLayoutOf(matte));
         return null;
@@ -587,7 +648,7 @@ public static class LayerDecoder
                 continue;
             }
             // the same file and the same proxy rules as the colour, another read position and a stream of its own
-            LayerSource other = source with { Seconds = seconds, Owner = unchecked(source.Owner + 1_500_000_000 + ((offset + 13) * 1_000_000)) };
+            LayerSource other = source with { Seconds = seconds, DecoderOwner = HashCode.Combine(source.DecoderOwner, 0x54454D50, offset) };
             if (!TryDecodeEffectPicture(other, out GpuVideoFrame f))
                 return null;
             pictures[k] = new LayerPicture(f.RgbTexture, f.Width, f.Height, f.HasAlpha, f.RgbSharedHandle, f.RgbId, f.FenceValue, PictureLayoutOf(f));
@@ -659,6 +720,71 @@ public static class LayerDecoder
         return null;
     }
 
+    /// <summary>
+    /// Returns the highest layer index that is guaranteed to be opaque and cover the entire canvas (so layers below it are completely occluded and need not be decoded or drawn).
+    /// Returns 0 when no layer safely occludes the layers beneath it, or when any layer above uses a matte or picture-emitter reference.
+    /// </summary>
+    internal static int ComputeOpaqueFloor(RenderScene scene, IReadOnlyList<LayerSource> sources)
+    {
+        int count = Math.Min(scene.Layers.Count, sources.Count);
+        if (count <= 1 || scene.CanvasWidth <= 0 || scene.CanvasHeight <= 0)
+            return 0;
+
+        float halfH = (float)(ScenePolicy.CanvasWorldHeight * 0.5);
+        float halfW = (float)(ScenePolicy.CanvasWorldHeight * scene.CanvasWidth / scene.CanvasHeight * 0.5);
+        const float eps = 1e-3f;
+
+        for (int i = count - 1; i >= 0; i--)
+        {
+            RenderLayer layer = scene.Layers[i];
+            LayerSource source = sources[i];
+
+            // If any layer at or above uses a matte or a picture emitter source, do not cull below it.
+            if (layer.MatteRole >= 0)
+                return 0;
+            if (source.ParticleJson != null && source.ParticleJson.Contains("Picture", StringComparison.OrdinalIgnoreCase))
+            {
+                ParticleSettings ps = ParticleSettings.FromJson(source.ParticleJson);
+                if (ps.Shape == ParticleEmitterShape.Picture)
+                    return 0;
+            }
+
+            if (layer.Source.Asset is not (VideoAsset or SequenceAsset))
+                continue;
+            if (GifMedia.IsGifPath(source.OriginalPath))
+                continue;
+            if (layer.Source.Phase != null)
+                continue;
+            if (layer.InScene3D || layer.PerspectiveCamera || layer.MeshWorld != null || layer.ParticleWorld != null
+                || layer.TextWorld != null || layer.CustomWorld != null || layer.DepthMesh != null)
+                continue;
+            if (layer.Opacity < 0.999f || layer.BlendMode != 0 || layer.MatteRole >= 0)
+                continue;
+            if ((layer.ShaderEffects != null && layer.ShaderEffects.Count > 0) || layer.ObjectCrop != null)
+                continue;
+
+            Matrix4x4 m = layer.DrawModel;
+            // Must be axis-aligned with no skew, perspective, or non-unit W.
+            if (MathF.Abs(m.M12) >= 1e-4f || MathF.Abs(m.M21) >= 1e-4f
+                || MathF.Abs(m.M14) >= 1e-5f || MathF.Abs(m.M24) >= 1e-5f
+                || MathF.Abs(m.M44 - 1f) >= 1e-4f)
+                continue;
+
+            // Unit quad in LayerShaders.h is [-0.5, +0.5] x [-0.5, +0.5].
+            Vector3 c0 = Vector3.Transform(new Vector3(-0.5f, -0.5f, 0f), m);
+            Vector3 c1 = Vector3.Transform(new Vector3(0.5f, 0.5f, 0f), m);
+            float minX = MathF.Min(c0.X, c1.X);
+            float maxX = MathF.Max(c0.X, c1.X);
+            float minY = MathF.Min(c0.Y, c1.Y);
+            float maxY = MathF.Max(c0.Y, c1.Y);
+
+            if (minX <= -halfW + eps && maxX >= halfW - eps && minY <= -halfH + eps && maxY >= halfH - eps)
+                return i;
+        }
+
+        return 0;
+    }
+
     private static DecodeSummary DecodeSceneCore(RenderScene scene, IReadOnlyList<LayerSource> sources, List<RenderItem> items, bool nested)
     {
         items.Clear();
@@ -676,7 +802,8 @@ public static class LayerDecoder
         bool topProxy = false;
         string? firstError = null;
 
-        for (int i = 0; i < scene.Layers.Count && i < sources.Count; i++)
+        int startIndex = ComputeOpaqueFloor(scene, sources);
+        for (int i = startIndex; i < scene.Layers.Count && i < sources.Count; i++)
         {
             LayerSource source = sources[i];
 
@@ -823,7 +950,7 @@ public static class LayerDecoder
                 continue;
             }
 
-            // Linux zero copy: a plain video layer in the viewer is not decoded to the CPU at all: the picture stays in VRAM and the renderer copies it GPU to GPU
+            // Linux zero copy: a plain video layer stays in VRAM and the renderer copies it GPU to GPU (viewer and export)
             if (TryDecodeDevice(source, scene.Layers[i], out bool devProxy) is { } devPicture)
             {
                 items.Add(new RenderItem(scene.Layers[i], devPicture));

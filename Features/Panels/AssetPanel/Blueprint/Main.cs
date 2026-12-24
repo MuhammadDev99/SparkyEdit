@@ -52,6 +52,9 @@ public enum AssetType
 
     /// <summary>A reusable PBR surface material for 3D objects, models, and 3D text (see <see cref="MaterialAsset"/>). Added last.</summary>
     Material,
+
+    /// <summary>A non-rendering template clip whose effects other clips can inherit live (see <see cref="TemplateAsset"/>). Added last.</summary>
+    Template,
 }
 
 public enum ProcessingStage

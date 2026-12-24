@@ -28,6 +28,7 @@ public enum LeftPanelTab
     SlowMo,
     CustomElements,
     Materials,
+    WebImages,
 }
 
 /// <summary>
@@ -47,6 +48,7 @@ internal static class ToolPanels
     public static IReadOnlyList<Info> All { get; } =
     [
         new(LeftPanelTab.Assets, DockPresets.AssetsId, "Assets"),
+        new(LeftPanelTab.WebImages, "web_images", "Web Images"),
         new(LeftPanelTab.Record, "record", "Record"),
         new(LeftPanelTab.Script, "script", "Script"),
         new(LeftPanelTab.EffectsLibrary, "effects_library", "Effects"),

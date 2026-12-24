@@ -2,7 +2,7 @@
 
 Every tool the editor's MCP server (`Features/Mcp/`, http://127.0.0.1:47600/mcp) registers. All are equally visible to the AI client: `Add` is called inside `McpTools.cs`, `AddExternal` is the internal wrapper the other `Mcp*.cs` files use to register into the same table. Full schemas are in the `Add*` calls themselves; the AI-facing manuals are `McpGuide.cs`, `Creator/CreatorGuide.cs` and `Features/Panels/ScriptPanel/Docs/ScriptGuide.md`.
 
-54 tools found.
+58 tools found.
 
 | tool | registered at | via | description (first sentence) |
 |---|---|---|---|
@@ -15,8 +15,9 @@ Every tool the editor's MCP server (`Features/Mcp/`, http://127.0.0.1:47600/mcp)
 | `create_model` | `Features/Mcp/McpCreate.cs:111` | AddExternal | Builds a 3D model from a JSON description and adds it to the project's asset panel as a normal 3D model (a file in Documents\SparkyEdit\MCP Models). |
 | `create_particle` | `Features/Mcp/McpCreate.cs:86` | AddExternal | Makes a NEW particle preset (a button in the Particles panel, kept for next time) from a settings object. |
 | `create_transition` | `Features/Mcp/McpCreate.cs:65` | AddExternal | Makes a NEW transition between two clips from HLSL and adds it to the Transitions panel (kept for next time). |
+| `cut_ranges` | `Features/Mcp/McpAudio.cs:130` | AddExternal | Removes time ranges (ums, false starts, repeated takes) from ALL tracks and closes the holes, keeping every track in sync. |
 | `describe_project` | `Features/Mcp/McpTools.cs:219` | Add | A text snapshot of the open project: timeline settings, tracks, every clip (id, track, start-end, effects), markers, assets and transitions. |
-| `design_voice` | `Features/Mcp/McpAudio.cs:128` | AddExternal | Designs a brand-new, unique speaker voice WAV from a natural-language description using Qwen3-TTS-12Hz-1.7B-VoiceDesign on GPU, saves it into the project's TTS folder, and imports it into Assets so generate_speech (Index |
+| `design_voice` | `Features/Mcp/McpAudio.cs:172` | AddExternal | Designs a brand-new, unique speaker voice WAV from a natural-language description using Qwen3-TTS-12Hz-1.7B-VoiceDesign on GPU, saves it into the project's TTS folder, and imports it into Assets so generate_speech (Index |
 | `export_video` | `Features/Mcp/McpTools.cs:347` | Add | Renders the timeline to a video file in Documents\SparkyEdit\MCP Exports (the folder is fixed; you choose the file name). |
 | `generate_ai_image` | `Features/Mcp/McpAiImage.cs:32` | AddExternal | Generates a photorealistic or artistic AI image locally on GPU using Krea-2-Turbo (W4A4 Nunchaku), saves it as a PNG in the project's Images folder, imports it into the asset panel, optionally places it on the timeline,  |
 | `generate_speech` | `Features/Mcp/McpAudio.cs:65` | AddExternal | Generates expressive speech audio using IndexTTS-2.5 on GPU, saves the WAV file into the project's TTS folder (or Documents\SparkyEdit\MCP Audio), imports it into the Assets panel as an AudioAsset, and optionally places  |
@@ -58,5 +59,8 @@ Every tool the editor's MCP server (`Features/Mcp/`, http://127.0.0.1:47600/mcp)
 | `show_fonts_panel` | `Features/Mcp/McpFonts.cs:89` | AddExternal | Brings the Fonts tab to the front, optionally with a search and a category filled in, so screenshot_window shows it the way a person sees it. |
 | `sketchfab_download` | `Features/Mcp/McpSketchfab.cs:71` | AddExternal | Downloads a Sketchfab model, adds it to the project's Assets panel as a normal 3D model and returns pictures of it from several sides (3/4, front, right, top by default), its size, triangle count, LICENSE and the credit  |
 | `sketchfab_search` | `Features/Mcp/McpSketchfab.cs:53` | AddExternal | Searches Sketchfab for downloadable 3D models (public search, no token needed) and returns a list with uid, name, author, triangle count and likes, plus the preview picture of the first results so you can SEE what they l |
+| `speech_edit` | `Features/Mcp/McpAudio.cs:146` | AddExternal | Source-cached boolean-toggle speech editing (no re-transcription on edits). |
 | `transcribe_audio` | `Features/Mcp/McpAudio.cs:104` | AddExternal | Transcribes audio from a timeline clip, timeline range, or audio file using Qwen3-ASR-1.7B + Qwen3-ForcedAligner-0.6B with word-level timestamps and optional MossFormer2 2-speaker overlap separation. |
 | `type_text` | `Features/Mcp/McpInput.cs:189` | AddExternal | Types text into the focused text box of an editor window (click the box first with mouse_click). |
+| `web_image_add` | `Features/Mcp/McpWebImages.cs:70` | AddExternal | Downloads an image or animated GIF (by #index or id from the last web_image_search contact sheet, or by direct url), imports it into the project's Assets panel (static images as ImageAsset; animated .gif files as looping |
+| `web_image_search` | `Features/Mcp/McpWebImages.cs:50` | AddExternal | Searches Bing Images, DuckDuckGo Images, or GIFs (GIPHY) and returns numbered 4×4 contact sheets (16 images per sheet) so you can SEE the candidates and pick the exact right one. |

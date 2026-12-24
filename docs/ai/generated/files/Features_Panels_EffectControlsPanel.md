@@ -2,7 +2,7 @@
 
 ## Features/Panels/EffectControlsPanel/
 - `EffectControlsContext.cs` (451) PanelMode, RowModel, SectionModel, PanelModel, EffectControlsContext : ISingleton<EffectControlsContext>, ModelBuilder - EFFECT CONTROLS PANEL: what the view shows.
-- `EffectShortcutManager.cs` (277) EffectShortcutAction, IEffectLaneActions, EffectShortcutManager : IPanelShortcutHandler - What the keyboard can do in the Effect Controls panel.
+- `EffectShortcutManager.cs` (370) EffectShortcutAction, IEffectLaneActions, EffectShortcutManager : IPanelShortcutHandler - What the keyboard can do in the Effect Controls panel.
 - `LinkSourceDrag.cs` (43) LinkSourceRequest, LinkSourceDrag - What a "Clip Source" drag of a Link carries: the clip the Link sits on, a check that says whether a clip of the timeline may become its source (null = yes, else the reason it may not), and what to do when it is dropped t
 
 ## Features/Panels/EffectControlsPanel/View/
@@ -11,8 +11,8 @@
 - `ColorPickerWindow.cs` (514) ColorPickerWindow - The colour selector window of a colour parameter (Text colour, Outline Color, Shadow Color ...): a saturation / brightness square, a hue bar, a hex box and R / G / B boxes, with the original colour next to the new one.
 - `ColorWheelsRow.cs` (501) ColorWheelsRow : StackPanel, IControlRow - Interactive Lift / Gamma / Gain color wheels + Master luminance bars rendered directly inside the Color Wheels effect card.
 - `CurveRow.cs` (557) CurveRow : StackPanel, IKeyframableControlRow - The widget of a "curve" custom control (see EffectControl): channel tabs, a square graph and a Reset button.
-- `EffectControlsPanelControl.cs` (1623) EffectControlsPanelControl : Border, IParamEditor, IEffectLaneActions - Shows and edits the effect parameters of the selected timeline clips.
-- `EffectSectionView.cs` (466) EffectSectionView : Border, ChevronIcon : Control - One effect of the selected clips: header (chevron collapses, switch = the effect's own enable, reset = all defaults) and one row per parameter.
+- `EffectControlsPanelControl.cs` (2008) EffectControlsPanelControl : Border, IParamEditor, IEffectLaneActions - Shows and edits the effect parameters of the selected timeline clips.
+- `EffectSectionView.cs` (515) EffectSectionView : Border, ChevronIcon : Control - One effect of the selected clips: header (chevron collapses, switch = the effect's own enable, reset = all defaults) and one row per parameter.
 - `GraphPalette.cs` (34) GraphPalette - Colors and names of the curves in a value-graph track: one curve per component (X / Y / Z, or R / G / B / A).
 - `KeyframeButtons.cs` (460) IconButtonBase : Control, GraphToggleButton : IconButtonBase, StopwatchButton : IconButtonBase, KeyframeDiamondButton : IconButtonBase, KeyNavButton : IconButtonBase, MoveIconButton : IconButtonBase, +2 more - Small flat icon button drawn with vector primitives (no font glyphs).
 - `KeyframeLaneCanvas.Graph.cs` (456) KeyframeLaneCanvas - SPEED GRAPH TRACKS A parameter whose graph toggle is on has a strip under its row (LaneRow.GraphY / GraphHeight).
@@ -28,7 +28,7 @@
 - `SharedTransformSection.cs` (271) SharedTransformSection : IParamEditor - The "Shared transform" section of Effect Controls: the movement of the group a selected clip belongs to, built from the SAME section and row views as any effect (stopwatch, previous / next key, diamond, reset, graph, col
 - `SpeedCurveEditor.cs` (623) SpeedCurveEditor : Border, CurveIcon : Control, CurveToggleIcon : Control, SpeedCurveGraph : Control - The speed curve panel: docked on the right of the keyframe canvas and shown with a toggle.
 - `StateButtons.cs` (304) StateButtonBase : Control, FxStateButton : StateButtonBase, PowerStateButton : StateButtonBase, CheckStateButton : StateButtonBase - An on / off / mixed control of the Effect Controls panel, drawn with vector primitives like the other icon buttons.
-- `ToolPanels.cs` (94) LeftPanelTab, ToolPanels - The tool panels of the top bar (Assets, Effects, Transitions, ...).
+- `ToolPanels.cs` (96) LeftPanelTab, ToolPanels - The tool panels of the top bar (Assets, Effects, Transitions, ...).
 - `VectorField.cs` (116) VectorField : Grid - N number fields in a row labelled X / Y / Z.
 
 ## Features/Panels/EffectControlsPanel/View/Canvas/

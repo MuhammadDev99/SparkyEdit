@@ -23,6 +23,9 @@ public enum ClipType
 
     /// <summary>A live parameter-driven custom clip backed by an external worker (.spcustom). Values are saved in project files: only ever add at the end.</summary>
     Custom,
+
+    /// <summary>A non-rendering template clip whose effects other timeline clips can inherit live. Values are saved in project files: only ever add at the end.</summary>
+    Template,
 }
 
 public enum ClipSelectType
@@ -79,6 +82,9 @@ public class Clip
 
     /// <summary>The shared transform this clip moves with (see <see cref="SharedTransformAsset"/>), or null. At most one; it is drawn on top of the clip's own Transform. Not the same thing as <see cref="GroupId"/> (clips selected together).</summary>
     public SharedTransformAsset? SharedTransform { get; set; }
+
+    /// <summary>The id of a <see cref="ClipType.Template"/> clip on the same timeline whose effects this clip inherits live, or null.</summary>
+    public int? TemplateClipId { get; set; }
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>
@@ -144,11 +150,12 @@ public readonly record struct ClipLook(
     bool IsViewLocked,
     bool FxEnabled,
     ClipEffects? Effects,
-    SharedTransformAsset? SharedTransform
+    SharedTransformAsset? SharedTransform,
+    int? TemplateClipId = null
 )
 {
     public static ClipLook Of(Clip clip) =>
-        new(clip.Color, clip.IsEnabled, clip.IsViewLocked, clip.FxEnabled, clip.Effects, clip.SharedTransform);
+        new(clip.Color, clip.IsEnabled, clip.IsViewLocked, clip.FxEnabled, clip.Effects, clip.SharedTransform, clip.TemplateClipId);
 
     public void ApplyTo(Clip clip)
     {
@@ -158,6 +165,7 @@ public readonly record struct ClipLook(
         clip.FxEnabled = FxEnabled;
         clip.Effects = Effects;
         clip.SharedTransform = SharedTransform;
+        clip.TemplateClipId = TemplateClipId;
     }
 }
 

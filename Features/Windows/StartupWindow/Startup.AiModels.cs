@@ -1196,6 +1196,7 @@ internal sealed class StartupAiModelsPage : DockPanel, IDisposable
         AiPackageId.Transcribe => (StartupIcons.Captions, ThemeColors.Primary),
         AiPackageId.ImageGen => (StartupIcons.Sparkles, ThemeColors.Danger),
         AiPackageId.SlowMo => (StartupIcons.Sparkles, ThemeColors.Cyan),
+        AiPackageId.Verbatim => (StartupIcons.Captions, ThemeColors.Warning),
         _ => (StartupIcons.Sparkles, ThemeColors.Primary),
     };
 

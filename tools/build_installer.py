@@ -45,6 +45,7 @@ REQUIRED_FILES = [
     "Features/Panels/RotoPanel/sam_mt_worker.py",
     "Features/Panels/TtsPanel/tts_worker.py",
     "Features/Panels/TranscribePanel/transcribe_worker.py",
+    "Features/Panels/TranscribePanel/crisper_worker.py",
     "Features/Panels/ImageGenPanel/image_gen_worker.py",
     "Features/Panels/DepthPanel/depth_worker.py",
     "Features/Panels/SlowMoPanel/rife_worker.py",

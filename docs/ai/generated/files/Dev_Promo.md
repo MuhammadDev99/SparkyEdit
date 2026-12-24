@@ -3,7 +3,9 @@
 ## Dev/Promo/
 - `capture_promo.py` (341) find_sparky_exe, find_ffmpeg, find_sparky_window_geometry, wait_for_window, gnome_screencast_available, parse_gdbus_screencast_reply - Capture crisp 60 fps promotional UI videos of SparkyEdit.
 - `make_00_master_promo.py` (249) run, find_font, has_audio, src, check_inputs, make_cut - Master SparkyEdit promo orchestrator.
+- `make_00_master_promo_project.py` (333) vsrc, usrc, bg_png, solid_png, frame_png, prep_media - The master SparkyEdit promo as a real, editable SparkyEdit project (SparkyEdit_Master_Promo.sparky).
 - `make_00_master_promo_v2.py` (579) run, find_font, src, probe_dur, has_audio, build_timeline - Master SparkyEdit promo v2: beat-synced edit, fancy transitions, synthesized score + SFX.
+- `make_00_master_promo_v3.py` (383) build, build_score_v3, bright, pick_start, make_inset_assets, make_montage - Master SparkyEdit promo v3: chapters, picture-in-picture editor inset, rapid-fire montage, feature mosaic.
 - `make_01_3d_scene_project.py` (503) param, kf, effect, primitive_asset, material_asset, _write_png_rgba - Generate the first 10-second promo showcase project: Unified 2D + 3D Scene.
 - `make_02_particles_project.py` (305) generate_backdrop_png, write_empty_shell, mcp_call, build_populate_script, main - Generate and render the second 10-second 60 fps promo showcase: GPU Particles & Picture Dissolve.
 - `make_03_physics_project.py` (454) param, kf, effect, primitive_asset, material_asset, image_asset - Generate and render the third 10-second 60 fps promo showcase: Rigid-Body 3D Physics.
@@ -26,7 +28,7 @@
 - `make_20_sky_weather_project.py` (340) make_isolated_config, panel_png, uline_png, hexc, pct_x, pct_y - Generate and render the twentieth 60 fps promo showcase: Sky and Weather.
 - `make_21_particles_project.py` (429) make_isolated_config, backdrop_png, sprite_sheet_png, panel_png, uline_png, hexc - Generate and render the twenty-first 60 fps promo showcase: the Particles panel.
 - `make_22_keyframing_project.py` (479) make_isolated_config, backdrop_png, ball_png, tile_png, card_png, path_png - Generate and render the twenty-second 60 fps promo showcase: KEYFRAMING.
-- `make_23_effects_project.py` (399) make_isolated_config, panel_png, uline_png, hexc, pct_x, pct_y - Generate and render the twenty-third 60 fps promo showcase: EFFECTS (25 s).
+- `make_23_effects_project.py` (400) make_isolated_config, panel_png, uline_png, hexc, pct_x, pct_y - Generate and render the twenty-third 60 fps promo showcase: EFFECTS (25 s).
 - `make_24_nesting_project.py` (323) tile_png, act_text, build_script, write_empty_shell, capture_ui, main - Generate and render the twenty-fourth 60 fps promo showcase: NESTING, ADJUSTMENT LAYERS & SHARED TRANSFORMS (25 s).
 - `make_25_corner_pin_project.py` (338) screen_png, pin_keys, act_text, build_script, write_empty_shell, capture_ui - Generate and render the twenty-fifth 60 fps promo showcase: CORNER PIN & 3D CORNER PIN (25 s).
 - `make_26_audio_effects_project.py` (496) pulse, hold_on, bg_png, panel_png, uline_png, cs - Generate and render the twenty-sixth 60 fps promo showcase: AUDIO EFFECTS (30 s).

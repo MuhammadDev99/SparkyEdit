@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 
@@ -31,35 +32,63 @@ internal sealed partial class CacheJob
         string scratchDir = CacheFiles.PartialDir(sheetsDir, _contentHash);
         _scratch.Add(scratchDir);
 
-        double interval = _totalDuration >= IntervalSeconds ? IntervalSeconds : 1.0;
+        double filmDuration = await FfmpegTools.ProbeDurationAsync(_artifacts.VideoProxy!, _ct);
+        if (filmDuration <= 0)
+            filmDuration = _totalDuration;
+
+        double interval = filmDuration >= IntervalSeconds ? IntervalSeconds : 1.0;
         int baseFilmPct = (int)((_wVideo + _wAudio) * 100);
         void OnFilmProgress(int stagePct) => Progress("Filmstrip", stagePct, (int)(baseFilmPct + stagePct * _wFilm));
 
         CacheFiles.Discard(scratchDir);
         Directory.CreateDirectory(scratchDir);
         string pattern = Path.Combine(scratchDir, "s_%05d.jpg");
-        string filter = string.Create(CultureInfo.InvariantCulture,
-            $"fps=1/{interval:G},scale={_tileW}:{_tileH},tile={SheetColumns}x{SheetRows}");
 
         bool filmOk = false;
         string filmError = string.Empty;
-        // A GIF's proxy is tiny: decoding it on the CPU is quicker than starting a CUDA session
-        string[][] hwTries = GifMedia.IsGifPath(_primary.FullPath)
-            ? new[] { Array.Empty<string>() }
-            : new[] { new[] { "-hwaccel", "cuda" }, Array.Empty<string>() };
-        foreach (string[] hw in hwTries)
+
+        // Primary: seek directly to each sampled timestamp on CPU using ffconcat so we only decode the frames we keep
+        // instead of decoding 100% of the proxy (which pins NVDEC for minutes on long 60 fps videos).
+        if (filmDuration > 0)
+        {
+            int frameCount = Math.Max(1, (int)(filmDuration / interval + 0.5));
+            double maxSeek = Math.Max(0.0, filmDuration - 0.05);
+            string escapedProxy = _artifacts.VideoProxy!.Replace("'", "'\\''");
+            string concatPath = Path.Combine(scratchDir, "concat.txt");
+
+            var sb = new StringBuilder("ffconcat version 1.0\n");
+            for (int i = 0; i < frameCount; i++)
+            {
+                double t = Math.Min(i * interval, maxSeek);
+                sb.Append("file '").Append(escapedProxy).Append("'\n");
+                sb.Append(CultureInfo.InvariantCulture, $"inpoint {t:F6}\n");
+                sb.Append(CultureInfo.InvariantCulture, $"outpoint {t + 0.000001:F6}\n");
+                sb.Append(CultureInfo.InvariantCulture, $"duration {interval:F6}\n");
+            }
+            await File.WriteAllTextAsync(concatPath, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), _ct);
+
+            string seekFilter = string.Create(CultureInfo.InvariantCulture,
+                $"fps=1/{interval:G}:eof_action=pass,scale={_tileW}:{_tileH},tile={SheetColumns}x{SheetRows}");
+            (bool ok, filmError) = await FfmpegTools.RunAsync(
+                new[] { "-y", "-f", "concat", "-safe", "0", "-i", concatPath, "-vf", seekFilter, "-start_number", "0", "-q:v", "3", pattern },
+                frameCount * interval, OnFilmProgress, _ct);
+            if (ok && SheetFiles(scratchDir).Length > 0)
+                filmOk = true;
+        }
+
+        // Fallback: sequential CPU decode (no -hwaccel cuda) when duration is unknown or ffconcat fails.
+        if (!filmOk)
         {
             foreach (string stale in SheetFiles(scratchDir))
                 CacheFiles.Discard(stale);
 
+            string filter = string.Create(CultureInfo.InvariantCulture,
+                $"fps=1/{interval:G},scale={_tileW}:{_tileH},tile={SheetColumns}x{SheetRows}");
             (bool ok, filmError) = await FfmpegTools.RunAsync(
-                Join(new[] { "-y" }, hw, new[] { "-i", _artifacts.VideoProxy!, "-vf", filter, "-start_number", "0", "-q:v", "3", pattern }),
-                _totalDuration, OnFilmProgress, _ct);
+                new[] { "-y", "-i", _artifacts.VideoProxy!, "-vf", filter, "-start_number", "0", "-q:v", "3", pattern },
+                filmDuration > 0 ? filmDuration : _totalDuration, OnFilmProgress, _ct);
             if (ok && SheetFiles(scratchDir).Length > 0)
-            {
                 filmOk = true;
-                break;
-            }
         }
 
         if (filmOk)
@@ -79,9 +108,6 @@ internal sealed partial class CacheJob
             const int framesPerSheet = SheetColumns * SheetRows;
             // ffmpeg's fps filter emits round-half-up(duration / interval) frames, based on the proxy's own duration. Being one
             // too high would show a blank last tile, so stay exact.
-            double filmDuration = await FfmpegTools.ProbeDurationAsync(_artifacts.VideoProxy!, _ct);
-            if (filmDuration <= 0)
-                filmDuration = _totalDuration;
             int estFrames = filmDuration > 0 ? Math.Max(1, (int)(filmDuration / interval + 0.5)) : 1;
             int totalFrames = Math.Max((finalSheets.Count - 1) * framesPerSheet + 1, Math.Min(estFrames, finalSheets.Count * framesPerSheet));
 

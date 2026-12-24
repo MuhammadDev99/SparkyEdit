@@ -70,6 +70,7 @@ public sealed class AssetHandle
             SequenceAsset => "Sequence",
             PrimitiveAsset => "Shape",
             AdjustmentAsset => "Adjustment Layer",
+            TemplateAsset => "Template",
             ModelAsset => "Model",
             CustomAsset => "Custom",
             _ => "Other",

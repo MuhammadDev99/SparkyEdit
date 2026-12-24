@@ -20,6 +20,7 @@ internal sealed class SilencePreview : Control
     private float[] _db = [];
     private bool[] _cut = [];
     private double _thresholdDb = -40.0;
+    private bool _showThreshold = true;
 
     /// <summary>Fewest 10 ms windows the view can be zoomed in to.</summary>
     private const double MinViewWindows = 20.0;
@@ -130,7 +131,7 @@ internal sealed class SilencePreview : Control
     /// <summary>One selected clip: its levels and, for every window, whether the settings would cut it.</summary>
     public sealed record Segment(float[] Db, bool[] Cut);
 
-    public void Set(IReadOnlyList<Segment> segments, double thresholdDb)
+    public void Set(IReadOnlyList<Segment> segments, double thresholdDb, bool showThreshold = true)
     {
         int total = 0;
         foreach (Segment s in segments)
@@ -150,6 +151,7 @@ internal sealed class SilencePreview : Control
         _db = db;
         _cut = cut;
         _thresholdDb = thresholdDb;
+        _showThreshold = showThreshold;
         if (!sameLength)
         {
             // Different clips selected: show everything again. (Dragging a slider keeps the length, so the zoom stays.)
@@ -208,10 +210,13 @@ internal sealed class SilencePreview : Control
             }
         }
 
-        double thr = (Math.Clamp(_thresholdDb, MinDb, 0.0) - MinDb) / -MinDb * half;
-        var thrPen = new Pen(ThemeColors.Warning[8], 1);
-        ctx.DrawLine(thrPen, new Point(0, mid - thr), new Point(width, mid - thr));
-        ctx.DrawLine(thrPen, new Point(0, mid + thr), new Point(width, mid + thr));
+        if (_showThreshold)
+        {
+            double thr = (Math.Clamp(_thresholdDb, MinDb, 0.0) - MinDb) / -MinDb * half;
+            var thrPen = new Pen(ThemeColors.Warning[8], 1);
+            ctx.DrawLine(thrPen, new Point(0, mid - thr), new Point(width, mid - thr));
+            ctx.DrawLine(thrPen, new Point(0, mid + thr), new Point(width, mid + thr));
+        }
 
         if (Zoomed)
         {

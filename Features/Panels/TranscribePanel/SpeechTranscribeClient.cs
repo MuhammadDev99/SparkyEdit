@@ -41,8 +41,23 @@ internal sealed class TranscribedWord
     public double EndSec { get; init; }
 }
 
+internal sealed class TranscribedGap
+{
+    [JsonPropertyName("start_sec")]
+    public double StartSec { get; init; }
+
+    [JsonPropertyName("end_sec")]
+    public double EndSec { get; init; }
+
+    [JsonPropertyName("sound_sec")]
+    public double SoundSec { get; init; }
+}
+
 internal sealed class TranscribedSpeaker
 {
+    [JsonPropertyName("gaps")]
+    public List<TranscribedGap> Gaps { get; init; } = [];
+
     [JsonPropertyName("speaker")]
     public int Speaker { get; init; }
 
@@ -86,13 +101,39 @@ internal static class SpeechTranscribeClient
         ResolvePythonExe,
         AiPackageId.Transcribe);
 
+    // CrisperWhisper: same request / response shape as the Qwen worker, its own venv and process
+    private static readonly PythonJsonWorker Verbatim = new(
+        "CrisperWhisper",
+        "CRSP",
+        () => AiInstallService.Instance.TryGetInstalled(AiPackageId.Verbatim, out string repo, out _) ? repo : null,
+        () => FindVerbatimScript(),
+        null,
+        _ => AiInstallService.Instance.TryGetInstalled(AiPackageId.Verbatim, out _, out string py) ? py : null,
+        AiPackageId.Verbatim);
+
+    public static Task<TranscribeResponse> TranscribeVerbatimAsync(TranscribeRequest request, CancellationToken ct = default) =>
+        SpeechTranscriptCache.GetAsync("crisper", request,
+            (r, c) => Verbatim.CallAsync(r, err => new TranscribeResponse { Ok = false, Error = err }, c), ct);
+
+    private static string? FindVerbatimScript([CallerFilePath] string callerPath = "") =>
+        PythonJsonWorker.ResolveWorkerScript(Path.Combine("Features", "Panels", "TranscribePanel"), "crisper_worker.py", callerPath);
+
     public static bool IsWorkerRunning => Worker.IsRunning;
+    public static bool IsVerbatimRunning => Verbatim.IsRunning;
+
+    /// <summary>Forwards stderr progress/log lines from both Qwen3-ASR and CrisperWhisper workers.</summary>
+    public static event Action<string>? ProgressLog
+    {
+        add { Worker.OutputLine += value; Verbatim.OutputLine += value; }
+        remove { Worker.OutputLine -= value; Verbatim.OutputLine -= value; }
+    }
 
     /// <summary>The Qwen3-ASR + ForcedAligner model (MossFormer2 loads inside the same process when speaker separation is first used), for the Load / Eject buttons.</summary>
     public static IAiModel Model => Worker;
 
     public static Task<TranscribeResponse> TranscribeAsync(TranscribeRequest request, CancellationToken ct = default) =>
-        Worker.CallAsync(request, err => new TranscribeResponse { Ok = false, Error = err }, ct);
+        SpeechTranscriptCache.GetAsync("qwen", request,
+            (r, c) => Worker.CallAsync(r, err => new TranscribeResponse { Ok = false, Error = err }, c), ct);
 
     public static string? FindRepoDir()
     {

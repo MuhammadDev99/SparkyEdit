@@ -1570,6 +1570,7 @@ public static class TimelineSceneBuilder
                 ClipType.Vector => LabelColor.Lime,
                 ClipType.Particles => LabelColor.Emerald,
                 ClipType.Custom => LabelColor.Magenta,
+                ClipType.Template => LabelColor.Cyan,
                 _ => LabelColor.Blue,
             };
 

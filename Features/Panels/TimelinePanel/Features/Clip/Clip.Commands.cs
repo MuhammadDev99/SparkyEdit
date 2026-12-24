@@ -294,6 +294,9 @@ public class ClipCommands : IClipCommands, ISingleton<ClipCommands>
 
     void IClipCommands.Paste()
     {
+        if (SparkyEdit.EffectControlsPanel.EffectShortcutManager.TryPasteCopiedToSelected())
+            return;
+
         if (AssetPlacement.TryPasteCopied()) // assets copied (Ctrl+C) in the asset panel: laid at the playhead like Enter there
             return;
 

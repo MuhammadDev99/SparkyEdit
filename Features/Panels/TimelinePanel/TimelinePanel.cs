@@ -338,6 +338,8 @@ public partial class TimelinePanelControl : UserControl
         AssetDrag.Ended += ClearEffectDropFeedback;
         ParticleDrag.Ended += ClearDropGhosts;
         SparkyEdit.CustomElementsPanel.CustomElementDrag.Ended += ClearDropGhosts;
+        SparkyEdit.WebImagesPanel.WebImageDrag.Ended += ClearDropGhosts;
+        SparkyEdit.AssetPanel.LinkedFileDrag.Ended += ClearDropGhosts;
 
         // An asset placed before its cache was made plays its original; when the cache is complete the clips pick up proxy, thumbnails and waveform
         SparkyEdit.AssetPanel.Core.Instance.CacheFinishedAfterUse += _ =>
@@ -432,7 +434,7 @@ public partial class TimelinePanelControl : UserControl
         }
 
         // A particle card has no asset until it is dropped: its stand-in previews exactly like an asset drag does
-        var assets = AssetDrag.Current ?? ParticleDrag.Ghost ?? SparkyEdit.CustomElementsPanel.CustomElementDrag.Ghost;
+        var assets = AssetDrag.Current ?? ParticleDrag.Ghost ?? SparkyEdit.CustomElementsPanel.CustomElementDrag.Ghost ?? SparkyEdit.WebImagesPanel.WebImageDrag.Ghost ?? SparkyEdit.AssetPanel.LinkedFileDrag.Ghost;
         if (assets == null)
         {
             if (HasExternalFiles(e))
@@ -671,6 +673,32 @@ public partial class TimelinePanelControl : UserControl
             ClearDropGhosts();
             if (elementOver)
                 _ = SparkyEdit.CustomElementsPanel.CustomElementDrag.DropAsync(elementFrame, elementTrack);
+            return;
+        }
+
+        if (SparkyEdit.WebImagesPanel.WebImageDrag.Current != null)
+        {
+            // The web image is downloaded and imported on drop so cancelled drags leave nothing in the project
+            e.Handled = true;
+            bool webOver = TryGetDropTarget(e, out int webFrame, out int webTrack);
+            if (webOver && SparkyEdit.WebImagesPanel.WebImageDrag.Ghost is { } webAssets)
+                webFrame = SnapDropFrame(webAssets, webFrame, e.KeyModifiers);
+            ClearDropGhosts();
+            if (webOver)
+                _ = SparkyEdit.WebImagesPanel.WebImageDrag.DropAsync(webFrame, webTrack);
+            return;
+        }
+
+        if (SparkyEdit.AssetPanel.LinkedFileDrag.CurrentPath != null)
+        {
+            // Linked disk folder file is imported only on drop so cancelled drags leave nothing in the project
+            e.Handled = true;
+            bool linkedOver = TryGetDropTarget(e, out int linkedFrame, out int linkedTrack);
+            if (linkedOver && SparkyEdit.AssetPanel.LinkedFileDrag.Ghost is { } linkedAssets)
+                linkedFrame = SnapDropFrame(linkedAssets, linkedFrame, e.KeyModifiers);
+            ClearDropGhosts();
+            if (linkedOver)
+                _ = SparkyEdit.AssetPanel.LinkedFileDrag.DropAsync(linkedFrame, linkedTrack);
             return;
         }
 

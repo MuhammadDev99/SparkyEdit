@@ -31,7 +31,7 @@ public static class RenderMode
         if (clip.Type is not (ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Sequence or ClipType.Text or ClipType.Particles or ClipType.Custom))
             return false;
 
-        return ClipEffects.Get(clip.Effects, EffectRegistry.Transform.Ref, ParamKey, Math.Max(0, localFrame)).AsBool;
+        return ClipEffects.Get(ClipTemplates.EffectiveEffects(clip, clip.Start + localFrame), EffectRegistry.Transform.Ref, ParamKey, Math.Max(0, localFrame)).AsBool;
     }
 
     public const string TrackOrderKey = "trackOrder";
@@ -45,7 +45,7 @@ public static class RenderMode
         if (clip.Type is not (ClipType.Video or ClipType.Project or ClipType.Image or ClipType.Text or ClipType.Particles or ClipType.Custom or ClipType.ThreeD))
             return false;
 
-        return ClipEffects.Get(clip.Effects, EffectRegistry.Transform.Ref, TrackOrderKey, Math.Max(0, localFrame)).AsBool;
+        return ClipEffects.Get(ClipTemplates.EffectiveEffects(clip, clip.Start + localFrame), EffectRegistry.Transform.Ref, TrackOrderKey, Math.Max(0, localFrame)).AsBool;
     }
 
     /// <summary>Whether this audio clip is a 3D speaker at this clip-local frame (the Transform effect is on and its "3D" switch is on). False for every other clip type.</summary>
@@ -55,6 +55,7 @@ public static class RenderMode
             return false;
 
         EffectRef transform = EffectRegistry.Transform.Ref;
-        return ClipEffects.IsEnabled(clip.Effects, transform) && ClipEffects.Get(clip.Effects, transform, ParamKey, Math.Max(0, localFrame)).AsBool;
+        ClipEffects? effects = ClipTemplates.EffectiveEffects(clip, clip.Start + localFrame);
+        return ClipEffects.IsEnabled(effects, transform) && ClipEffects.Get(effects, transform, ParamKey, Math.Max(0, localFrame)).AsBool;
     }
 }

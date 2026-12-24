@@ -346,7 +346,7 @@ void main() {
 
             if (curPixelX >= cursorX && curPixelX < cursorX + iconW) {
                 int localX = curPixelX - cursorX;
-                int iconRow = (itemType == 10) ? 22 : (itemType == 9 ? 12 : itemType * 2);
+                int iconRow = (itemType == 11) ? 23 : ((itemType == 10) ? 22 : (itemType == 9 ? 12 : itemType * 2));
                 int ty = (iconRow * rowH) + curPixelY;
                 float iconA = fetchAtlasA(ivec2(localX, ty));
                 finalColor = mix(finalColor, vec4(1.0), iconA * 0.95);
@@ -429,7 +429,7 @@ void main() {
             int pctW   = int(floor(8.5 * u_dpiScale));
             int spdTotalW = (spd != 100) ? (openW + (spdDigits * digitW) + pctW + closeW) : 0;
 
-            int titleSlot = int(f_display.z + 0.5);
+            int titleSlot = int(floor(f_display.z + 0.5));
             if (titleSlot >= 0 && titleSlot < 128) {
                 int titleRowY = (24 + titleSlot) * rowH;
                 float textW = f_display.y > 0.0 ? f_display.y : (160.0 * u_dpiScale);

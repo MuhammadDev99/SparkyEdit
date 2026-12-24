@@ -6,7 +6,7 @@
 - `AiSettings.cs` (70) AiProvider, AiSettings
 
 ## Features/Panels/ScriptPanel/Api/
-- `AssetHandle.cs` (78) AssetHandle - A media file, text, 3D shape or sequence in the project's asset pool (the asset panel).
+- `AssetHandle.cs` (79) AssetHandle - A media file, text, 3D shape or sequence in the project's asset pool (the asset panel).
 - `AssetsApi.cs` (120) AssetsApi - The project's asset pool (the asset panel).
 - `AudioBeatsApi.cs` (61) AudioBeatsApi - Sparky.Audio.Beats(...) : the beats of the timeline's audio for scripts.
 - `BeatGrid.cs` (197) BeatSpan, BeatGrid - One stretch between two chosen beats: what a cut-on-the-beat montage places a clip into.

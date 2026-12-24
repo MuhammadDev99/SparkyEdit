@@ -9,19 +9,20 @@
 ## Features/Panels/AssetPanel/Blueprint/
 - `Adjustment.cs` (16) AdjustmentAsset : Asset - An adjustment layer in the asset panel.
 - `CaptionItem.cs` (55) CaptionItemAsset : Asset - A saved SRT (the captions of one transcribed audio file; every clip cut from the file reads its captions from it) as an entry of the asset panel, same idea as TrackItemAsset and RotoItemAsset: cards, selection, sorting a
-- `Core.cs` (48) ICoreOperations, AssetsResult
+- `Core.cs` (49) ICoreOperations, AssetsResult
 - `Custom.cs` (370) CustomParamSpec, CustomManifest, CustomAsset : Asset - One parameter declared in a .spcustom manifest, mapped to a native SparkyEdit ParamDef.
 - `CustomContract.cs` (172) ContractSeverity, ContractDiagnostic, CapabilityLevel, CustomContract, CustomCameraPose
 - `CustomWorldStyling.cs` (24) CustomWorldStyling - The starting look of a clip made from a custom world that hands the editor real 3D content (contract output geometry ).
 - `DepthItem.cs` (65) DepthItemAsset : Asset - The depth of ONE video or image source as an entry of the asset panel, same idea as CaptionItemAsset: it is only a view of the depth files in the project's Depth folder (the one depth media kept per source plus its metad
 - `FilmstripInfo.cs` (20) FilmstripInfo
-- `Main.cs` (330) AssetStatus, AssetType, ProcessingStage, AssetProgressUpdate, AssetsProgressUpdate, Asset, +11 more
+- `Main.cs` (333) AssetStatus, AssetType, ProcessingStage, AssetProgressUpdate, AssetsProgressUpdate, Asset, +11 more
 - `Material.cs` (84) MaterialAsset : Asset, PbrMaterialPreset, PbrMaterialPresets - A reusable PBR (Cook-Torrance GGX) surface material in the asset panel.
 - `MediaMetadata.cs` (145) InputColorSpace, MediaMetadata, VideoMetadata : MediaMetadata, AudioMetadata : MediaMetadata, ImageMetadata : MediaMetadata, AudioStreamInfo, +7 more
 - `Model.cs` (47) ModelAsset : Asset - An imported 3D model (glTF / GLB, loose or inside a zip) in the asset panel.
 - `ParticleStyling.cs` (515) ParticleStyling - How a particle clip looks at one frame.
 - `RotoItem.cs` (33) RotoItemAsset : Asset - A saved roto effect as an entry of the asset panel (same idea as TrackItemAsset): cards, selection, sorting, search and inline rename all work on Assets.
 - `SharedTransform.cs` (39) SharedPivotMode, SharedTransformAsset : Asset - Nothing to import or draw: it is ready the moment it is added (like an AdjustmentAsset).
+- `Template.cs` (11) TemplateAsset : Asset - A non-rendering template clip in the asset panel (see Template).
 - `Text.cs` (380) TextAlign, TextAsset : Asset - Horizontal alignment of the lines of a TextAsset inside its own box.
 - `TextFonts.cs` (68) TextFonts - The installed font families, as the list the Font parameter of a text clip chooses from.
 - `TextLetters.cs` (461) LetterMode, LetterOrder, LetterAnimation, LetterMotion - How the letters of a text arrive (progress going 0 -> 100%) or leave (100 -> 0%).
@@ -35,8 +36,9 @@
 - `AssetFolders.cs` (290) AssetFolders - The folders of the Assets panel.
 - `AssetLibrary.cs` (481) AssetLibrary - The asset LIBRARY: assets (and folders of them) kept for every project, next to the project's own pool.
 - `CaptionFolders.cs` (78) CaptionFolders - Keeps the Text assets that a transcription makes out of the top of the Assets panel: every caption goes into "Captions/<name of the audio it was transcribed from>" (a folder is only a place in the panel, nothing on disk 
-- `Core.cs` (994) Core : ICoreOperations, ISingleton<Core>
+- `Core.cs` (999) Core : ICoreOperations, ISingleton<Core>
 - `FolderScan.cs` (141) FolderScan - Looks through folders the user dropped on the Assets panel and counts what would be imported, BEFORE anything is imported (a whole drive or the Desktop can be dropped by accident).
+- `LinkedFoldersStore.cs` (137) LinkedFoldersStore - Persists disk folders linked into the Assets panel's Library view (e.g.
 
 ## Features/Panels/AssetPanel/Helpers/
 - `GifMedia.cs` (19) GifMedia - GIF support in one place.
@@ -46,16 +48,19 @@
 - `SparkyCacheLoader.cs` (274) CachedMediaResult, SparkyCacheLoader
 
 ## Features/Panels/AssetPanel/View/
-- `AssetCard.cs` (948) AssetViewMode, AssetCard : Border
+- `AssetCard.cs` (949) AssetViewMode, AssetCard : Border
 - `AssetDrag.cs` (47) AssetDrag - An asset drag from the panel to the timeline.
-- `AssetFormat.cs` (67) AssetFormat - Display helpers for the asset panel: labels, colours and number formatting.
-- `AssetIcons.cs` (343) AssetIcons - Stroke icons for the asset panel, drawn on the same 24x24 grid as the timeline's ToolIcons so they can be shown through IconView.
-- `AssetPanelControl.DragDrop.cs` (192) AssetPanelControl - Dropping files (or folders) from Explorer onto the panel imports them.
+- `AssetFormat.cs` (68) AssetFormat - Display helpers for the asset panel: labels, colours and number formatting.
+- `AssetIcons.cs` (353) AssetIcons - Stroke icons for the asset panel, drawn on the same 24x24 grid as the timeline's ToolIcons so they can be shown through IconView.
+- `AssetPanelControl.DragDrop.cs` (215) AssetPanelControl - Dropping files (or folders) from Explorer onto the panel imports them.
 - `AssetPanelControl.Folders.cs` (737) AssetPanelControl - Folders in the Assets panel: a bar above the cards shows where you are (Project / Shots / Day 1) with a button for a new folder, and the folders inside the open one as cards with a preview of their content (click = open 
-- `AssetPanelControl.Library.cs` (1018) AssetPanelControl - The LIBRARY side of the Assets panel.
-- `AssetPanelControl.cs` (2448) AssetPanelControl : UserControl - Phase 1: import through a file picker, grid of cards with live processing progress, search, type filter.
+- `AssetPanelControl.Library.cs` (1068) AssetPanelControl - The LIBRARY side of the Assets panel.
+- `AssetPanelControl.LinkedFolders.cs` (793) AssetPanelControl - Linked disk folders inside the Assets panel's Library view: browse real OS folders (e.g.
+- `AssetPanelControl.cs` (2473) AssetPanelControl : UserControl - Phase 1: import through a file picker, grid of cards with live processing progress, search, type filter.
 - `AssetThumbnails.cs` (47) AssetThumbnails - Decodes poster / image files into small bitmaps off the UI thread and keeps them, so scrolling, filtering and rebuilding cards never decode the same file twice.
 - `FolderCard.cs` (493) FolderCard : Border - A folder in the Assets panel, drawn as a normal card (same size, corners, name and one-line summary as an AssetCard, and a list row in list view).
+- `LinkedAudioPreview.cs` (268)  - Lightweight click-to-preview audio player for SFX/audio files in linked Library folders.
+- `LinkedFileDrag.cs` (81) LinkedFileDrag - A drag of a file card from a linked Library disk folder onto the timeline.
 - `ModelOptionsWindow.cs` (235) ModelOptionsWindow - The "3D Options" window of imported 3D models (asset card -> right click -> 3D Options...).
 - `ModelSizeWindow.cs` (575) ModelSizeWindow - The "Model Size..." window of an imported 3D model (asset card -> right click).
 - `PanelButton.cs` (203) PanelButton : Border - Small flat button used by the asset panel (Import, view mode, sort, type filters).

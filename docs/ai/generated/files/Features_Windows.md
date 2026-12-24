@@ -2,14 +2,14 @@
 
 ## Features/Windows/ExportWindow/
 - `Export.AudioBatch.cs` (123) ExportMode, AudioBatchExport - What the export window is set up to export.
-- `Export.Blueprint.cs` (474) ExportCodec, ExportQuality, ExportAudioCodec, ExportColorDepth, ExportSubtitles, ExportPrefs, +5 more - The video codec (and with it the container) of an export.
+- `Export.Blueprint.cs` (493) ExportCodec, ExportQuality, ExportAudioCodec, ExportColorDepth, ExportSubtitles, ExportPrefs, +5 more - The video codec (and with it the container) of an export.
 - `Export.Hardware.cs` (497) GpuVendors, HardwareChoice, HardwareEncoders - The GPU vendors found on this machine (a machine can have several: a laptop's iGPU + dGPU, two cards...).
-- `Export.Job.cs` (361) ExportJob - The camera viewer's surface does the drawing, so the viewer shows the export while it runs; IsRunning keeps the viewer's own ticks and the playback away.
+- `Export.Job.cs` (480) ExportJob - The camera viewer's surface does the drawing, so the viewer shows the export while it runs; IsRunning keeps the viewer's own ticks and the playback away.
 - `Export.Queue.cs` (318) ExportJobStatus, ExportQueueItem, ExportQueue : ISingleton<ExportQueue>, ExportQueuePanelControl : UserControl
 - `Export.RangeBar.cs` (192) RangeBar : Panel - The range bar of the export window: a track for the whole timeline, the exported part filled in, and two round knobs (In and Out) that can be dragged, nudged with Left / Right (Shift = about one second) or jumped by clic
 - `Export.Subtitles.cs` (109) SubtitleCue, SubtitleExporter
 - `Export.Window.Controls.cs` (418) ExportWindow - The small building blocks of the export window (labels, sections, the segmented and card choosers) and the parsing / formatting helpers.
-- `Export.Window.cs` (1104) ExportWindow : ISingleton<ExportWindow> - The export window: renders the active timeline (or the part between an In and an Out point) to a video file, a folder of PNG images, or the audio clips to WAV files.
+- `Export.Window.cs` (1116) ExportWindow : ISingleton<ExportWindow> - The export window: renders the active timeline (or the part between an In and an Out point) to a video file, a folder of PNG images, or the audio clips to WAV files.
 
 ## Features/Windows/MaterialEditorWindow/
 - `AssetImagePickerWindow.cs` (269) AssetImagePickerWindow : Window - Modal thumbnail grid window for picking an ImageAsset from the Assets panel (with search, clear, and Import Image to Assets).
@@ -44,7 +44,7 @@
 - `Sketchfab.Window.cs` (104) SketchfabWindow : ISingleton<SketchfabWindow> - The Sketchfab window: search models on sketchfab.com, download them into the downloads folder (a setting, see Root) and add them to the asset panel.
 
 ## Features/Windows/StartupWindow/
-- `Startup.AiModels.cs` (1389) StartupAiModelsPage : DockPanel, IDisposable - AI Models management page shared by StartupWindow and the floating in-editor AiModelsWindow .
+- `Startup.AiModels.cs` (1390) StartupAiModelsPage : DockPanel, IDisposable - AI Models management page shared by StartupWindow and the floating in-editor AiModelsWindow .
 - `Startup.Blueprint.cs` (419) StartupPage, StartupAction, NewProjectOptions, StartupChoice, IStartupOperations, RecentProject, +7 more - ========================================================================================== STARTUP WINDOW BLUEPRINT (Features/StartupWindow/Startup.Blueprint.cs) The first thing the user sees: a small window to START a p
 - `Startup.Delete.cs` (234) SizeText, ProjectDeleter, CacheMaintenance - Short, human text for sizes (shared by the startup window and the settings window).
 - `Startup.Edit.cs` (173) ProjectSettings, ProjectEditor - What the Edit page can change about a project that is not open.

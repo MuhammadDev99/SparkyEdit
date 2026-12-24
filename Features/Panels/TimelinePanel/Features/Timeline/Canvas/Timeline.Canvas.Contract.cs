@@ -149,8 +149,8 @@ public class ClipViewState
     public float TitleWidth { get; set; } = 0.0f;
 
     /// <summary>
-    /// The row of the title atlas that holds this clip's name (0..127), given out by TextAtlasManager.UpdateDynamicTitles every frame. -1 = no row (the clip is
-    /// not on screen, or more than 128 clips are): the clip then shows "Unknown" instead of its name.
+    /// The row of the title atlas that holds this clip's name (0..127), deduplicated by unique title and assigned by TextAtlasManager.UpdateDynamicTitles every frame.
+    /// -1 = no row (more than 128 distinct titles exist and this clip did not get a slot): the clip then shows "Unknown" instead of its name.
     /// </summary>
     public int TitleSlot { get; set; } = -1;
     public FilmstripDisplayMode FilmstripMode { get; set; } = FilmstripDisplayMode.HeadFrameOnly;

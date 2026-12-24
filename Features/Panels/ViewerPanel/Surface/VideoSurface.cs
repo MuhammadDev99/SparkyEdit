@@ -715,6 +715,89 @@ public sealed class VideoSurface : NativeControlHost
         return outcome;
     }
 
+    public bool AsyncReadbackSupported => _renderer is DiligentRenderer r && r.AsyncReadbackSupported;
+
+    /// <summary>
+    /// EXPORT (worker thread): decodes and draws <paramref name="scene"/>, then queues an async GPU readback (optionally converting BGRA -> NV12 BT.709 TV range and downscaling on the GPU)
+    /// without waiting for GPU idle. Pair with <see cref="FinishRead"/> to wait only on the fence for this slot once newer frames are in flight.
+    /// </summary>
+    public FrameReadResult RenderAndBeginRead(RenderScene scene, IReadOnlyList<LayerSource> sources, List<RenderItem> items, bool drawWhileLoading,
+                                              bool offscreen, bool nv12, int outW, int outH,
+                                              out int slot, out int width, out int height, out DecodeSummary summary, out string? error, bool finalQuality = true)
+    {
+        int s = -1, w = outW > 0 ? outW : scene.CanvasWidth, h = outH > 0 ? outH : scene.CanvasHeight;
+        string? err = null;
+        DecodeSummary decoded = default;
+
+        FrameReadResult outcome = RenderThread.Invoke(() =>
+        {
+            if (_renderer is not DiligentRenderer renderer || State != SurfaceState.Ready)
+            {
+                err = "The viewer is not ready (renderer is not running), so nothing can be rendered.";
+                return FrameReadResult.Failed;
+            }
+
+            TextRasterizer.AllowStaleOnThisThread = false;
+            decoded = LayerDecoder.DecodeScene(scene, sources, items, renderer: renderer);
+            if (!drawWhileLoading && decoded.FirstError != null && decoded.FirstError.StartsWith("Loading image", StringComparison.Ordinal))
+                return FrameReadResult.ImagesLoading;
+
+            if (!offscreen)
+                SyncSizeFromWindow();
+
+            bool offscreenOn = offscreen && renderer.SetOffscreenPipelined(true);
+            bool finalOn = finalQuality && renderer.SetFinalQuality(true);
+            try
+            {
+                renderer.Render(scene.CanvasWidth, scene.CanvasHeight, items, scene.Environment);
+                _canvasBlank = IsBlankScene(scene, items);
+
+                if (!renderer.TryBeginReadCanvas(nv12, outW, outH, out s, out w, out h))
+                {
+                    err = renderer.ReadbackError;
+                    return FrameReadResult.Failed;
+                }
+            }
+            finally
+            {
+                if (offscreenOn)
+                    renderer.SetOffscreenPipelined(false);
+                if (finalOn)
+                    renderer.SetFinalQuality(false);
+            }
+            return FrameReadResult.Done;
+        }, urgent: false);
+
+        slot = s;
+        width = w;
+        height = h;
+        error = err;
+        summary = decoded;
+        return outcome;
+    }
+
+    public bool FinishRead(int slot, byte[] dst, int byteCount, out string? error)
+    {
+        error = null;
+        if (_renderer is not DiligentRenderer renderer || State != SurfaceState.Ready)
+        {
+            error = "The viewer is not ready.";
+            return false;
+        }
+        if (!renderer.TryFinishReadCanvas(slot, dst, byteCount))
+        {
+            error = renderer.ReadbackError;
+            return false;
+        }
+        return true;
+    }
+
+    public void ResetAsyncReadback()
+    {
+        if (_renderer is DiligentRenderer renderer)
+            renderer.ResetAsyncReadback();
+    }
+
     /// <summary>
     /// COPY FRAME (UI thread, waits for the render thread): the picture the viewer shows right now, at the project's resolution, without the on-screen controls. Reads the canvas
     /// that the last draw produced; no new frame is drawn. Black when the viewer shows nothing.

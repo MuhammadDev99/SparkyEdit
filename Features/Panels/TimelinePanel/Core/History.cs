@@ -358,7 +358,8 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
             clip.Asset,
             clip.Effects,
             clip.IsViewLocked,
-            clip.SharedTransform
+            clip.SharedTransform,
+            clip.TemplateClipId
         );
 
     private static TransitionData ReadTransition(Transition tr) =>
@@ -585,12 +586,15 @@ public sealed class History : IHistory, IHistoryRecorder, ISingleton<History>
             clip.Effects = d.Effects;
             clip.IsViewLocked = d.IsViewLocked;
             clip.SharedTransform = d.SharedTransform;
+            clip.TemplateClipId = d.TemplateClipId;
             // SelectType is deliberately never touched.
 
             clip.Track = track;
             track.Clips.Add(clip);
             dirtyTracks.Add(track);
         }
+
+        ClipTemplates.NotifyStructureChanged();
 
         foreach (Track track in dirtyTracks)
         {

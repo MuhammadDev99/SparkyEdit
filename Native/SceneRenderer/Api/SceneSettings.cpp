@@ -205,7 +205,7 @@ SR_API void SR_SetAsyncPresent(SRRenderer* r, int on)
 SR_API void SR_SetOffscreen(SRRenderer* r, int on)
 {
     if (r)
-        r->OffscreenOnly = on != 0;
+        r->OffscreenOnly = on;
 }
 
 // Export: 1 = the frames drawn from now on are the final render (the multi pass effect chain runs its passes at the source's size and never lowers them), 0 = preview. Set under the host's render lock around the export's frame.

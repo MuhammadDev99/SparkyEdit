@@ -187,6 +187,9 @@
 		<None Update="Features\Panels\TranscribePanel\transcribe_worker.py">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
+		<None Update="Features\Panels\TranscribePanel\crisper_worker.py">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
 		<None Update="Features\Panels\ImageGenPanel\image_gen_worker.py">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
@@ -197,6 +200,9 @@
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
 		<None Update="Features\Panels\VocalIsolatorPanel\vocal_isolator_worker.py">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Update="Features\Panels\SilencePanel\silero_vad_runner.py">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
 		<None Update="Features\Shared\Services\AiInstaller\ai_fetch_weights.py">

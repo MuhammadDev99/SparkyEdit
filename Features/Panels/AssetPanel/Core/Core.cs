@@ -935,6 +935,7 @@ public class Core : ICoreOperations, ISingleton<Core>
         var customs = new List<CustomAsset>();
         var sharedTransforms = new List<SharedTransformAsset>();
         var materials = new List<MaterialAsset>();
+        var templates = new List<TemplateAsset>();
 
         foreach (var item in _projectItems.Values)
         {
@@ -973,6 +974,9 @@ public class Core : ICoreOperations, ISingleton<Core>
                 case MaterialAsset mat:
                     materials.Add(mat);
                     break;
+                case TemplateAsset tpl:
+                    templates.Add(tpl);
+                    break;
             }
         }
 
@@ -989,6 +993,7 @@ public class Core : ICoreOperations, ISingleton<Core>
             Customs = customs,
             SharedTransforms = sharedTransforms,
             Materials = materials,
+            Templates = templates,
         };
     }
 }

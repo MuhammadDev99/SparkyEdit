@@ -118,7 +118,10 @@ public class ClipSync : IUISyncable<Clip>, ISingleton<ClipSync>
         {
             Clip clip = items[i];
             if (_byClip.TryGetValue(clip, out var view))
+            {
                 view.ClipHighlightArea = clip.SelectType;
+                view.Title = ClipViewFactory.ResolveTitle(clip);
+            }
         }
     }
 }

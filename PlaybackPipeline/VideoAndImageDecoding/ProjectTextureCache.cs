@@ -77,18 +77,26 @@ public sealed unsafe class ProjectTextureCache : IDisposable
         }
 
         // (the projects inside this one are drawn first, by the same call: the picture is made from the inside out)
-        if (!LayerDecoder.RenderProjectPicture(renderer, plan, ref _pixels, out int w, out int h, out error))
-            return false;
-
         IntPtr created;
-        fixed (byte* p = _pixels)
+        int w, h;
+        if (RenderBackend.UsesRendererTextures && LayerDecoder.TryRenderProjectTextureGpu(renderer, plan, out created, out w, out h, out _))
         {
-            IntPtr[] levels = [(IntPtr)p];
-            int[] pitches = [w * 4];
-            if (!VideoDecoderService.Instance.TryCreateTexture(w, h, levels, pitches, out created))
-            {
-                error = VideoDecoderService.Instance.LastError ?? "The project's texture could not be created.";
+            // GPU-to-GPU copy succeeded: zero CPU readback, zero alpha loop, zero re-upload.
+        }
+        else
+        {
+            if (!LayerDecoder.RenderProjectPicture(renderer, plan, ref _pixels, out w, out h, out error))
                 return false;
+
+            fixed (byte* p = _pixels)
+            {
+                IntPtr[] levels = [(IntPtr)p];
+                int[] pitches = [w * 4];
+                if (!VideoDecoderService.Instance.TryCreateTexture(w, h, levels, pitches, out created))
+                {
+                    error = VideoDecoderService.Instance.LastError ?? "The project's texture could not be created.";
+                    return false;
+                }
             }
         }
 

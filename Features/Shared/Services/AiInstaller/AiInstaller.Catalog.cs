@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 
 /// <summary>
-/// Pinned, self-contained package specifications for SparkyEdit's 7 optional local AI workers.
+/// Pinned, self-contained package specifications for SparkyEdit's 8 optional local AI workers.
 /// Each spec installs into its own isolated <c>uv</c> virtual environment with no dependency on system Python or Git.
 /// </summary>
 public static class AiPackageCatalog
@@ -239,6 +239,28 @@ public static class AiPackageCatalog
                 "repo/checkpoints/Qwen3-ASR-1.7B/config.json",
                 "repo/checkpoints/Qwen3-ForcedAligner-0.6B/config.json",
             ],
+            UsesRepoDir: true),
+
+        new AiPackageSpec(
+            Id: AiPackageId.Verbatim,
+            Title: "Verbatim Transcription",
+            ModelName: "CrisperWhisper 2.0",
+            Description: "Keeps ums, stutters and false starts so they can be cut. Model weights are for non-commercial use only (Nyra Health license).",
+            PythonVersion: "3.11",
+            EstimatedSizeGb: 9.0,
+            MinVramGb: 8,
+            NvidiaOnly: false,
+            MinComputeCap: 0,
+            RepoZipUrl: null,
+            RepoSysPathSubdirs: [],
+            TorchPackages: ["torch==2.8.0"],
+            PipPackages: ["crisperwhisper[transformers]==2.1.0"],
+            Weights:
+            [
+                HfSnapshot("nyralabs/CrisperWhisper2.0_large", localSubdir: "repo/checkpoints/CrisperWhisper2.0_large"),
+            ],
+            SmokeTestCode: "import torch; from crisperwhisper import CrisperWhisperModel",
+            RequiredFiles: ["repo/checkpoints/CrisperWhisper2.0_large/model.safetensors"],
             UsesRepoDir: true),
 
         new AiPackageSpec(

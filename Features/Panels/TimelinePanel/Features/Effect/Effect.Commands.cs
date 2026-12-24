@@ -1,3 +1,4 @@
+using SparkyEdit.AssetPanel;
 using SparkyEdit.EffectsPanel;
 using SparkyEdit.PlaybackPipeline.SceneComposition;
 using SparkyEdit.TextEffectsPanel;
@@ -90,6 +91,71 @@ public sealed class EffectCommands : IEffectCommands, ISingleton<EffectCommands>
     {
         string name = EffectRegistry.Find(fx.DefId)?.Name ?? fx.DefId;
         Run($"Could not move {name}", "Move " + name, () => TimelineEditor.Effects.MoveEffect(targets, fx, delta));
+    }
+
+    public IReadOnlyList<EffectInstance> CopyEffects(IReadOnlyList<Clip> targets, IReadOnlyList<EffectRef> effects)
+    {
+        var result = new List<EffectInstance>(effects.Count);
+        for (int i = 0; i < effects.Count; i++)
+        {
+            EffectRef fx = effects[i];
+            EffectDef? def = EffectRegistry.Find(fx.DefId);
+            if (def == null)
+                continue;
+
+            Clip? sourceClip = null;
+            for (int c = 0; c < targets.Count; c++)
+            {
+                Clip clip = targets[c];
+                if (def.IsApplied ? clip.Effects?.Has(fx) == true : def.AppliesToClip(clip))
+                {
+                    sourceClip = clip;
+                    break;
+                }
+            }
+            if (sourceClip == null)
+                continue;
+
+            ClipEffects? source = sourceClip.Effects;
+            if (fx.DefId == EffectRegistry.Text.Id && sourceClip.Asset is SparkyEdit.AssetPanel.TextAsset textAsset)
+                source = TextStyling.Seed(textAsset, source);
+
+            result.Add(ClipEffects.FindInstance(source, fx) ?? new EffectInstance(fx, true, []));
+        }
+        return result;
+    }
+
+    public void PasteEffects(IReadOnlyList<Clip> targets, IReadOnlyList<EffectInstance> effects) =>
+        Run("Could not paste effects", "Paste effects", () => TimelineEditor.Effects.PasteEffects(targets, effects));
+
+    public void CutEffects(IReadOnlyList<Clip> targets, IReadOnlyList<EffectRef> effects) =>
+        Run("Could not cut effects", "Cut effects", () => TimelineEditor.Effects.RemoveOrResetEffects(
+            targets,
+            effects,
+            effects.Count == 1 ? "Cut " + (EffectRegistry.Find(effects[0].DefId)?.Name ?? effects[0].DefId) : $"Cut {effects.Count} effects"));
+
+    public void DeleteEffects(IReadOnlyList<Clip> targets, IReadOnlyList<EffectRef> effects) =>
+        Run("Could not delete effects", "Delete effects", () => TimelineEditor.Effects.RemoveOrResetEffects(
+            targets,
+            effects,
+            effects.Count == 1 ? "Delete " + (EffectRegistry.Find(effects[0].DefId)?.Name ?? effects[0].DefId) : $"Delete {effects.Count} effects"));
+
+    public void SetTemplate(IReadOnlyList<Clip> targets, int? templateClipId) =>
+        Run("Could not set template", templateClipId == null ? "Clear Template" : "Set Template", () => TimelineEditor.Effects.SetTemplate(targets, templateClipId));
+
+    public void SelectTemplateClip(int clipId)
+    {
+        if (TimelineContext.Instance.ActiveTimeline is not { } tl)
+            return;
+        foreach (Clip c in tl.Clips)
+        {
+            if (c.Id == clipId && c.Type == ClipType.Template)
+            {
+                TimelineEditor.Clips.Deselect();
+                TimelineEditor.Clips.Select([new SelectClip(c, ClipSelectType.Full)]);
+                return;
+            }
+        }
     }
 
     // ------------------------------------------------------------------ the Effects panel: putting an effect on clips

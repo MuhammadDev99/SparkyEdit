@@ -81,6 +81,15 @@ SR_API void SR_Clear(SRRenderer* r);
 // Waits for the GPU (it is a readback), so call it once per exported frame, never per displayed frame. Returns 1 on success, 0 when there is no finished canvas,
 // the device is lost or the buffer is too small (SR_LastError says why).
 SR_API int SR_ReadCanvas(SRRenderer* r, uint8_t* dst, int dstPitch, int dstCapacity, int* width, int* height);
+// Copies the finished canvas GPU-to-GPU into a new ref-counted ITexture* (for nested sequences on D3D12 / Vulkan). Caller frees with SR_TextureRelease. Returns nullptr on D3D11 shared mode or error.
+SR_API void* SR_CopyCanvasToTexture(SRRenderer* r, int* width, int* height);
+// Pipelined 3-slot async readback for export. format: 0 = BGRA8, 1 = NV12 (BT.709 TV range, GPU downscaled to outW x outH).
+// SR_ReadCanvasBegin queues the copy (+ NV12 convert) and signals a fence without waiting for idle. Returns slot index 0..2, or -1 on error.
+SR_API int  SR_ReadCanvasBegin(SRRenderer* r, int format, int outW, int outH, int* actualW, int* actualH);
+// Waits ONLY on the fence for `slot`, maps its staging texture(s), copies tightly packed pixels into `dst`, and frees the slot. Returns 1 on success, 0 on error.
+SR_API int  SR_ReadCanvasFinish(SRRenderer* r, int slot, uint8_t* dst, int dstCapacity);
+// Waits for any in-flight async readback slots and releases staging/NV12 conversion resources.
+SR_API void SR_ReadCanvasReset(SRRenderer* r);
 SR_API void SR_SetCaptureBackBuffer(SRRenderer* r, int enabled);
 SR_API int  SR_ReadBackBuffer(SRRenderer* r, uint8_t* dst, int dstPitch, int dstCapacity, int* width, int* height);
 

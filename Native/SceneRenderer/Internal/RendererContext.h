@@ -244,6 +244,29 @@ struct SRRenderer
     bool                                  CanvasValid = false;   // CanvasRT holds a finished picture (Redraw can just blit it again)
     RefCntAutoPtr<ITexture>               CanvasStaging;         // CPU readable copy of CanvasRT (SR_ReadCanvas): made on first use, again when the canvas size changes
     int                                   StagingW = 0, StagingH = 0;
+
+    // Pipelined 3-slot async readback + GPU BGRA->NV12 (BT.709 TV range) conversion
+    static constexpr int                  kReadbackRing = 3;
+    struct AsyncReadSlot
+    {
+        RefCntAutoPtr<ITexture> BgraStaging;
+        RefCntAutoPtr<ITexture> YStaging;
+        RefCntAutoPtr<ITexture> UvStaging;
+        uint64_t                FenceValue = 0;
+        int                     W = 0, H = 0, Format = 0; // Format: 0 = BGRA, 1 = NV12
+        bool                    InUse = false;
+    };
+    RefCntAutoPtr<ITexture>               Nv12YRT, Nv12UvRT;
+    int                                   Nv12W = 0, Nv12H = 0;
+    RefCntAutoPtr<IPipelineState>         Nv12YPso, Nv12UvPso;
+    RefCntAutoPtr<IShaderResourceBinding> Nv12YSrb, Nv12UvSrb;
+    ITexture*                             Nv12BoundCanvas = nullptr;
+    RefCntAutoPtr<IFence>                 ReadbackFence;
+    uint64_t                              ReadbackFenceNext = 0;
+    AsyncReadSlot                         ReadbackSlots[kReadbackRing];
+    int                                   ReadbackCursor = 0;
+    void                                  ResetReadback();       // -> Api/ReadbackApi.cpp
+
     bool                                  CaptureBackBuffer  = false;
     RefCntAutoPtr<ITexture>               BackBufferStaging;
     int                                   BackBufferStagingW = 0, BackBufferStagingH = 0;
@@ -490,9 +513,8 @@ struct SRRenderer
     // Camera viewer: SR_SetAsyncPresent(1) makes the frames drawn from now on present on the presenter thread too (the host sets it only around the preview worker's own
     // frames, under its render lock), so IDXGISwapChain::Present never runs inside the shared lock. 0 = synchronous (playback pacing, export, redraws).
     bool                                  AsyncPresentWanted = false;
-    // SR_SetOffscreen(1): frames drawn meanwhile fill the canvas only (and are read back), nothing is blitted or presented, so the window keeps showing what it showed. Used by Track, which
-    // reads OTHER moments of the video through the viewer's own canvas.
-    bool                                  OffscreenOnly = false;
+    // SR_SetOffscreen: 0 = normal, 1 = offscreen + WaitForIdle (Track, nested), 2 = offscreen pipelined without WaitForIdle (async export bounded by ReadbackFence).
+    int                                   OffscreenOnly = 0;
     ~SRRenderer();                            // -> Frame/Present.cpp: stops the presenter thread first
     bool                                  ViewDrawWhilePresenting = false;   // SR_SetViewDrawWhilePresenting: Scene Viewer only. true = while the last Present is still running, a draw renders the scene but skips the blit + Present (uncapped viewer)
     int                                   ViewPresentInterval = -1;          // SR_SetViewPresentInterval: Scene Viewer only. -1 = the default (vsync, or SPARKYEDIT_VIEW_PRESENT_INTERVAL), 0 = no vsync (uncapped), n = Present(n)

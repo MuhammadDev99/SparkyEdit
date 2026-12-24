@@ -564,6 +564,11 @@ public static class ClipResolver
                     timeFx = timeFx == null ? [clip] : [.. timeFx, clip];
             }
         }
+        else if (clip.Type == ClipType.Template)
+        {
+            // Template clips never render pixels on their own; other clips inherit their effects live.
+            return;
+        }
         else if (ghost && clip.Type != ClipType.Sequence)
         {
             // A partner that cannot be drawn (vector: not rendered yet) just does not show

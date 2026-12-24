@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using SparkyEdit.Features;
 using SparkyEdit.Helpers;
 using SparkyEdit.Themes;
 using SparkyEdit.TimelinePanel;
@@ -41,6 +42,8 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
     private readonly SpeedCurveEditor _curveEditor = new();
     private readonly Border _rampLengthToggle;
     private TextBlock _rampLengthText = null!;
+    private readonly Border _templateButton;
+    private TextBlock _templateText = null!;
     private bool _followRampLength; // UI state only: false = keep base clip length, true = follow Speed Ramp timeline length
     private readonly Border _curveToggle;
     private readonly CurveToggleIcon _curveToggleIcon = new() { IsHitTestVisible = false };
@@ -56,6 +59,9 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
     private string _laneGeometry = string.Empty;
 
     private readonly List<EffectSectionView> _sections = [];
+    private readonly HashSet<EffectRef> _selectedEffects = [];
+    private EffectRef? _selectionAnchor;
+    private int[] _lastTargetIds = [];
     private SharedTransformSection? _group; // the Shared transform section (the movement of the group a selected clip belongs to): built from the same section and row views as an effect, but not in _sections (its values live in the group, its keys in timeline frames); put back on top like the Text card
     private Border? _textCard; // the Text card (the text, font, size, colours ... of a selected text clip): not an effect, so not in _sections; the lanes find the rows by position
     private SparkyEdit.AssetPanel.TextAsset? _textCardAsset;
@@ -111,6 +117,8 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         titles.Children.Add(_subtitle);
 
         var fxBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        _templateButton = BuildTemplateButton();
+        fxBox.Children.Add(_templateButton);
         fxBox.Children.Add(BuildSavePresetButton());
         _rampLengthToggle = BuildRampLengthToggle();
         _curveToggle = BuildCurveToggle();
@@ -163,6 +171,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         // Transparent (not null) background: the whole column, gaps between cards and rows included, receives pointer events
         _sectionHost = new StackPanel { Margin = new Thickness(0, 0, 0, 10), Background = Brushes.Transparent };
         _sectionHost.AddHandler(PointerMovedEvent, OnHostPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        _sectionHost.PointerPressed += OnHostPointerPressed;
         _sectionHost.PointerExited += (_, _) =>
         {
             _pointerInHost = false;
@@ -320,7 +329,12 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         };
 
         // The speed curve panel is docked right of the lanes (its own column: the lane canvas is a native window that paints over anything it overlaps)
-        _lanes.SelectionChanged += RetargetCurveEditor;
+        _lanes.SelectionChanged += () =>
+        {
+            if (_lanes.GetSelectedKeys().Count > 0)
+                ClearEffectSelection();
+            RetargetCurveEditor();
+        };
         _curveEditor.Committed += curve =>
         {
             if (_curveKeys.Count > 0 && FirstTarget() is { } clip && ReferenceEquals(clip, _curveClip) && WithTargets() is { } targets)
@@ -676,11 +690,22 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
     {
         _model = model;
         bool noClips = model.Mode is PanelMode.NoProject or PanelMode.NothingSelected;
+        IReadOnlyList<Clip> currentTargets = noClips ? [] : _commands.GetTargets();
+        if (!SameTargetIds(_lastTargetIds, currentTargets))
+        {
+            _lastTargetIds = new int[currentTargets.Count];
+            for (int i = 0; i < currentTargets.Count; i++)
+                _lastTargetIds[i] = currentTargets[i].Id;
+            ClearEffectSelection();
+        }
         _title.Text = noClips ? "Effect Controls" : model.Title;
         _subtitle.Text = model.Mode == PanelMode.Ready ? model.Subtitle : null;
         _subtitle.IsVisible = !string.IsNullOrEmpty(_subtitle.Text);
 
         bool ready = model.Mode == PanelMode.Ready;
+        _templateButton.IsVisible = ready && currentTargets.Any(ClipTemplates.CanUseTemplate);
+        if (_templateButton.IsVisible)
+            UpdateTemplateButton(currentTargets);
         _fxToggle.IsVisible = ready || model.Mode == PanelMode.Unsupported;
         _rampLengthToggle.IsVisible = ready;
         _curveToggle.IsVisible = ready;
@@ -738,6 +763,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         string key = StructureKeyOf(model);
         if (key != _structureKey)
             Rebuild(model, key);
+        SyncEffectSelectionVisuals();
         Phase("rebuild");
 
         bool anyModified = false;
@@ -782,7 +808,7 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
 
         foreach (SectionModel section in model.Sections)
         {
-            var view = new EffectSectionView(section.Def, this);
+            var view = new EffectSectionView(section.Def, this, onHeaderSelect: OnSectionHeaderSelect, onHeaderContextMenu: OnSectionHeaderContextMenu);
             _sections.Add(view);
             _sectionHost.Children.Add(view);
 
@@ -1005,6 +1031,192 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
         _lanes.SelectKeys(ProjectRampKeys(targets, keys));
     }
 
+    IReadOnlyList<EffectRef> IEffectLaneActions.GetSelectedEffects() => GetOrderedSelectedEffects();
+
+    void IEffectLaneActions.ClearSelectedEffects() => ClearEffectSelection();
+
+    private static bool SameTargetIds(int[] previous, IReadOnlyList<Clip> current)
+    {
+        if (previous.Length != current.Count)
+            return false;
+        for (int i = 0; i < current.Count; i++)
+        {
+            if (previous[i] != current[i].Id)
+                return false;
+        }
+        return true;
+    }
+
+    private IReadOnlyList<EffectRef> GetOrderedSelectedEffects()
+    {
+        if (_selectedEffects.Count == 0)
+            return [];
+        var ordered = new List<EffectRef>(_selectedEffects.Count);
+        for (int i = 0; i < _sections.Count; i++)
+        {
+            EffectRef fx = _sections[i].EffectRef;
+            if (_selectedEffects.Contains(fx))
+                ordered.Add(fx);
+        }
+        return ordered;
+    }
+
+    private void ClearEffectSelection()
+    {
+        if (_selectedEffects.Count == 0 && _selectionAnchor == null)
+            return;
+        _selectedEffects.Clear();
+        _selectionAnchor = null;
+        for (int i = 0; i < _sections.Count; i++)
+            _sections[i].IsSelected = false;
+    }
+
+    private void SyncEffectSelectionVisuals()
+    {
+        if (_selectedEffects.Count > 0)
+        {
+            var present = new HashSet<EffectRef>(_sections.Count);
+            for (int i = 0; i < _sections.Count; i++)
+                present.Add(_sections[i].EffectRef);
+            _selectedEffects.RemoveWhere(fx => !present.Contains(fx));
+            if (_selectionAnchor is { } anchor && !present.Contains(anchor))
+                _selectionAnchor = null;
+        }
+        for (int i = 0; i < _sections.Count; i++)
+            _sections[i].IsSelected = _selectedEffects.Contains(_sections[i].EffectRef);
+    }
+
+    private void OnSectionHeaderSelect(EffectRef fx, KeyModifiers mods)
+    {
+        _lanes.SelectKeys([]);
+
+        if (mods.HasFlag(KeyModifiers.Shift) && _selectionAnchor is { } anchor)
+        {
+            int a = _sections.FindIndex(s => s.EffectRef == anchor);
+            int b = _sections.FindIndex(s => s.EffectRef == fx);
+            if (a >= 0 && b >= 0)
+            {
+                if (!mods.HasFlag(KeyModifiers.Control))
+                    _selectedEffects.Clear();
+                int start = Math.Min(a, b);
+                int end = Math.Max(a, b);
+                for (int i = start; i <= end; i++)
+                    _selectedEffects.Add(_sections[i].EffectRef);
+                SyncEffectSelectionVisuals();
+                return;
+            }
+        }
+
+        if (!_selectedEffects.Add(fx))
+            _selectedEffects.Remove(fx);
+        _selectionAnchor = fx;
+        SyncEffectSelectionVisuals();
+    }
+
+    private void OnHostPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var props = e.GetCurrentPoint(_sectionHost).Properties;
+        if (props.IsRightButtonPressed && EffectShortcutManager.HasCopiedEffects)
+        {
+            bool readOnly = _model?.IsReadOnly ?? true;
+            int copiedCount = EffectShortcutManager.CopiedEffectCount;
+            TopLevel? top = TopLevel.GetTopLevel(this);
+            Point windowPos = top != null ? e.GetPosition(top) : e.GetPosition(_sectionHost);
+            var items = new List<ContextMenuOption>
+            {
+                new()
+                {
+                    Text = copiedCount > 1 ? $"Paste effects ({copiedCount})" : "Paste effect",
+                    IsEnabled = !readOnly && WithTargets() != null,
+                    Shortcut = global::SparkyEdit.Features.ShortcutRegistry.Effects.HintFor(EffectShortcutAction.PasteKeyframes),
+                    OnSelected = () =>
+                    {
+                        if (WithTargets() is { } targets)
+                            _shortcuts.PasteEffects(targets);
+                    },
+                },
+            };
+            ContextMenuPortal.Instance.Show(new UIPoint(windowPos.X, windowPos.Y), items);
+            e.Handled = true;
+            return;
+        }
+
+        if (props.IsLeftButtonPressed && !e.KeyModifiers.HasFlag(KeyModifiers.Control) && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            ClearEffectSelection();
+    }
+
+    private void OnSectionHeaderContextMenu(EffectRef fx, Point windowPos)
+    {
+        IReadOnlyList<Clip>? targets = WithTargets();
+        if (targets == null)
+            return;
+
+        bool readOnly = _model?.IsReadOnly ?? true;
+        IReadOnlyList<EffectRef> targetsFx = _selectedEffects.Contains(fx) ? GetOrderedSelectedEffects() : [fx];
+        int count = targetsFx.Count;
+        int copiedCount = EffectShortcutManager.CopiedEffectCount;
+        bool allApplied = targetsFx.All(r => EffectRegistry.Find(r.DefId)?.IsApplied == true);
+
+        var items = new List<ContextMenuOption>
+        {
+            new()
+            {
+                Text = count > 1 ? $"Copy effects ({count})" : "Copy effect",
+                IsEnabled = true,
+                Shortcut = global::SparkyEdit.Features.ShortcutRegistry.Effects.HintFor(EffectShortcutAction.CopyKeyframes),
+                OnSelected = () => _shortcuts.CopyEffects(targets, targetsFx, cut: false),
+            },
+            new()
+            {
+                Text = count > 1 ? $"Cut effects ({count})" : "Cut effect",
+                IsEnabled = !readOnly,
+                Shortcut = global::SparkyEdit.Features.ShortcutRegistry.Effects.HintFor(EffectShortcutAction.CutKeyframes),
+                OnSelected = () => _shortcuts.CopyEffects(targets, targetsFx, cut: true),
+            },
+            new()
+            {
+                Text = copiedCount > 1 ? $"Paste effects ({copiedCount})" : "Paste effect",
+                IsEnabled = !readOnly && EffectShortcutManager.HasCopiedEffects,
+                Shortcut = global::SparkyEdit.Features.ShortcutRegistry.Effects.HintFor(EffectShortcutAction.PasteKeyframes),
+                OnSelected = () => _shortcuts.PasteEffects(targets),
+            },
+        };
+
+        if (count == 1 || allApplied)
+            items.Add(ContextMenuOption.Separator);
+
+        if (count == 1)
+        {
+            string name = EffectRegistry.Find(targetsFx[0].DefId)?.Name ?? targetsFx[0].DefId;
+            items.Add(new ContextMenuOption
+            {
+                Text = "Reset " + name,
+                IsEnabled = !readOnly,
+                Shortcut = global::SparkyEdit.Features.ShortcutRegistry.Effects.HintFor(EffectShortcutAction.ResetEffect),
+                OnSelected = () => _commands.ResetEffect(targets, targetsFx[0]),
+            });
+        }
+
+        if (allApplied)
+        {
+            items.Add(new ContextMenuOption
+            {
+                Text = count > 1 ? $"Remove effects ({count})" : "Remove effect",
+                Icon = MenuIcon.Trash,
+                IsDestructive = true,
+                IsEnabled = !readOnly,
+                Shortcut = global::SparkyEdit.Features.ShortcutRegistry.Effects.HintFor(EffectShortcutAction.DeleteKeyframes),
+                OnSelected = () =>
+                {
+                    _commands.DeleteEffects(targets, targetsFx);
+                    ClearEffectSelection();
+                },
+            });
+        }
+
+        ContextMenuPortal.Instance.Show(new UIPoint(windowPos.X, windowPos.Y), items);
+    }
+
     private static bool SplitRampKeys(IReadOnlyList<KeyRef> keys, out List<KeyRef> rampKeys, out List<KeyRef> otherKeys)
     {
         rampKeys = [];
@@ -1122,6 +1334,179 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
             }
         }
         return false;
+    }
+
+    private Border BuildTemplateButton()
+    {
+        _templateText = new TextBlock
+        {
+            Text = "Template: None",
+            FontSize = 10,
+            Foreground = ThemeColors.Neutral[11],
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 150,
+        };
+        var btn = new Border
+        {
+            Height = 22,
+            Background = ThemeColors.Neutral[3],
+            BorderBrush = ThemeColors.Neutral[5],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(7, 0),
+            Margin = new Thickness(0, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = _templateText,
+        };
+        ToolTip.SetTip(btn, "Inherit effects live from a Template clip on this timeline");
+
+        btn.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed)
+                ShowTemplateMenu(btn);
+            e.Handled = true;
+        };
+        return btn;
+    }
+
+    private void UpdateTemplateButton(IReadOnlyList<Clip> targets)
+    {
+        bool anyCanUse = false;
+        bool hasNull = false;
+        int? singleId = null;
+        bool mixed = false;
+        for (int i = 0; i < targets.Count; i++)
+        {
+            Clip c = targets[i];
+            if (!ClipTemplates.CanUseTemplate(c))
+                continue;
+            anyCanUse = true;
+            if (c.TemplateClipId is int tid)
+            {
+                if (singleId == null)
+                    singleId = tid;
+                else if (singleId != tid)
+                    mixed = true;
+            }
+            else
+            {
+                hasNull = true;
+            }
+        }
+        if (!anyCanUse)
+        {
+            _templateText.Text = "Template: None";
+            _templateButton.Background = ThemeColors.Neutral[3];
+            _templateButton.BorderBrush = ThemeColors.Neutral[5];
+            _templateText.Foreground = ThemeColors.Neutral[10];
+            return;
+        }
+        if (singleId != null && hasNull)
+            mixed = true;
+
+        bool active = mixed || singleId != null;
+        if (mixed)
+        {
+            _templateText.Text = "Template: Mixed \u25BE";
+        }
+        else if (singleId is int id)
+        {
+            Clip? tpl = ClipTemplates.ResolveById(TimelineContext.Instance.ActiveTimeline, id);
+            string name = tpl?.Asset?.Name ?? $"#{id} (missing)";
+            _templateText.Text = $"Template: {name} \u25BE";
+        }
+        else
+        {
+            _templateText.Text = "Template: None \u25BE";
+        }
+
+        _templateButton.Background = active ? new SolidColorBrush(ThemeColors.Primary[8].Color, 0.2) : ThemeColors.Neutral[3];
+        _templateButton.BorderBrush = active ? ThemeColors.Primary[8] : ThemeColors.Neutral[5];
+        _templateText.Foreground = active ? ThemeColors.Primary[8] : ThemeColors.Neutral[10];
+    }
+
+    private void ShowTemplateMenu(Control anchor)
+    {
+        IReadOnlyList<Clip>? targets = WithTargets();
+        if (targets == null)
+            return;
+        bool readOnly = _model?.IsReadOnly ?? true;
+        Timeline? tl = TimelineContext.Instance.ActiveTimeline;
+        IReadOnlyList<Clip> templates = ClipTemplates.DistinctIn(tl);
+
+        int? commonId = null;
+        bool hasAny = false;
+        bool mixed = false;
+        foreach (Clip c in targets)
+        {
+            if (!ClipTemplates.CanUseTemplate(c))
+                continue;
+            if (!hasAny)
+            {
+                commonId = c.TemplateClipId;
+                hasAny = true;
+            }
+            else if (commonId != c.TemplateClipId)
+            {
+                mixed = true;
+                break;
+            }
+        }
+
+        var items = new List<ContextMenuOption>
+        {
+            new()
+            {
+                Text = "None",
+                IsEnabled = !readOnly,
+                OnSelected = () => _commands.SetTemplate(targets, null),
+            },
+            ContextMenuOption.Separator,
+        };
+
+        if (templates.Count == 0)
+        {
+            items.Add(new ContextMenuOption
+            {
+                Text = "No template clips on timeline (add in Assets)",
+                IsEnabled = false,
+                OnSelected = static () => { },
+            });
+        }
+        else
+        {
+            for (int i = 0; i < templates.Count; i++)
+            {
+                Clip tpl = templates[i];
+                int capturedId = tpl.Id;
+                string label = tpl.Asset?.Name ?? $"Template #{capturedId}";
+                bool isCurrent = !mixed && (commonId == capturedId
+                    || (commonId is int cid && tpl.Asset != null && ReferenceEquals(ClipTemplates.ResolveById(tl, cid)?.Asset, tpl.Asset)));
+                items.Add(new ContextMenuOption
+                {
+                    Text = isCurrent ? $"\u2713 {label}" : label,
+                    IsEnabled = !readOnly,
+                    OnSelected = () => _commands.SetTemplate(targets, capturedId),
+                });
+            }
+        }
+
+        if (!mixed && commonId is int jumpId && templates.Any(t => t.Id == jumpId))
+        {
+            items.Add(ContextMenuOption.Separator);
+            items.Add(new ContextMenuOption
+            {
+                Text = "Select Template Clip",
+                OnSelected = () => _commands.SelectTemplateClip(jumpId),
+            });
+        }
+
+        TopLevel? top = TopLevel.GetTopLevel(anchor);
+        Point pos = anchor.TranslatePoint(new Point(0, anchor.Bounds.Height + 2), top ?? anchor) ?? new Point(0, 0);
+        ContextMenuPortal.Instance.Show(new UIPoint(pos.X, pos.Y), items);
     }
 
     private Border BuildSavePresetButton()

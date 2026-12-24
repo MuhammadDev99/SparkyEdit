@@ -221,6 +221,8 @@ public class MainWindow : Window
         var imageGenPanel = new global::SparkyEdit.ImageGenPanel.ImageGenPanelControl();
         // Fonts: browse the Google Fonts families and install them for the current Windows user
         var fontsPanel = new global::SparkyEdit.FontsPanel.FontsPanelControl();
+        // Web Images: search Bing and DuckDuckGo images and drag straight onto the timeline
+        var webImagesPanel = new global::SparkyEdit.WebImagesPanel.WebImagesPanelControl();
         // Silence: select audio clips, set the sliders, trim the silences out of them
         var silencePanel = new global::SparkyEdit.SilencePanel.SilencePanelControl();
         // Depth Generation: Depth Anything 3 per-clip / In-Out / whole-source depth maps with incremental segment cache
@@ -249,6 +251,7 @@ public class MainWindow : Window
             [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Transcribe] = transcribePanel,
             [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.ImageGen] = imageGenPanel,
             [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Fonts] = fontsPanel,
+            [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.WebImages] = webImagesPanel,
             [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.Silence] = silencePanel,
             [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.DepthGen] = depthPanel,
             [global::SparkyEdit.EffectControlsPanel.LeftPanelTab.VocalIsolator] = vocalIsolatorPanel,

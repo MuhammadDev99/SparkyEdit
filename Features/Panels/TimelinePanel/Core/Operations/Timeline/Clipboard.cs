@@ -182,6 +182,9 @@ public partial class TimelineOperations
             // The group the copied clip moves with comes along when the target can join one (audio and adjustment layers cannot). A copied clip WITHOUT a group never pulls the target out of its own.
             if (source.Look.SharedTransform is { } group && SharedTransforms.CanJoin(clip) && !ReferenceEquals(clip.SharedTransform, group))
                 clip.SharedTransform = group;
+
+            if (source.Look.TemplateClipId is int tplId && ClipTemplates.CanUseTemplate(clip) && clip.Id != tplId)
+                clip.TemplateClipId = tplId;
         }
     }
 
@@ -244,6 +247,7 @@ public partial class TimelineOperations
 
         List<Clip> clips = new(entries.Length);
         List<int> optionToEntry = new(entries.Length);
+        HashSet<Asset>? usedTemplateAssets = null;
         int pasteEnd = origin;
 
         for (int i = 0; i < entries.Length; i++)
@@ -264,6 +268,17 @@ public partial class TimelineOperations
             if (end > Limits.TimelineMaxFrames)
                 continue;
 
+            Asset? clipAsset = e.Asset;
+            if (e.Type == ClipType.Template && clipAsset is TemplateAsset tplAsset)
+            {
+                usedTemplateAssets ??= [];
+                if (ClipTemplates.IsAssetInTimeline(timeline, tplAsset) || !usedTemplateAssets.Add(tplAsset))
+                {
+                    clipAsset = ClipTemplates.CreateUniqueCopy(tplAsset);
+                    usedTemplateAssets.Add(clipAsset);
+                }
+            }
+
             clips.Add(
                 new Clip
                 {
@@ -271,7 +286,7 @@ public partial class TimelineOperations
                     Type = e.Type,
                     Start = start,
                     Duration = e.Duration,
-                    Asset = e.Asset,
+                    Asset = clipAsset,
                     Speed = e.Speed,
                     IsReversed = e.IsReversed,
                     SourceIn = e.SourceIn,

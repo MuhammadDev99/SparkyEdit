@@ -121,30 +121,58 @@ public sealed class TextAtlasManager : IDisposable
         _atlasView = factory.CreateTextureView(_atlasTex);
     }
 
-    /// <summary>How many clip names the atlas holds at once (rows 24..151). Must match the shader's titleSlot range.</summary>
+    /// <summary>How many unique clip names the atlas holds at once (rows 24..151). Must match the shader's titleSlot range.</summary>
     public const int ClipTitleSlotCount = 128;
 
-    private readonly List<ClipViewState> _titled = [];
+    private readonly List<string> _slotTitles = [];
+    private readonly Dictionary<string, int> _slotByTitle = new(StringComparer.Ordinal);
+
+    private static string ResolveClipTitle(ClipViewState cv)
+    {
+        string t = cv.Title;
+        return string.IsNullOrWhiteSpace(t) ? ClipViewFactory.ResolveTitle(cv.Model) : t;
+    }
 
     /// <summary>
-    /// Gives every clip that has to show its name a row of the atlas (<see cref="ClipViewState.TitleSlot"/>); the others get -1.
-    /// Up to <see cref="ClipTitleSlotCount"/> clips every clip keeps the row of its index (nothing moves while scrolling). With more clips than rows the
-    /// rows go to the clips that are on screen (plus the one being dragged), so a clip further along the timeline still shows its name.
+    /// Gives every clip a row of the atlas (<see cref="ClipViewState.TitleSlot"/>), deduplicated by unique title string; any clip that does not fit gets -1.
+    /// Up to <see cref="ClipTitleSlotCount"/> distinct titles every clip gets its title's row. With more distinct titles than rows the rows go to the
+    /// clips that are on screen (plus any preview/dragged clip), and remaining clips reuse a slot if their title is already present.
     /// </summary>
     private void AssignTitleSlots(TimelineViewState state)
     {
-        _titled.Clear();
+        _slotTitles.Clear();
+        _slotByTitle.Clear();
         int count = state.Clips.Count;
+        bool overflow = false;
 
-        if (count <= ClipTitleSlotCount)
+        for (int i = 0; i < count; i++)
         {
-            for (int i = 0; i < count; i++)
+            ClipViewState cv = state.Clips[i];
+            string title = ResolveClipTitle(cv);
+            if (_slotByTitle.TryGetValue(title, out int existing))
             {
-                state.Clips[i].TitleSlot = i;
-                _titled.Add(state.Clips[i]);
+                cv.TitleSlot = existing;
             }
-            return;
+            else if (_slotTitles.Count < ClipTitleSlotCount)
+            {
+                int slot = _slotTitles.Count;
+                _slotTitles.Add(title);
+                _slotByTitle[title] = slot;
+                cv.TitleSlot = slot;
+            }
+            else
+            {
+                cv.TitleSlot = -1;
+                overflow = true;
+            }
         }
+
+        if (!overflow)
+            return;
+
+        // More than ClipTitleSlotCount distinct titles: prioritize on-screen and preview clips.
+        _slotTitles.Clear();
+        _slotByTitle.Clear();
 
         float zoom = Math.Max(0.0001f, state.Zoom);
         float pad = 100.0f / zoom;
@@ -155,16 +183,36 @@ public sealed class TextAtlasManager : IDisposable
         {
             ClipViewState cv = state.Clips[i];
             cv.TitleSlot = -1;
-            if (_titled.Count >= ClipTitleSlotCount)
-                continue;
 
             int start = cv.IsPreview ? cv.StartFramePreview : cv.Model.Start;
             int end = cv.IsPreview ? cv.EndFramePreview : cv.Model.End;
-            if (cv.IsPreview || (end >= minFrame && start <= maxFrame))
+            if (!cv.IsPreview && (end < minFrame || start > maxFrame))
+                continue;
+
+            string title = ResolveClipTitle(cv);
+            if (_slotByTitle.TryGetValue(title, out int existing))
             {
-                cv.TitleSlot = _titled.Count;
-                _titled.Add(cv);
+                cv.TitleSlot = existing;
             }
+            else if (_slotTitles.Count < ClipTitleSlotCount)
+            {
+                int slot = _slotTitles.Count;
+                _slotTitles.Add(title);
+                _slotByTitle[title] = slot;
+                cv.TitleSlot = slot;
+            }
+        }
+
+        // Second pass: let any remaining off-screen clip reuse a slot if its title is already in the atlas.
+        for (int i = 0; i < count; i++)
+        {
+            ClipViewState cv = state.Clips[i];
+            if (cv.TitleSlot >= 0)
+                continue;
+
+            string title = ResolveClipTitle(cv);
+            if (_slotByTitle.TryGetValue(title, out int existing))
+                cv.TitleSlot = existing;
         }
     }
 
@@ -181,81 +229,73 @@ public sealed class TextAtlasManager : IDisposable
 
         AssignTitleSlots(state);
 
-        // Populate cached TitleWidth on all clips
+        // Avoid re-rendering if the deduplicated title set (and row order) hasn't changed
+        var sb = new StringBuilder();
+        for (int k = 0; k < _slotTitles.Count; k++)
+        {
+            sb.Append(k).Append('\0').Append(_slotTitles[k]).Append('\0');
+        }
+        string key = sb.ToString();
+        if (key != _cachedTitlesKey)
+        {
+            _cachedTitlesKey = key;
+
+            int titleCount = _slotTitles.Count;
+            if (titleCount > 0)
+            {
+                int blockH = titleCount * rowH;
+                using var layer = new TextLayer(atlasW, blockH);
+                using (var font = new TextStyle(10.5f * _dpi))
+                {
+                    for (int k = 0; k < titleCount; k++)
+                    {
+                        string title = _slotTitles[k];
+                        layer.Draw(title, font, SKRect.Create(0, k * rowH, atlasW, headerH), TextAlign.Left);
+                        _titleWidthCache[title] = font.Measure(title);
+                    }
+                }
+
+                // White RGB + text coverage as alpha (the shader tints/blends it)
+                int totalBytes = atlasW * blockH * 4;
+                byte[] pixels = new byte[totalBytes];
+                unsafe
+                {
+                    byte* mask = layer.Mask;
+                    for (int i = 0, px = 0; i < totalBytes; i += 4, px++)
+                    {
+                        pixels[i] = 255;
+                        pixels[i + 1] = 255;
+                        pixels[i + 2] = 255;
+                        pixels[i + 3] = mask[px];
+                    }
+
+                    fixed (byte* ptr = pixels)
+                    {
+                        gd.UpdateTexture(
+                            _atlasTex,
+                            (IntPtr)ptr,
+                            (uint)totalBytes,
+                            0,
+                            (uint)(24 * rowH),
+                            0,
+                            (uint)atlasW,
+                            (uint)blockH,
+                            1,
+                            0,
+                            0
+                        );
+                    }
+                }
+            }
+        }
+
+        // Populate cached TitleWidth on all clips after updating the atlas/cache so new titles get their width on the first frame
         for (int i = 0; i < state.Clips.Count; i++)
         {
             var cv = state.Clips[i];
-            string t = cv.Title;
-            if (string.IsNullOrWhiteSpace(t))
-                t = ClipViewFactory.ResolveTitle(cv.Model);
-
+            string t = ResolveClipTitle(cv);
             if (_titleWidthCache.TryGetValue(t, out float cachedW))
                 cv.TitleWidth = cachedW;
-        }
-
-        // Avoid re-rendering if title set (and the row each one sits in) hasn't changed
-        var sb = new StringBuilder();
-        for (int k = 0; k < _titled.Count; k++)
-        {
-            sb.Append(k).Append(':').Append(_titled[k].Title).Append(';');
-        }
-        string key = sb.ToString();
-        if (key == _cachedTitlesKey)
-            return;
-        _cachedTitlesKey = key;
-
-        int titleCount = _titled.Count;
-        if (titleCount == 0)
-            return;
-
-        int blockH = titleCount * rowH;
-        using var layer = new TextLayer(atlasW, blockH);
-        using (var font = new TextStyle(10.5f * _dpi))
-        {
-            for (int k = 0; k < titleCount; k++)
-            {
-                var cv = _titled[k];
-                string title = cv.Title;
-                if (string.IsNullOrWhiteSpace(title))
-                    title = ClipViewFactory.ResolveTitle(cv.Model);
-
-                layer.Draw(title, font, SKRect.Create(0, k * rowH, atlasW, headerH), TextAlign.Left);
-                float measuredW = font.Measure(title);
-                _titleWidthCache[title] = measuredW;
-                cv.TitleWidth = measuredW;
-            }
-        }
-
-        // White RGB + text coverage as alpha (the shader tints/blends it)
-        int totalBytes = atlasW * blockH * 4;
-        byte[] pixels = new byte[totalBytes];
-        unsafe
-        {
-            byte* mask = layer.Mask;
-            for (int i = 0, px = 0; i < totalBytes; i += 4, px++)
-            {
-                pixels[i] = 255;
-                pixels[i + 1] = 255;
-                pixels[i + 2] = 255;
-                pixels[i + 3] = mask[px];
-            }
-
-            fixed (byte* ptr = pixels)
-            {
-                gd.UpdateTexture(
-                    _atlasTex,
-                    (IntPtr)ptr,
-                    (uint)totalBytes,
-                    0,
-                    (uint)(24 * rowH),
-                    0,
-                    (uint)atlasW,
-                    (uint)blockH,
-                    1,
-                    0,
-                    0
-                );
-            }
         }
     }
 
@@ -623,6 +663,18 @@ public sealed class TextAtlasManager : IDisposable
                 g.DrawPath(rightChev, iconPen);
 
                 g.DrawLine(iconX + (8.6f * dpi), iconY + (1.8f * dpi), iconX + (6.4f * dpi), iconY + (10.2f * dpi), iconPen);
+            }
+
+            // ROW 23: Template layout icon (rounded frame divided into 3 panes)
+            {
+                int templateRowY = 23 * rowH;
+                float iconX = MathF.Round(1.0f * dpi);
+                float iconY = templateRowY + MathF.Round((headerH - (12.0f * dpi)) * 0.5f);
+
+                using var frame = CreateRoundedRectPath(iconX + (1.5f * dpi), iconY + (1.0f * dpi), 12.0f * dpi, 10.0f * dpi, 1.6f * dpi);
+                g.DrawPath(frame, iconPen);
+                g.DrawLine(iconX + (6.0f * dpi), iconY + (1.0f * dpi), iconX + (6.0f * dpi), iconY + (11.0f * dpi), iconPen);
+                g.DrawLine(iconX + (6.0f * dpi), iconY + (6.0f * dpi), iconX + (13.5f * dpi), iconY + (6.0f * dpi), iconPen);
             }
         }
 

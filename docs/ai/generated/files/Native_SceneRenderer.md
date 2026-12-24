@@ -5,7 +5,7 @@
 - `RtShadows.cpp` (1001)  - RtShadows.cpp: see RtShadows.h.
 - `RtShadows.h` (217) types Instance, DirtyBox, Stats, CutoutPool, Slot - RtShadows: the acceleration structures behind the RAY TRACED SUN SHADOW.
 - `SceneMath.h` (135) types Mat4 - SceneMath.h: tiny row-major 4x4 helpers shared by the SceneRenderer modules and RtShadows.h (System.Numerics convention, row vectors).
-- `SceneRenderer.h` (507) 141 exports; types SRLight, SRFrameStats, SRParticle, SREmitter, SREmitterPicture - SceneRenderer: a thin flat-C layer over Diligent Engine, called from C# through P/Invoke.
+- `SceneRenderer.h` (516) 145 exports; types SRLight, SRFrameStats, SRParticle, SREmitter, SREmitterPicture - SceneRenderer: a thin flat-C layer over Diligent Engine, called from C# through P/Invoke.
 - `ShadowPerf.h` (581) types DrawStat, DrawTable, Accum, Bind, Scoped - ShadowPerf.h: nanosecond time of every phase of the shadow work (and of the frame around it), summed since the renderer was made.
 
 ## Native/SceneRenderer/Api/
@@ -15,7 +15,7 @@
 - `Layers.cpp` (1359)  - Api/Layers.cpp: queueing flat layers: pictures, zero copy decoder textures (SR_AddLayer*).
 - `Lifecycle.cpp` (265) 1 exports - Api/Lifecycle.cpp: creating, resizing and destroying renderers (SR_Create*, SR_Destroy, SR_Resize, SR_LastError).
 - `Models.cpp` (545)  - Api/Models.cpp: queueing built-in meshes and imported model parts (SR_AddMesh*, SR_Model*).
-- `ReadbackApi.cpp` (132)  - Api/ReadbackApi.cpp: CPU readback of the finished canvas texture (the picture at the project's resolution, BEFORE the letterboxed blit into the window: no surround, no viewer overlay).
+- `ReadbackApi.cpp` (638) types PSIn, PSIn - Api/ReadbackApi.cpp: CPU readback of the finished canvas texture (the picture at the project's resolution, BEFORE the letterboxed blit into the window: no surround, no viewer overlay).
 - `SceneSettings.cpp` (262)  - Api/SceneSettings.cpp: scene settings: camera, lights, shadows, fidelity, culling, bulb settings.
 - `ViewApi.cpp` (149)  - Api/ViewApi.cpp: the overlay and the scene view: camera, geometry, HUD pictures.
 - `VkAdapterLookup.cpp` (545) types PciSlot, XProbe, Info - Api/VkAdapterLookup.cpp: selects the configured Vulkan GPU by PCI slot (SPARKYEDIT_VK_PCI_SLOT) for Diligent and exports a lightweight Vulkan instance layer (VK_LAYER_SPARKY_device_select) that rotates the chosen GPU to 
@@ -43,7 +43,7 @@
 - `Overlay.cpp` (265)  - Frame/Overlay.cpp: the viewer overlay, the scene view geometry and the HUD pictures.
 - `PairComposite.cpp` (78)  - Frame/PairComposite.cpp: Stage 03 pair transitions.
 - `PassExecutor.cpp` (1392) types LayerSource, Cand, Fnv, StageRestore, PassRes - Frame/PassExecutor.cpp: the effect passes.
-- `Present.cpp` (692)  - Frame/Present.cpp: pass 2: canvas -> window blit and present, the device lost check, and the Draw entry point.
+- `Present.cpp` (694)  - Frame/Present.cpp: pass 2: canvas -> window blit and present, the device lost check, and the Draw entry point.
 - `RenderCanvas.cpp` (1986) types PairLive, IsoRange - Frame/RenderCanvas.cpp: pass 1: compositing every queued draw into the canvas texture.
 - `SkyWeather.cpp` (329)  - Frame/SkyWeather.cpp: the Sky clip (SR_SetSky).
 - `Temporal.cpp` (260)  - Frame/Temporal.cpp: Stage 08 of the VFX unlock plan, TEMPORAL ACCESS for effects (marker `sparky:time(min, max)`, FetchAt in Shaders/LayerShaders.h kPSTimeDecl).
@@ -54,7 +54,7 @@
 - `CrashLog.h` (114) types CtxLock, NativeScope - CrashLog.h: crash diagnostics and the guards around every native entry point.
 - `Globals.cpp` (33)  - Globals.cpp: definitions of the process wide state declared in Globals.h.
 - `Globals.h` (58) types D12Global - Globals.h: the few pieces of process wide state (shared by every renderer window).
-- `RendererContext.h` (1049) types SRRenderer, OutputDesc, AuxExtTex, TmpArray, TmpRingEntry - pragma once SceneRenderer.dll: composites decoded video layers (BGRA / NV12 / I420) and real 3D meshes (cube, sphere) on Diligent Engine (D3D11 or D3D12).
+- `RendererContext.h` (1071) types SRRenderer, OutputDesc, AuxExtTex, TmpArray, TmpRingEntry - pragma once SceneRenderer.dll: composites decoded video layers (BGRA / NV12 / I420) and real 3D meshes (cube, sphere) on Diligent Engine (D3D11 or D3D12).
 - `Types.h` (799) types HudConsts, ViewVertex, TextConsts, TsConsts, TextVertex - Types.h: the plain data structs the renderer passes around: shader constant blocks, draw commands, slots, mesh data.
 
 ## Native/SceneRenderer/Pipelines/

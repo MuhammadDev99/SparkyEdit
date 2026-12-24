@@ -117,6 +117,8 @@ internal static class McpAudio
                 "language": { "type": "string", "enum": ["auto", "English", "Chinese", "Japanese", "Spanish", "French", "German", "Korean", "Russian"], "description": "Audio language (default \"auto\")." },
                 "separate_speakers": { "type": "boolean", "description": "Enable MossFormer2 2-speaker overlap separation (default false)." },
                 "grouping": { "type": "string", "enum": ["phrase", "word", "sentence", "full"], "description": "Caption segment grouping (default \"phrase\")." },
+                "engine": { "type": "string", "enum": ["qwen", "crisper"], "description": "qwen (default) for captions. crisper keeps ums, stutters and false starts, for editing with cut_ranges (optional install, non-commercial weights)." },
+                "format": { "type": "string", "enum": ["json", "words"], "description": "\"words\": compact lines of start, end, word, plus [gap] lines for pauses, for editing with cut_ranges." },
                 "create_text_clips": { "type": "boolean", "description": "If true, creates standard TextAsset + ClipType.Text caption clips on the timeline in one undo step (default false)." },
                 "font_size": { "type": "number", "description": "Font size in pixels when create_text_clips is true (default 68)." },
                 "pos_y": { "type": "number", "description": "Vertical position percentage (-45 to 45) when create_text_clips is true (default 32)." }
@@ -124,6 +126,48 @@ internal static class McpAudio
             }
             """,
             (a, ct) => TranscribeAudioAsync(a, ct));
+
+        tools.AddExternal(
+            "cut_ranges",
+            "Removes time ranges (ums, false starts, repeated takes) from ALL tracks and closes the holes, keeping every track in sync. One undo step. " +
+            "Workflow: transcribe_audio with format=\"words\", pick what to drop, call with dry_run=true, check, then call for real. Pass every range in one call.",
+            """
+            {
+              "type": "object",
+              "properties": {
+                "ranges": { "type": "array", "items": { "type": "array", "items": { "type": "number" } }, "description": "[[start, end], ...] in timeline seconds." },
+                "dry_run": { "type": "boolean" }
+              },
+              "required": ["ranges"]
+            }
+            """,
+            (a, ct) => McpCutRanges.RunAsync(a));
+
+        tools.AddExternal(
+            "speech_edit",
+            "Source-cached boolean-toggle speech editing (no re-transcription on edits). " +
+            "action='prepare' transcribes the unedited source asset once, caches word timestamps, and creates <asset>.edit.json with fillers/stutters/repeats pre-marked false. " +
+            "action='preview' renders clean/diff/summary text to check coherence. " +
+            "action='apply' maps kept/dropped source spans onto the current timeline via SourceIn and cuts all tracks in sync (one undo step).",
+            """
+            {
+              "type": "object",
+              "properties": {
+                "action": { "type": "string", "enum": ["prepare", "preview", "apply"] },
+                "asset": { "type": "string", "description": "For prepare: AudioAsset name or ID (default: longest audio asset on timeline)." },
+                "engine": { "type": "string", "enum": ["crisper", "qwen"], "description": "For prepare: crisper (default) keeps ums/stutters." },
+                "language": { "type": "string", "description": "For prepare: audio language (default 'auto')." },
+                "force": { "type": "boolean", "description": "For prepare: ignore cache and regenerate both files." },
+                "path": { "type": "string", "description": "For preview/apply: path to .edit.json (default: latest in <projectDir>/speech_edits/)." },
+                "mode": { "type": "string", "enum": ["clean", "diff", "summary"], "description": "For preview (default 'clean')." },
+                "segments": { "type": "string", "description": "For preview: optional segment id range like '0:30'." },
+                "search": { "type": "string", "description": "For preview: optional case-insensitive filter." },
+                "dry_run": { "type": "boolean", "description": "For apply: report cuts without modifying the timeline." }
+              },
+              "required": ["action"]
+            }
+            """,
+            (a, ct) => McpSpeechEdit.RunAsync(a, ct));
 
         tools.AddExternal(
             "design_voice",
@@ -498,7 +542,67 @@ internal static class McpAudio
         long SampleStart,
         long SampleEnd,
         int BaseStartFrame,
-        double Fps);
+        double Fps)
+    {
+        public List<SourcePiece>? Pieces { get; init; }
+    }
+
+    /// <summary>The stretch of an original audio file one clip plays, and where it starts inside the requested range.</summary>
+    private sealed record SourcePiece(string Path, double SourceStartSec, double DurationSec, double OffsetSec, double Speed);
+
+    /// <summary>The audible clips of a frame range as stretches of their files, so no file is ever transcribed again after an edit.</summary>
+    private static List<SourcePiece> PiecesOf(TlTimeline tl, IEnumerable<SparkyEdit.TimelinePanel.Core.Clip> clips, int f0, int f1, double fps)
+    {
+        var pieces = new List<SourcePiece>();
+        foreach (var c in clips)
+        {
+            int a = Math.Max(f0, c.Start), b = Math.Min(f1, c.End);
+            if (b <= a || c.IsReversed || c.Asset is not AudioAsset audio || !File.Exists(audio.SourcePath))
+                continue;
+            double speed = Math.Max(0.01, c.Speed);
+            pieces.Add(new SourcePiece(audio.SourcePath!, (c.SourceIn + (a - c.Start) * speed) / fps, (b - a) * speed / fps, (a - f0) / fps, speed));
+        }
+        return pieces;
+    }
+
+    private static async Task<TranscribeResponse> FromSourcesAsync(
+        List<SourcePiece> pieces, string language, bool separate, double length,
+        Func<TranscribeRequest, CancellationToken, Task<TranscribeResponse>> transcribe, CancellationToken ct)
+    {
+        var words = new SortedDictionary<int, (string Language, List<TranscribedWord> Words, List<TranscribedGap> Gaps)>();
+        foreach (SourcePiece p in pieces)
+        {
+            TranscribeResponse r = await transcribe(new TranscribeRequest
+            {
+                AudioPath = p.Path, SourceStartSec = p.SourceStartSec, DurationSec = p.DurationSec, Language = language, SeparateSpeakers = separate,
+            }, ct);
+            if (!r.Ok)
+                return r;
+            double At(double t) => p.OffsetSec + t / p.Speed;
+            foreach (TranscribedSpeaker s in r.Speakers)
+            {
+                if (!words.TryGetValue(s.Speaker, out var all))
+                    words[s.Speaker] = all = (s.Language, [], []);
+                all.Words.AddRange(s.Words.Select(w => new TranscribedWord { Word = w.Word, StartSec = At(w.StartSec), EndSec = At(w.EndSec) }));
+                all.Gaps.AddRange(s.Gaps.Select(g => new TranscribedGap { StartSec = At(g.StartSec), EndSec = At(g.EndSec), SoundSec = g.SoundSec / p.Speed }));
+            }
+        }
+
+        return new TranscribeResponse
+        {
+            Ok = true,
+            DurationSec = length,
+            Speakers = [.. words.Select(kv =>
+            {
+                List<TranscribedWord> w = [.. kv.Value.Words.OrderBy(x => x.StartSec)];
+                return new TranscribedSpeaker
+                {
+                    Speaker = kv.Key, Language = kv.Value.Language, Words = w, Text = string.Join(" ", w.Select(x => x.Word.Trim())),
+                    Gaps = [.. kv.Value.Gaps.OrderBy(x => x.StartSec)],
+                };
+            })],
+        };
+    }
 
     private static async Task<McpResult> TranscribeAudioAsync(JObject a, CancellationToken ct)
     {
@@ -567,6 +671,10 @@ internal static class McpAudio
                 if (f1 <= f0)
                     return Task.FromResult(Fail("Selected clip range is empty."));
 
+                List<SourcePiece> own = PiecesOf(tl, [clip], f0, f1, tlFps);
+                if (own.Count > 0)
+                    return Task.FromResult(new ResolvedAudio(true, null, null, 0.0, (f1 - f0) / tlFps, null, 0, 0, f0, tlFps) { Pieces = own });
+
                 (long n0, long n1) = AudioMixdown.SampleRange(tl, f0, f1);
                 AudioPlan? clipPlan = AudioMixdown.PlanForClip(tl, clip, n0, n1);
                 if (clipPlan != null)
@@ -604,6 +712,13 @@ internal static class McpAudio
             if (endFrame <= startFrame)
                 return Task.FromResult(Fail("Timeline has no clips in that range to transcribe."));
 
+            bool anySolo = tl.Tracks.Any(t => t.IsEnabled && t.IsSolo);
+            var audible = tl.Tracks.Where(t => t.IsEnabled && !t.IsMuted && (!anySolo || t.IsSolo))
+                .SelectMany(t => t.Clips).Where(c => c.IsEnabled && c.Type == ClipType.Audio);
+            List<SourcePiece> pieces = PiecesOf(tl, audible, startFrame, endFrame, tlFps);
+            if (pieces.Count > 0)
+                return Task.FromResult(new ResolvedAudio(true, null, null, 0.0, (endFrame - startFrame) / tlFps, null, 0, 0, startFrame, tlFps) { Pieces = pieces });
+
             (long s0, long s1) = AudioMixdown.SampleRange(tl, startFrame, endFrame);
             AudioPlan? tlPlan = AudioMixdown.Plan(tl, s0, s1);
             if (tlPlan == null)
@@ -629,7 +744,7 @@ internal static class McpAudio
             }
             else
             {
-                audioPath = resolved.DirectAudioPath!;
+                audioPath = resolved.DirectAudioPath ?? string.Empty;
             }
 
             string language = string.IsNullOrWhiteSpace(Args.Str(a, "language")) ? "auto" : Args.Str(a, "language")!.Trim();
@@ -642,7 +757,15 @@ internal static class McpAudio
                 _ => 0,
             };
 
-            TranscribeResponse resp = await SpeechTranscribeClient.TranscribeAsync(
+            bool verbatim = string.Equals(Args.Str(a, "engine"), "crisper", StringComparison.OrdinalIgnoreCase);
+            if (verbatim && separateSpeakers)
+                return McpResult.Error("separate_speakers is not supported with engine \"crisper\" yet. Use the default Qwen engine for speaker separation.");
+            Func<TranscribeRequest, CancellationToken, Task<TranscribeResponse>> transcribe =
+                verbatim ? SpeechTranscribeClient.TranscribeVerbatimAsync : SpeechTranscribeClient.TranscribeAsync;
+
+            TranscribeResponse resp = resolved.Pieces != null
+                ? await FromSourcesAsync(resolved.Pieces, language, separateSpeakers, resolved.DurationSec, transcribe, ct)
+                : await transcribe(
                 new TranscribeRequest
                 {
                     AudioPath = audioPath,
@@ -697,7 +820,7 @@ internal static class McpAudio
 
             // A whole clip was transcribed: save its SRT + metadata next to the project, so the clip is recognised as transcribed
             // later (the Transcribe panel loads it without the AI model). Same files the panel writes.
-            if (source == "clip" && startOverride == null && endOverride == null)
+            if (!verbatim && source == "clip" && startOverride == null && endOverride == null)
             {
                 string? savedSrt = await McpCreate.OnUiAsync(() =>
                 {
@@ -747,6 +870,21 @@ internal static class McpAudio
                     ["clipIds"] = new JArray(clipIds),
                     ["trackIndices"] = new JArray(tracks),
                 };
+            }
+
+            if (string.Equals(Args.Str(a, "format"), "words", StringComparison.OrdinalIgnoreCase))
+            {
+                var text = new StringBuilder("start end word (timeline seconds). [gap] = no transcribed word; sound=seconds of audible audio in it, possibly a dropped um.");
+                foreach (TranscribedSpeaker spk in resp.Speakers)
+                {
+                    text.AppendLine().Append($"speaker {spk.Speaker}");
+                    var lines = spk.Words.Select(w => (w.StartSec, w.EndSec, Label: w.Word))
+                        .Concat(spk.Gaps.Select(g => (g.StartSec, g.EndSec, Label: string.Create(CultureInfo.InvariantCulture, $"[gap sound={g.SoundSec:0.00}]"))))
+                        .OrderBy(l => l.StartSec);
+                    foreach (var l in lines)
+                        text.AppendLine().Append(string.Create(CultureInfo.InvariantCulture, $"{baseStartSec + l.StartSec:0.00} {baseStartSec + l.EndSec:0.00} {l.Label}"));
+                }
+                return McpResult.Text(text.ToString());
             }
 
             return McpResult.Text(output.ToString(Newtonsoft.Json.Formatting.Indented));

@@ -39,6 +39,23 @@ internal sealed class EffectSectionView : Border
     private readonly MatteSourceRow? _matteRow;
     private readonly MaterialRow? _materialRow;
     private readonly List<IControlRow> _controlRows = []; // the custom controls of the effect (EffectControl): a curve editor per "curve" control, a LUT list per "lut" control
+    private bool _isSelected;
+
+    public EffectRef EffectRef => _fx;
+    public EffectDef EffectDef => _def;
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value)
+                return;
+            _isSelected = value;
+            BorderBrush = _isSelected ? ThemeColors.Primary[8] : ThemeColors.Neutral[4];
+            _headerStrip.Background = _isSelected ? new SolidColorBrush(ThemeColors.Primary[8].Color, 0.22) : ThemeColors.Neutral[3];
+        }
+    }
 
     public IReadOnlyList<ParamRowView> Rows => _rowViews;
 
@@ -47,7 +64,14 @@ internal sealed class EffectSectionView : Border
     /// <param name="onRemove">Set for a section that is not an effect of the Effects panel but can still be taken off (a shared transform): the trash button calls it.</param>
     /// <param name="showPower">false = no on/off switch.</param>
     /// <param name="topRow">An extra control row above the parameter rows (the pivot mode of a shared transform).</param>
-    public EffectSectionView(EffectDef def, IParamEditor editor, Action? onRemove = null, bool showPower = true, Control? topRow = null)
+    public EffectSectionView(
+        EffectDef def,
+        IParamEditor editor,
+        Action? onRemove = null,
+        bool showPower = true,
+        Control? topRow = null,
+        Action<EffectRef, KeyModifiers>? onHeaderSelect = null,
+        Action<EffectRef, Point>? onHeaderContextMenu = null)
     {
         _def = def;
         _fx = def.Ref;
@@ -103,10 +127,18 @@ internal sealed class EffectSectionView : Border
                 "Put an effect that needs earlier effects at those times FIRST in the list. Every extra frame is decoded and kept on the GPU, so a wide window costs playback speed and memory. A still image or a project clip has no other frames: the effect shows the plain picture.");
             titleBox.Children.Add(badge);
         }
+        if (onHeaderSelect != null)
+            ToolTip.SetTip(titleBox, "Click to collapse / expand  \u2022  Ctrl+click to select for Copy / Cut");
         titleBox.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(titleBox).Properties.IsLeftButtonPressed)
                 return;
+            if (onHeaderSelect != null && (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift)))
+            {
+                onHeaderSelect(_fx, e.KeyModifiers);
+                e.Handled = true;
+                return;
+            }
             bool collapsed = EffectControlsContext.Instance.CollapsedSections.Contains(_def.SectionKey);
             EffectControlsContext.Instance.SetCollapsed(_def.SectionKey, !collapsed);
             e.Handled = true;
@@ -177,6 +209,23 @@ internal sealed class EffectSectionView : Border
             BorderThickness = new Thickness(0, 0, 0, 1),
             Height = HeaderHeight,
             Child = headerGrid,
+        };
+        _headerStrip.PointerPressed += (_, e) =>
+        {
+            var props = e.GetCurrentPoint(_headerStrip).Properties;
+            if (onHeaderContextMenu != null && props.IsRightButtonPressed)
+            {
+                TopLevel? top = TopLevel.GetTopLevel(this);
+                Point windowPos = top != null ? e.GetPosition(top) : e.GetPosition(_headerStrip);
+                onHeaderContextMenu(_fx, windowPos);
+                e.Handled = true;
+                return;
+            }
+            if (onHeaderSelect != null && props.IsLeftButtonPressed && (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift)))
+            {
+                onHeaderSelect(_fx, e.KeyModifiers);
+                e.Handled = true;
+            }
         };
 
         _rows = new StackPanel { Margin = new Thickness(6, 6, 6, 6) };

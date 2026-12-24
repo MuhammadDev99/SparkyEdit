@@ -163,6 +163,9 @@ internal static partial class SparkyMapper
             case AssetType.AdjustmentLayer:
                 return "adjustment|" + dto.Name;
 
+            case AssetType.Template:
+                return "template|" + dto.Name;
+
             case AssetType.SharedTransform:
                 return "shared|" + Sha(JsonConvert.SerializeObject(dto.SharedEffects) + "|" + dto.Name);
 

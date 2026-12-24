@@ -8,11 +8,13 @@ using SparkyEdit.TimelinePanel;
 using SparkyEdit.TimelinePanel.Core;
 using SparkyEdit.ViewerPanel;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 
 /// <summary>
@@ -49,7 +51,9 @@ internal static class ExportJob
 
     private readonly record struct Planned(RenderScene Scene, List<LayerSource> Sources);
 
-    private readonly record struct RenderStep(bool Ok, int Width, int Height, string? Issue, string? Error);
+    private readonly record struct RenderStep(bool Ok, int Width, int Height, string? Issue, string? Error, int Slot = -1);
+
+    private readonly record struct InFlightFrame(int Slot, int Frame);
 
     /// <summary>UI thread. Runs the export. Progress is reported on the UI thread; cancelling <paramref name="ct"/> stops it and removes the partial file.</summary>
     public static async Task<ExportResult> RunAsync(ExportSettings settings, Action<ExportProgress> report, CancellationToken ct)
@@ -152,8 +156,14 @@ internal static class ExportJob
                 }
             }
 
+            // ---- async readback + GPU NV12 ----
+            bool useAsync = surface.AsyncReadbackSupported;
+            bool useNv12 = useAsync && ExportFormats.CanUseRawNv12(settings);
+            (int outW, int outH) = useNv12 ? ExportFormats.OutputSize(settings, width, height) : (width, height);
+            int frameBytes = useNv12 ? outW * outH * 3 / 2 : width * height * 4;
+
             // ---- ffmpeg ----
-            List<string> encodeArgs = ExportFormats.Arguments(settings, width, height, fps, wavPath, encoderOutput, hardware, vaapiDevice: vaapiDevice);
+            List<string> encodeArgs = ExportFormats.Arguments(settings, width, height, fps, wavPath, encoderOutput, hardware, vaapiDevice: vaapiDevice, rawNv12: useNv12);
             ProcessStartInfo info = FfmpegTools.CreateStartInfo("ffmpeg", encodeArgs, binaryStdout: true, exe: encodeWith);
             info.RedirectStandardInput = true;
             info.RedirectStandardOutput = false; // ffmpeg prints nothing to stdout here; its errors come on stderr
@@ -163,55 +173,137 @@ internal static class ExportJob
             Stream stdin = process.StandardInput.BaseStream;
 
             // ---- frames ----
-            byte[]?[] buffers = new byte[]?[2];   // two frames in flight: one is rendered while the other is written to ffmpeg
-            Task?[] writes = new Task?[2];
             List<RenderItem> items = new(8);      // the worker's list (one render at a time)
             int incomplete = 0;
             string? firstIssue = null;
             long lastReport = 0;
 
-            Planned current = Plan(timeline, settings.StartFrame);
-            for (int i = 0; i < total; i++)
+            if (useAsync)
             {
-                ct.ThrowIfCancellationRequested();
-                int slot = i & 1;
-                if (writes[slot] is { } pending)
+                const int ringDepth = 3;
+                Queue<InFlightFrame> inFlight = new(ringDepth);
+                ConcurrentBag<byte[]> pool = new();
+                Channel<(byte[] Buf, int Len)> writeChannel = Channel.CreateBounded<(byte[] Buf, int Len)>(
+                    new BoundedChannelOptions(4) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait });
+                Task writerTask = Task.Run(async () =>
                 {
-                    await pending; // the buffer of two frames ago is free again
-                    writes[slot] = null;
+                    await foreach ((byte[] buf, int len) in writeChannel.Reader.ReadAllAsync(ct))
+                    {
+                        await stdin.WriteAsync(buf.AsMemory(0, len), ct);
+                        pool.Add(buf);
+                    }
+                }, ct);
+
+                long lastPreviewTick = 0;
+                long previewIntervalTicks = Stopwatch.Frequency / 4; // ~4 fps live preview, rest offscreen (no VSync wall)
+
+                Planned current = Plan(timeline, settings.StartFrame, settings.UseProxies);
+                for (int i = 0; i < total; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    Planned job = current;
+                    int frame = settings.StartFrame + i;
+                    long nowBefore = Stopwatch.GetTimestamp();
+                    bool offscreen = i > 0 && (nowBefore - lastPreviewTick) < previewIntervalTicks;
+                    if (!offscreen)
+                        lastPreviewTick = nowBefore;
+
+                    Task<RenderStep> render = Task.Run(() => RenderOneBegin(surface, job, items, offscreen, useNv12, outW, outH, ct), ct);
+                    if (i + 1 < total)
+                        current = Plan(timeline, frame + 1, settings.UseProxies); // meanwhile: the next frame (UI thread)
+                    RenderStep step = await render;
+
+                    if (!step.Ok)
+                        return await FailedAsync(process, partPath, stderr, "Frame " + frame + " could not be rendered: " + step.Error);
+                    if (step.Width != outW || step.Height != outH)
+                        return await FailedAsync(process, partPath, stderr, $"The renderer made a {step.Width}x{step.Height} picture, the export expected {outW}x{outH}.");
+                    if (step.Issue != null)
+                    {
+                        incomplete++;
+                        firstIssue ??= step.Issue + " (frame " + frame + ")";
+                    }
+
+                    inFlight.Enqueue(new InFlightFrame(step.Slot, frame));
+
+                    if (inFlight.Count >= ringDepth)
+                    {
+                        InFlightFrame oldest = inFlight.Dequeue();
+                        byte[] buf = pool.TryTake(out byte[]? reused) && reused.Length >= frameBytes ? reused : new byte[frameBytes];
+                        if (!surface.FinishRead(oldest.Slot, buf, frameBytes, out string? readErr))
+                            return await FailedAsync(process, partPath, stderr, "Frame " + oldest.Frame + " could not be read back: " + (readErr ?? "unknown error"));
+                        await writeChannel.Writer.WriteAsync((buf, frameBytes), ct);
+                    }
+
+                    long now = Stopwatch.GetTimestamp();
+                    if (i == total - 1 || (now - lastReport) * 1000 / Stopwatch.Frequency >= 100)
+                    {
+                        lastReport = now;
+                        report(new ExportProgress(i + 1, total, clock.Elapsed, "Rendering"));
+                    }
                 }
 
-                Planned job = current;
-                int frame = settings.StartFrame + i;
-                Task<RenderStep> render = Task.Run(() => RenderOne(surface, job, items, buffers, slot, ct), ct);
-                if (i + 1 < total)
-                    current = Plan(timeline, frame + 1); // meanwhile: the next frame (UI thread)
-                RenderStep step = await render;
-
-                if (!step.Ok)
-                    return await FailedAsync(process, partPath, stderr, "Frame " + frame + " could not be rendered: " + step.Error);
-                if (step.Width != width || step.Height != height)
-                    return await FailedAsync(process, partPath, stderr, $"The renderer made a {step.Width}x{step.Height} picture, the export expected {width}x{height}.");
-                if (step.Issue != null)
+                // Drain remaining in-flight readback slots
+                while (inFlight.Count > 0)
                 {
-                    incomplete++;
-                    firstIssue ??= step.Issue + " (frame " + frame + ")";
+                    ct.ThrowIfCancellationRequested();
+                    InFlightFrame oldest = inFlight.Dequeue();
+                    byte[] buf = pool.TryTake(out byte[]? reused) && reused.Length >= frameBytes ? reused : new byte[frameBytes];
+                    if (!surface.FinishRead(oldest.Slot, buf, frameBytes, out string? readErr))
+                        return await FailedAsync(process, partPath, stderr, "Frame " + oldest.Frame + " could not be read back: " + (readErr ?? "unknown error"));
+                    await writeChannel.Writer.WriteAsync((buf, frameBytes), ct);
                 }
 
-                writes[slot] = WriteAsync(stdin, buffers[slot]!, width * height * 4, ct);
-
-                long now = Stopwatch.GetTimestamp();
-                if (i == total - 1 || (now - lastReport) * 1000 / Stopwatch.Frequency >= 100)
-                {
-                    lastReport = now;
-                    report(new ExportProgress(i + 1, total, clock.Elapsed, "Rendering"));
-                }
+                writeChannel.Writer.Complete();
+                await writerTask;
             }
-
-            foreach (Task? write in writes)
+            else
             {
-                if (write != null)
-                    await write;
+                byte[]?[] buffers = new byte[]?[2];   // two frames in flight: one is rendered while the other is written to ffmpeg
+                Task?[] writes = new Task?[2];
+
+                Planned current = Plan(timeline, settings.StartFrame, settings.UseProxies);
+                for (int i = 0; i < total; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    int slot = i & 1;
+                    if (writes[slot] is { } pending)
+                    {
+                        await pending; // the buffer of two frames ago is free again
+                        writes[slot] = null;
+                    }
+
+                    Planned job = current;
+                    int frame = settings.StartFrame + i;
+                    Task<RenderStep> render = Task.Run(() => RenderOne(surface, job, items, buffers, slot, ct), ct);
+                    if (i + 1 < total)
+                        current = Plan(timeline, frame + 1, settings.UseProxies); // meanwhile: the next frame (UI thread)
+                    RenderStep step = await render;
+
+                    if (!step.Ok)
+                        return await FailedAsync(process, partPath, stderr, "Frame " + frame + " could not be rendered: " + step.Error);
+                    if (step.Width != width || step.Height != height)
+                        return await FailedAsync(process, partPath, stderr, $"The renderer made a {step.Width}x{step.Height} picture, the export expected {width}x{height}.");
+                    if (step.Issue != null)
+                    {
+                        incomplete++;
+                        firstIssue ??= step.Issue + " (frame " + frame + ")";
+                    }
+
+                    writes[slot] = WriteAsync(stdin, buffers[slot]!, width * height * 4, ct);
+
+                    long now = Stopwatch.GetTimestamp();
+                    if (i == total - 1 || (now - lastReport) * 1000 / Stopwatch.Frequency >= 100)
+                    {
+                        lastReport = now;
+                        report(new ExportProgress(i + 1, total, clock.Elapsed, "Rendering"));
+                    }
+                }
+
+                foreach (Task? write in writes)
+                {
+                    if (write != null)
+                        await write;
+                }
             }
 
             report(new ExportProgress(total, total, clock.Elapsed, "Finishing the file"));
@@ -233,7 +325,7 @@ internal static class ExportJob
             }
 
             string? encoderUsed = hardware ? ExportFormats.ProvenHardwareEncoder(settings.Codec) : null;
-            string message = $"Exported {total:N0} frames in {FormatDuration(clock.Elapsed)} ({(encoderUsed != null ? "GPU encoder, " + ExportFormats.HardwareLabel(encoderUsed) : sequence ? "PNG images" : "CPU encoder")}).";
+            string message = $"Exported {total:N0} frames in {FormatDuration(clock.Elapsed)} ({(encoderUsed != null ? "GPU encoder, " + ExportFormats.HardwareLabel(encoderUsed) : sequence ? "PNG images" : "CPU encoder")}{(settings.UseProxies ? ", proxies" : string.Empty)}).";
             if (!hardware && settings.UseHardware && ExportFormats.HasHardware(settings.Codec))
                 message += " The GPU encoder was not used, so the CPU encoded" + (string.IsNullOrEmpty(cpuReason) ? "." : ": " + cpuReason + ".");
             if (cues is { Count: > 0 })
@@ -271,6 +363,7 @@ internal static class ExportJob
         finally
         {
             process?.Dispose();
+            surface.ResetAsyncReadback();
             if (wavPath != null)
             {
                 try
@@ -288,7 +381,7 @@ internal static class ExportJob
     }
 
     /// <summary>UI thread: everything the worker needs for one frame, worked out from the live timeline.</summary>
-    private static Planned Plan(Timeline timeline, int frame)
+    private static Planned Plan(Timeline timeline, int frame, bool useProxies)
     {
         ResolveResult resolved = ClipResolver.Resolve(timeline, frame);
         RenderScene scene;
@@ -296,8 +389,34 @@ internal static class ExportJob
             scene = SceneBuilder.Build(resolved, frame, timeline.Width, timeline.Height, null);
         List<LayerSource> sources = new(scene.Layers.Count);
         foreach (RenderLayer layer in scene.Layers)
-            sources.Add(LayerSource.From(layer.Source, preferProxy: false)); // the original, never the proxy
+            sources.Add(LayerSource.From(layer.Source, preferProxy: useProxies, previewOnly: false));
         return new Planned(scene, sources);
+    }
+
+    /// <summary>Worker thread: decodes, draws, and queues async readback for one frame (NV12 or BGRA).</summary>
+    private static RenderStep RenderOneBegin(VideoSurface surface, Planned job, List<RenderItem> items, bool offscreen, bool nv12, int outW, int outH, CancellationToken ct)
+    {
+        long giveUpAt = Stopwatch.GetTimestamp() + 15 * Stopwatch.Frequency;
+        bool drawWhileLoading = false;
+        while (true)
+        {
+            FrameReadResult result = surface.RenderAndBeginRead(job.Scene, job.Sources, items, drawWhileLoading, offscreen, nv12, outW, outH,
+                                                                out int slot, out int w, out int h, out DecodeSummary summary, out string? error, finalQuality: true);
+            switch (result)
+            {
+                case FrameReadResult.ImagesLoading:
+                    ct.ThrowIfCancellationRequested();
+                    if (Stopwatch.GetTimestamp() > giveUpAt)
+                        drawWhileLoading = true;
+                    else
+                        Thread.Sleep(20);
+                    continue;
+                case FrameReadResult.Failed:
+                    return new RenderStep(false, 0, 0, null, error ?? "unknown error");
+                default:
+                    return new RenderStep(true, w, h, summary.FirstError, null, slot);
+            }
+        }
     }
 
     /// <summary>Worker thread: decodes, draws and reads back one frame. A still image that is still loading is waited for (up to 15 s), then the frame is drawn without it.</summary>

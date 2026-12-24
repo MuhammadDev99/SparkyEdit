@@ -78,12 +78,12 @@ internal static class SimpleMcpTools
             (a, ct) => PlaceAsync(tools, a, ct));
 
         add("create_visual",
-            "Universal visual generator. kind='web': HTML/CSS/Canvas/SVG/WebGL2 (pass duration>0 with window.renderFrame({t,frame,fps,duration,width,height}) for animated video clips, or omit duration for static PNG); kind='shader': HLSL or Shadertoy mainImage generator (auto-places on a Quad if 'place' is given); kind='code': opt-in python/node clip (--mcp-allow-code); kind='ai_image': local GPU image generation; kind='3d': Sketchfab search/download or procedural 3D model/scene.",
+            "Universal visual generator. kind='web': HTML/CSS/Canvas/SVG/WebGL2 (pass duration>0 with window.renderFrame({t,frame,fps,duration,width,height}) for animated video clips, or omit duration for static PNG); kind='shader': HLSL or Shadertoy mainImage generator (auto-places on a Quad if 'place' is given); kind='code': opt-in python/node clip (--mcp-allow-code); kind='ai_image': local GPU image generation; kind='web_image': search Bing/DuckDuckGo/GIFs (returns numbered 4×4 contact sheets) or download/place by index/id/url; kind='3d': Sketchfab search/download or procedural 3D model/scene.",
             """
             {
               "type": "object",
               "properties": {
-                "kind": { "type": "string", "enum": ["web", "shader", "code", "ai_image", "3d"] },
+                "kind": { "type": "string", "enum": ["web", "shader", "code", "ai_image", "web_image", "3d"] },
                 "name": { "type": "string" },
                 "html": { "type": "string", "description": "For kind='web'." },
                 "duration": { "type": "number", "description": "For animated kind='web' or 'code' clips (seconds)." },
@@ -100,7 +100,13 @@ internal static class SimpleMcpTools
                 "code": { "type": "string", "description": "For kind='code'." },
                 "description": { "type": "string" },
                 "prompt": { "type": "string", "description": "For kind='ai_image'." },
-                "query": { "type": "string", "description": "For kind='3d' Sketchfab search." },
+                "query": { "type": "string", "description": "For kind='3d' Sketchfab search or kind='web_image' search." },
+                "provider": { "type": "string", "enum": ["bing", "duckduckgo", "gifs"], "description": "For kind='web_image' search (default bing)." },
+                "filter": { "type": "string", "enum": ["all", "transparent", "photo", "clipart"], "description": "For kind='web_image' search (default all)." },
+                "limit": { "type": "integer", "description": "For kind='web_image' search (1-32, default 16 = one 4×4 sheet)." },
+                "more": { "type": "boolean", "description": "For kind='web_image' next page." },
+                "index": { "type": "integer", "description": "For kind='web_image' add by #index from last contact sheet." },
+                "url": { "type": "string", "description": "For kind='web_image' direct image/GIF URL." },
                 "uid": { "type": "string", "description": "For kind='3d' Sketchfab download." },
                 "spec": { "type": "object", "description": "For kind='3d' procedural model." },
                 "scene": { "type": "object", "description": "For kind='3d' build_scene." },
@@ -127,12 +133,50 @@ internal static class SimpleMcpTools
                 "name": { "type": "string" },
                 "source": { "type": "string" },
                 "create_text_clips": { "type": "boolean" },
+                "format": { "type": "string", "enum": ["json", "words"] },
+                "engine": { "type": "string", "enum": ["qwen", "crisper"], "description": "For transcribe: crisper keeps ums and stutters for cleanup." },
                 "place": { "type": "object" }
               },
               "required": ["kind"]
             }
             """,
             (a, ct) => CreateAudioAsync(tools, a, ct));
+
+        add("cut_ranges",
+            "Remove time ranges (ums, fumbles) from all tracks and close the holes, in sync, one undo step. First get word times with create_audio kind='transcribe' format='words'. Use dry_run first.",
+            """
+            {
+              "type": "object",
+              "properties": {
+                "ranges": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
+                "dry_run": { "type": "boolean" }
+              },
+              "required": ["ranges"]
+            }
+            """,
+            (a, ct) => tools.CallInternalAsync("cut_ranges", a, ct), destructive: true);
+
+        add("speech_edit",
+            "Source-cached boolean-toggle speech editing (no re-transcription on edits). action='prepare' (transcribe once + write .edit.json with fillers/stutters/repeats pre-marked false), action='preview' (clean/diff/summary coherence check), action='apply' (map source spans onto current timeline + cut all tracks in sync, 1 undo step).",
+            """
+            {
+              "type": "object",
+              "properties": {
+                "action": { "type": "string", "enum": ["prepare", "preview", "apply"] },
+                "asset": { "type": "string" },
+                "engine": { "type": "string", "enum": ["crisper", "qwen"] },
+                "language": { "type": "string" },
+                "force": { "type": "boolean" },
+                "path": { "type": "string" },
+                "mode": { "type": "string", "enum": ["clean", "diff", "summary"] },
+                "segments": { "type": "string" },
+                "search": { "type": "string" },
+                "dry_run": { "type": "boolean" }
+              },
+              "required": ["action"]
+            }
+            """,
+            (a, ct) => tools.CallInternalAsync("speech_edit", a, ct));
 
         add("preview",
             "Your eyes and sandbox. Test 'web' or 'shader' code without touching the timeline, OR inspect a timeline frame (with optional 1:1 crop) or contact strip (with optional beat ticks).",
@@ -567,6 +611,10 @@ internal static class SimpleMcpTools
             }
             case "ai_image":
                 return await tools.CallInternalAsync("generate_ai_image", a, ct);
+            case "web_image":
+                if (Args.Int(a, "index") != null || !string.IsNullOrWhiteSpace(Args.Str(a, "id")) || !string.IsNullOrWhiteSpace(Args.Str(a, "url")))
+                    return await tools.CallInternalAsync("web_image_add", a, ct);
+                return await tools.CallInternalAsync("web_image_search", a, ct);
             case "3d":
                 if (!string.IsNullOrWhiteSpace(Args.Str(a, "query")))
                     return await tools.CallInternalAsync("sketchfab_search", a, ct);
@@ -576,7 +624,7 @@ internal static class SimpleMcpTools
                     return await tools.CallInternalAsync("build_scene", a["scene"] as JObject ?? a, ct);
                 return await tools.CallInternalAsync("create_model", a, ct);
             default:
-                return McpResult.Error($"Unknown visual kind '{kind}'. Valid: web, shader, code, ai_image, 3d.");
+                return McpResult.Error($"Unknown visual kind '{kind}'. Valid: web, shader, code, ai_image, web_image, 3d.");
         }
     }
 

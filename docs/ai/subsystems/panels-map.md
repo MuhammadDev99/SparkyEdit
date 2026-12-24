@@ -6,6 +6,7 @@ Main window (`MainWindow.cs`): a dock workspace (`DockWorkspaceManager`) under t
 |---|---|
 | `TimelinePanel` | model, edits, undo, timeline UI |
 | `AssetPanel` | asset pool (`Core`), media import, text / model / particle assets, asset cards |
+| `WebImagesPanel` | Bing, DuckDuckGo & GIPHY GIF search tabs, transparent PNG/type filter, drag onto timeline |
 | `ViewerPanel` | camera viewer (`CameraViewerWindow.*`), `VideoSurface`, gizmos, mask and track tools |
 | `SceneViewerPanel` | 3D scene viewer window |
 | `EffectsPanel` / `EffectControlsPanel` | effect library; per clip parameters and keyframe lanes |

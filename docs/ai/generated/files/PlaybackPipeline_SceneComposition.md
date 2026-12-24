@@ -28,9 +28,9 @@
 - `ParticleTemplateSections.cs` (308) TemplateControl, TemplateSection, ParticleTemplateSections - One friendly slider of a template section (Flame Height, Cloud Cover, Drop Size ...).
 - `PictureFront.cs` (124) PictureFront - Stage 09: the FRONT of a picture, the line that sweeps over it.
 - `PrimitiveRasterizer.cs` (176) PrimitiveRasterizer - Draws a built-in 3D object (cube / sphere) into a square picture on the CPU: orthographic camera, two lights, anti-aliased by 2x2 supersampling.
-- `RenderMode.cs` (61) RenderMode - Whether a clip is part of the 3D scene or a flat 2D layer slapped over it.
+- `RenderMode.cs` (62) RenderMode - Whether a clip is part of the 3D scene or a flat 2D layer slapped over it.
 - `RenderScene.cs` (136) RenderLayer, RenderScene, RenderPbrMaterial, LayerEffect - One thing to draw: a clip's picture, where it goes and how opaque it is.
-- `SceneBuilder.cs` (1720) SceneBuilder - Draw order (see RenderMode): first the 3D scene (built-in 3D objects and video / image clips switched to 3D), sorted by their distance from the camera, farthest first, WITHOUT looking at the track; then the 2D layers (vi
+- `SceneBuilder.cs` (1793) SceneBuilder - Draw order (see RenderMode): first the 3D scene (built-in 3D objects and video / image clips switched to 3D), sorted by their distance from the camera, farthest first, WITHOUT looking at the track; then the 2D layers (vi
 - `SceneCamera.cs` (35) SceneCamera, SceneDepthOfField - The camera clip that frames the scene at one frame (see CameraOf).
 - `SceneEnvironment.cs` (51) SceneLightType, SceneLight, SceneEnvironment - The kinds of light the renderer understands.
 - `SceneListener.cs` (102) SceneListener - Where the 3D audio listener (the "ears" of the 3D speakers) stands.

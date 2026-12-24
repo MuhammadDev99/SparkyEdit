@@ -26,7 +26,7 @@ internal static class SparkyIo
     });
 
     // ---- migrations: one entry per breaking change, oldest first. ----
-    private static readonly IReadOnlyList<ISparkyMigration> Migrations = [new MigrateV1ToV2(), new MigrateV2ToV3(), new MigrateV3ToV4(), new MigrateV4ToV5(), new MigrateV5ToV6(), new MigrateV6ToV7(), new MigrateV7ToV8(), new MigrateV8ToV9(), new MigrateV9ToV10(), new MigrateV10ToV11(), new MigrateV11ToV12()];
+    private static readonly IReadOnlyList<ISparkyMigration> Migrations = [new MigrateV1ToV2(), new MigrateV2ToV3(), new MigrateV3ToV4(), new MigrateV4ToV5(), new MigrateV5ToV6(), new MigrateV6ToV7(), new MigrateV7ToV8(), new MigrateV8ToV9(), new MigrateV9ToV10(), new MigrateV10ToV11(), new MigrateV11ToV12(), new MigrateV12ToV13(), new MigrateV13ToV14()];
 
     // =========================================================================
     // WRITE  (background thread)

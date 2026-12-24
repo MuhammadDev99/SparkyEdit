@@ -27,7 +27,7 @@ public sealed partial class AssetPanelControl
     private static void OnDragOver(object? sender, DragEventArgs e)
     {
         // An asset card dragged from this panel is not a file import: it only means something over the timeline
-        e.DragEffects = AssetDrag.Current != null || TransitionDrag.Current != null || EffectDrag.Current != null || SparkyEdit.TrackPanel.TrackDrag.Current != null || SparkyEdit.RotoPanel.RotoDrag.Current != null || SparkyEdit.TextEffectsPanel.TextEffectDrag.Current != null || SparkyEdit.ParticlePanel.ParticleDrag.Current != null ? DragDropEffects.None : DragDropEffects.Copy;
+        e.DragEffects = AssetDrag.Current != null || TransitionDrag.Current != null || EffectDrag.Current != null || SparkyEdit.TrackPanel.TrackDrag.Current != null || SparkyEdit.RotoPanel.RotoDrag.Current != null || SparkyEdit.TextEffectsPanel.TextEffectDrag.Current != null || SparkyEdit.ParticlePanel.ParticleDrag.Current != null || SparkyEdit.WebImagesPanel.WebImageDrag.Current != null || LinkedFileDrag.CurrentPath != null ? DragDropEffects.None : DragDropEffects.Copy;
         e.Handled = true;
     }
 
@@ -162,7 +162,7 @@ public sealed partial class AssetPanelControl
     private async void OnDrop(object? sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (AssetDrag.Current != null || TransitionDrag.Current != null || EffectDrag.Current != null || SparkyEdit.TrackPanel.TrackDrag.Current != null || SparkyEdit.RotoPanel.RotoDrag.Current != null || SparkyEdit.TextEffectsPanel.TextEffectDrag.Current != null || SparkyEdit.ParticlePanel.ParticleDrag.Current != null)
+        if (AssetDrag.Current != null || TransitionDrag.Current != null || EffectDrag.Current != null || SparkyEdit.TrackPanel.TrackDrag.Current != null || SparkyEdit.RotoPanel.RotoDrag.Current != null || SparkyEdit.TextEffectsPanel.TextEffectDrag.Current != null || SparkyEdit.ParticlePanel.ParticleDrag.Current != null || SparkyEdit.WebImagesPanel.WebImageDrag.Current != null || LinkedFileDrag.CurrentPath != null)
             return; // our own asset / transition / effect drag, not files from Explorer
 
         var items = e.DataTransfer.TryGetFiles();
@@ -185,6 +185,29 @@ public sealed partial class AssetPanelControl
 
         if (files.Count == 0 && roots.Count == 0)
             return;
+
+        if (_libraryMode)
+        {
+            if (roots.Count > 0)
+            {
+                string? firstLinked = null;
+                foreach (string root in roots)
+                {
+                    string norm = LinkedFoldersStore.Normalize(root);
+                    if (norm.Length == 0 || !Directory.Exists(norm))
+                        continue;
+                    LinkedFoldersStore.Add(norm);
+                    firstLinked ??= norm;
+                }
+                if (firstLinked != null)
+                    OpenLinkedFolder(firstLinked, firstLinked);
+            }
+            else
+            {
+                Notify(NotificationType.Information, "Library", "Drop a folder here to link it to the Library, or switch to Project Assets to import individual files.");
+            }
+            return;
+        }
 
         await ImportDroppedAsync(files, roots);
     }

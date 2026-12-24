@@ -3242,6 +3242,26 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
         }
     }
 
+    /// <summary>
+    /// Pipelined offscreen mode (SR_SetOffscreen(2)): skips window blit/Present AND skips Ctx->WaitForIdle(), letting async readback fences throttle the GPU queue.
+    /// </summary>
+    public bool SetOffscreenPipelined(bool on)
+    {
+        if (_handle == IntPtr.Zero || !s_offscreenEntryPoint)
+            return false;
+        try
+        {
+            SR_SetOffscreen(_handle, on ? 2 : 0);
+            IsOffscreen = on;
+            return true;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            s_offscreenEntryPoint = false;
+            return false;
+        }
+    }
+
     private static bool s_finalQualityEntryPoint = true; // SR_SetFinalQuality: an older SceneRenderer.dll has none (the multi pass effect chain then sizes its passes for the preview while exporting)
 
     /// <summary>

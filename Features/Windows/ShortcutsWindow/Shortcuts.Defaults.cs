@@ -120,7 +120,7 @@ internal static class ShortcutDefaults
             D(EffectShortcutAction.InsertKeyframe, "Keyframes", "Add a keyframe (active parameter)", K(Key.S)),
             D(EffectShortcutAction.InsertKeyframesAll, "Keyframes", "Add a keyframe to every animated parameter", K(Key.W)),
             D(EffectShortcutAction.ToggleAnimation, "Keyframes", "Animation on / off (stopwatch)", K(Key.K, Shift)),
-            D(EffectShortcutAction.DeleteKeyframes, "Keyframes", "Delete selected keyframes", K(Key.Delete), K(Key.R), K(Key.Back)),
+            D(EffectShortcutAction.DeleteKeyframes, "Keyframes", "Delete selected keyframes or effects", K(Key.Delete), K(Key.R), K(Key.Back)),
             D(EffectShortcutAction.DeleteKeyframesAtPlayhead, "Keyframes", "Delete every keyframe at the playhead", K(Key.R, Shift)),
 
             // Navigate
@@ -130,9 +130,9 @@ internal static class ShortcutDefaults
             D(EffectShortcutAction.NextAnyKeyframe, "Go to keyframe", "Next keyframe (any parameter)", K(Key.Up)),
 
             // Clipboard
-            D(EffectShortcutAction.CopyKeyframes, "Clipboard", "Copy keyframes", K(Key.C, Ctrl)),
-            D(EffectShortcutAction.CutKeyframes, "Clipboard", "Cut keyframes", K(Key.X, Ctrl)),
-            D(EffectShortcutAction.PasteKeyframes, "Clipboard", "Paste keyframes at playhead", K(Key.V, Ctrl)),
+            D(EffectShortcutAction.CopyKeyframes, "Clipboard", "Copy keyframes or selected effects", K(Key.C, Ctrl)),
+            D(EffectShortcutAction.CutKeyframes, "Clipboard", "Cut keyframes or selected effects", K(Key.X, Ctrl)),
+            D(EffectShortcutAction.PasteKeyframes, "Clipboard", "Paste keyframes or effects", K(Key.V, Ctrl)),
 
             // Reset
             D(EffectShortcutAction.ResetParam, "Reset", "Reset the active parameter", K(Key.Back, Ctrl)),

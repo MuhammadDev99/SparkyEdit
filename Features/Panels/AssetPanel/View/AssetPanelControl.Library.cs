@@ -46,24 +46,51 @@ public sealed partial class AssetPanelControl
     private Control BuildLibraryView()
     {
         _libCrumbs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        var newFolder = new PanelButton("+ Folder") { Margin = new Thickness(8, 0, 0, 0) };
+        var newFolder = new PanelButton("+ Folder");
         ToolTip.SetTip(newFolder, "New library folder here");
         newFolder.Click += () => _ = NewLibraryFolderAsync();
 
+        var linkFolder = new PanelButton("+ Link Folder");
+        ToolTip.SetTip(linkFolder, "Link a folder on disk (e.g. SFX or meme folder) across every project without importing everything up front");
+        linkFolder.Click += () => _ = LinkDiskFolderAsync();
+
+        var libActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(8, 0, 0, 0), Children = { newFolder, linkFolder } };
+
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Height = 26 };
         row.Children.Add(_libCrumbs);
-        Grid.SetColumn(newFolder, 1);
-        row.Children.Add(newFolder);
+        Grid.SetColumn(libActions, 1);
+        row.Children.Add(libActions);
 
         _libTiles = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
         _libBar = new StackPanel { Margin = new Thickness(8, 6, 8, 0), Children = { row, _libTiles } };
         _libWrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 8, 0, 0) };
+        _linkedWrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 8, 0, 0), IsVisible = false };
+        _linkedMoreBtn = new Button
+        {
+            Content = "Show more",
+            FontSize = 11,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 4, 0, 12),
+            Padding = new Thickness(14, 5),
+            Background = ThemeColors.Neutral[3],
+            Foreground = ThemeColors.Neutral[15],
+            BorderBrush = ThemeColors.Neutral[5],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            IsVisible = false,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        _linkedMoreBtn.Click += (_, _) =>
+        {
+            _linkedShownLimit += LinkedPageSize;
+            RefreshLibraryView();
+        };
 
         _libScroll = new ScrollViewer
         {
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-            Content = new StackPanel { Children = { _libBar, _libWrap } },
+            Content = new StackPanel { Children = { _libBar, _libWrap, _linkedWrap, _linkedMoreBtn } },
         };
         _libScroll.PropertyChanged += (_, e) =>
         {
@@ -87,6 +114,7 @@ public sealed partial class AssetPanelControl
         _libHost.Children.Add(_libEmpty);
 
         AssetLibrary.Changed += () => Dispatcher.UIThread.Post(OnLibraryChanged);
+        LinkedFoldersStore.Changed += () => Dispatcher.UIThread.Post(OnLibraryChanged);
         return _libHost;
     }
 
@@ -102,7 +130,11 @@ public sealed partial class AssetPanelControl
         if (on)
             ClearSelection(); // the project's selection (and its highlight on the timeline) ends here
         else
+        {
             LibraryClearSelection();
+            StopLinkedFolderWatch();
+            LinkedAudioPreview.Stop();
+        }
 
         _libraryMode = on;
         _libHost.IsVisible = on;
@@ -258,6 +290,18 @@ public sealed partial class AssetPanelControl
         if (_libWrap == null || _libEmpty == null)
             return;
 
+        if (_linkedRoot != null)
+        {
+            RefreshLinkedFolderView();
+            return;
+        }
+
+        _libWrap.IsVisible = true;
+        if (_linkedWrap != null)
+            _linkedWrap.IsVisible = false;
+        if (_linkedMoreBtn != null)
+            _linkedMoreBtn.IsVisible = false;
+
         if (_libFolder.Length > 0 && !AssetLibrary.FolderExists(_libFolder))
             _libFolder = string.Empty; // the open folder was deleted
 
@@ -272,15 +316,21 @@ public sealed partial class AssetPanelControl
 
         bool searching = !string.IsNullOrWhiteSpace(_search.Text);
         RefreshLibraryFolders();
+        if (!searching && _libFolder.Length == 0)
+            AppendLinkedRootTiles();
         if (_libBar != null)
             _libBar.IsVisible = !searching; // a search spans every folder: no breadcrumb, no folder cards
 
-        bool hasFolders = !searching && AssetLibrary.Children(_libFolder).Count > 0;
-        if (_libCards.Count == 0 && AssetLibrary.AllFolders().Count == 0)
-            _libEmpty.Text = "The library is empty\nRight click an asset or folder in a project\nand choose Save to Library";
-        else if (visible == 0)
+        if (searching && LinkedFoldersStore.Folders.Count > 0)
+            RefreshLinkedSearchAtRoot(_search.Text!.Trim());
+
+        bool hasFolders = !searching && (AssetLibrary.Children(_libFolder).Count > 0 || (_libFolder.Length == 0 && LinkedFoldersStore.Folders.Count > 0));
+        bool hasLinkedSearchHits = searching && _linkedWrap is { IsVisible: true, Children.Count: > 0 };
+        if (_libCards.Count == 0 && AssetLibrary.AllFolders().Count == 0 && LinkedFoldersStore.Folders.Count == 0)
+            _libEmpty.Text = "The library is empty\nClick + Link Folder to attach a folder on disk,\nor right click an asset in a project and choose Save to Library";
+        else if (visible == 0 && !hasLinkedSearchHits)
             _libEmpty.Text = searching || _libFolder.Length == 0 ? "No assets match" : "This folder is empty\nMove assets in with right click";
-        _libEmpty.IsVisible = visible == 0 && !hasFolders;
+        _libEmpty.IsVisible = visible == 0 && !hasFolders && !hasLinkedSearchHits;
 
         UpdateLibraryStatus();
     }

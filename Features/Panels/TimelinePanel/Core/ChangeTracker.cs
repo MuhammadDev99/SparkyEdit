@@ -392,6 +392,9 @@ public static class ChangeTracker
 
             if (hasChanges)
             {
+                if (addedClips.Count > 0 || deletedClips.Count > 0)
+                    ClipTemplates.NotifyStructureChanged();
+
                 var change = new StateChange
                 {
                     AddedClips = addedClips,
@@ -843,7 +846,8 @@ public static class ChangeTracker
             clip.Asset,
             clip.Effects,
             clip.IsViewLocked,
-            clip.SharedTransform
+            clip.SharedTransform,
+            clip.TemplateClipId
         );
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -963,6 +967,7 @@ public static class ChangeTracker
         // would otherwise go unnoticed.
         long speedBits = BitConverter.DoubleToInt64Bits(clip.Speed);
 
+        Clip? resolvedTpl = clip.TemplateClipId != null ? ClipTemplates.Resolve(clip) : null;
         uint h2 =
             (uint)clip.SourceIn
             ^ (uint)(speedBits ^ (speedBits >> 32))
@@ -971,6 +976,9 @@ public static class ChangeTracker
             ^ ((uint)(clip.GroupId ?? 0) * 0x85EBCA6Bu)
             ^ ((uint)(clip.SharedTransform?.Id ?? 0) * 0x27D4EB2Fu)
             ^ ((uint)(clip.SharedTransform?.Effects?.ContentHash ?? 0) * 0x165667B1u) // the group's movement is part of how its members look: an edit of it must be visible (StateChange) on every member
+            ^ ((uint)(clip.TemplateClipId ?? 0) * 0x517CC1B7u)
+            ^ ((uint)(resolvedTpl?.Effects?.ContentHash ?? 0) * 0x9E3779B1u)
+            ^ ((resolvedTpl?.FxEnabled ?? true) ? 0u : 0x3C6EF372u)
             ^ ((uint)(clip.Effects?.ContentHash ?? 0) * 0xC2B2AE35u); // an effect edit must be visible: no StateChange / undo step without it
 
         return packed | ((ulong)h2 << 32);

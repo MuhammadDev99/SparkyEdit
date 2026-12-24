@@ -21,6 +21,7 @@ extern "C" {
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 
 namespace vdnv
@@ -76,6 +77,49 @@ struct PktInfo
     bool    key = false;
 };
 
+struct PacketIndex
+{
+    std::vector<PktInfo> pkts;
+    std::vector<int>     rank_to_dec, dec_to_rank, key_of, gop_end;
+    std::vector<double>  rank_sec; // display time of each display index, seconds
+    std::vector<uint8_t> extra;    // SPS/PPS (VPS/SPS/PPS) as Annex-B
+    int                  nal_len = 4;
+    int                  width = 0, height = 0;
+    double               fps = 30.0;
+    bool                 reorder = false;
+    cudaVideoCodec       codec = cudaVideoCodec_H264;
+    int                  first_key = 0;
+    size_t               file_size = 0;
+    int64_t              mtime_sec = 0;
+    int64_t              mtime_nsec = 0;
+};
+
+constexpr size_t kMaxCachedIndices = 64;
+std::mutex g_indexCacheMtx;
+std::unordered_map<std::string, std::shared_ptr<const PacketIndex>> g_indexCache;
+
+std::shared_ptr<const PacketIndex> LookupCachedIndex(const std::string& key, size_t fileSize, int64_t mtimeSec, int64_t mtimeNsec)
+{
+    std::lock_guard<std::mutex> lock(g_indexCacheMtx);
+    auto it = g_indexCache.find(key);
+    if (it != g_indexCache.end()
+        && it->second->file_size == fileSize
+        && it->second->mtime_sec == mtimeSec
+        && it->second->mtime_nsec == mtimeNsec)
+    {
+        return it->second;
+    }
+    return nullptr;
+}
+
+void StoreCachedIndex(const std::string& key, const std::shared_ptr<const PacketIndex>& value)
+{
+    std::lock_guard<std::mutex> lock(g_indexCacheMtx);
+    if (g_indexCache.size() >= kMaxCachedIndices)
+        g_indexCache.clear();
+    g_indexCache[key] = value;
+}
+
 void AppendStartCode(std::vector<uint8_t>& v)
 {
     v.push_back(0);
@@ -88,19 +132,11 @@ void AppendStartCode(std::vector<uint8_t>& v)
 
 struct Clip::Impl
 {
-    // ---- container index (built once with libavformat) ----
-    std::vector<PktInfo>  pkts;
-    std::vector<int>      rank_to_dec, dec_to_rank, key_of, gop_end;
-    std::vector<double>   rank_sec; // display time of each display index, seconds
-    std::vector<uint8_t>  extra;    // SPS/PPS (VPS/SPS/PPS) as Annex-B
-    int                   nal_len = 4;
-    uint8_t*              map = nullptr;
-    size_t                map_size = 0;
-    int                   width = 0, height = 0;
-    double                fps = 30.0;
-    bool                  reorder = false;
-    cudaVideoCodec        codec = cudaVideoCodec_H264;
-    int                   first_key = 0;
+    // ---- container index (shared immutable table, built once per file) ----
+    std::shared_ptr<const PacketIndex> idx;
+    bool                               idx_cached = false;
+    uint8_t*                           map = nullptr;
+    size_t                             map_size = 0;
 
     // ---- NVDEC ----
     CUcontext        ctx = nullptr;
@@ -140,7 +176,7 @@ struct Clip::Impl
     }
 
     // ------------------------------------------------------------ index
-    bool ParseExtra(const AVCodecParameters* cp)
+    static bool ParseExtra(PacketIndex& pi, const AVCodecParameters* cp, std::string& err)
     {
         const uint8_t* e = cp->extradata;
         const int      n = cp->extradata_size;
@@ -151,15 +187,15 @@ struct Clip::Impl
         }
         if (cp->codec_id == AV_CODEC_ID_H264)
         {
-            nal_len = (e[4] & 3) + 1;
+            pi.nal_len = (e[4] & 3) + 1;
             int p = 5, ns = e[p++] & 0x1f;
             for (int i = 0; i < ns && p + 2 <= n; ++i)
             {
                 int l = (e[p] << 8) | e[p + 1];
                 p += 2;
                 if (p + l > n) return false;
-                AppendStartCode(extra);
-                extra.insert(extra.end(), e + p, e + p + l);
+                AppendStartCode(pi.extra);
+                pi.extra.insert(pi.extra.end(), e + p, e + p + l);
                 p += l;
             }
             if (p >= n) return false;
@@ -169,8 +205,8 @@ struct Clip::Impl
                 int l = (e[p] << 8) | e[p + 1];
                 p += 2;
                 if (p + l > n) return false;
-                AppendStartCode(extra);
-                extra.insert(extra.end(), e + p, e + p + l);
+                AppendStartCode(pi.extra);
+                pi.extra.insert(pi.extra.end(), e + p, e + p + l);
                 p += l;
             }
             return true;
@@ -178,7 +214,7 @@ struct Clip::Impl
         if (cp->codec_id == AV_CODEC_ID_HEVC)
         {
             if (n < 23) return false;
-            nal_len = (e[21] & 3) + 1;
+            pi.nal_len = (e[21] & 3) + 1;
             int p = 22, na = e[p++];
             for (int a = 0; a < na && p + 3 <= n; ++a)
             {
@@ -190,8 +226,8 @@ struct Clip::Impl
                     int l = (e[p] << 8) | e[p + 1];
                     p += 2;
                     if (p + l > n) return false;
-                    AppendStartCode(extra);
-                    extra.insert(extra.end(), e + p, e + p + l);
+                    AppendStartCode(pi.extra);
+                    pi.extra.insert(pi.extra.end(), e + p, e + p + l);
                     p += l;
                 }
             }
@@ -202,6 +238,39 @@ struct Clip::Impl
 
     bool BuildIndex(const char* path)
     {
+        const int fd = open(path, O_RDONLY);
+        if (fd < 0)
+        {
+            err = "open failed";
+            return false;
+        }
+        struct stat sb;
+        if (fstat(fd, &sb) != 0)
+        {
+            close(fd);
+            err = "fstat failed";
+            return false;
+        }
+        map_size = static_cast<size_t>(sb.st_size);
+        const int64_t mtimeSec = static_cast<int64_t>(sb.st_mtim.tv_sec);
+        const int64_t mtimeNsec = static_cast<int64_t>(sb.st_mtim.tv_nsec);
+        map = static_cast<uint8_t*>(mmap(nullptr, map_size, PROT_READ, MAP_PRIVATE, fd, 0));
+        close(fd);
+        if (map == MAP_FAILED)
+        {
+            map = nullptr;
+            err = "mmap failed";
+            return false;
+        }
+
+        const std::string cacheKey(path);
+        if (auto cached = LookupCachedIndex(cacheKey, map_size, mtimeSec, mtimeNsec))
+        {
+            idx = std::move(cached);
+            idx_cached = true;
+            return true;
+        }
+
         AVFormatContext* fmt = nullptr;
         if (avformat_open_input(&fmt, path, nullptr, nullptr) < 0)
         {
@@ -228,14 +297,18 @@ struct Clip::Impl
         }
         AVStream*          st = fmt->streams[si];
         AVCodecParameters* cp = st->codecpar;
-        width = cp->width;
-        height = cp->height;
+        auto               pi = std::make_shared<PacketIndex>();
+        pi->file_size = map_size;
+        pi->mtime_sec = mtimeSec;
+        pi->mtime_nsec = mtimeNsec;
+        pi->width = cp->width;
+        pi->height = cp->height;
         if (st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0)
-            fps = av_q2d(st->avg_frame_rate);
+            pi->fps = av_q2d(st->avg_frame_rate);
         if (cp->codec_id == AV_CODEC_ID_H264)
-            codec = cudaVideoCodec_H264;
+            pi->codec = cudaVideoCodec_H264;
         else if (cp->codec_id == AV_CODEC_ID_HEVC)
-            codec = cudaVideoCodec_HEVC;
+            pi->codec = cudaVideoCodec_HEVC;
         else
         {
             err = "codec is not H.264/HEVC";
@@ -246,7 +319,7 @@ struct Clip::Impl
             err = "not 8 bit 4:2:0";
             return false;
         }
-        if (!ParseExtra(cp))
+        if (!ParseExtra(*pi, cp, err))
         {
             if (err.empty()) err = "could not read the parameter sets";
             return false;
@@ -259,7 +332,7 @@ struct Clip::Impl
         {
             if (pk->stream_index == si)
             {
-                pkts.push_back({pk->pos, pk->size, (pk->flags & AV_PKT_FLAG_KEY) != 0});
+                pi->pkts.push_back({pk->pos, pk->size, (pk->flags & AV_PKT_FLAG_KEY) != 0});
                 const int64_t t = pk->pts != AV_NOPTS_VALUE ? pk->pts : pk->dts;
                 if (t == AV_NOPTS_VALUE) pts_ok = false;
                 pts.push_back(t);
@@ -268,60 +341,43 @@ struct Clip::Impl
             av_packet_unref(pk);
         }
         av_packet_free(&pk);
-        if (pkts.empty() || !pos_ok || !pts_ok)
+        if (pi->pkts.empty() || !pos_ok || !pts_ok)
         {
             err = "no packet table (positions or timestamps missing)";
             return false;
         }
 
-        const int n = static_cast<int>(pkts.size());
-        rank_to_dec.resize(n);
-        dec_to_rank.resize(n);
-        for (int i = 0; i < n; ++i) rank_to_dec[i] = i;
-        std::stable_sort(rank_to_dec.begin(), rank_to_dec.end(), [&](int a, int b) { return pts[a] < pts[b]; });
-        for (int r = 0; r < n; ++r) dec_to_rank[rank_to_dec[r]] = r;
+        const int n = static_cast<int>(pi->pkts.size());
+        pi->rank_to_dec.resize(n);
+        pi->dec_to_rank.resize(n);
+        for (int i = 0; i < n; ++i) pi->rank_to_dec[i] = i;
+        std::stable_sort(pi->rank_to_dec.begin(), pi->rank_to_dec.end(), [&](int a, int b) { return pts[a] < pts[b]; });
+        for (int r = 0; r < n; ++r) pi->dec_to_rank[pi->rank_to_dec[r]] = r;
 
         bool order_differs = false;
-        for (int i = 0; i < n; ++i) if (rank_to_dec[i] != i) { order_differs = true; break; }
-        reorder = cp->video_delay > 0 || order_differs;
+        for (int i = 0; i < n; ++i) if (pi->rank_to_dec[i] != i) { order_differs = true; break; }
+        pi->reorder = cp->video_delay > 0 || order_differs;
 
         const int64_t start_ts = st->start_time != AV_NOPTS_VALUE ? st->start_time : 0;
         const double  tb = av_q2d(st->time_base);
-        rank_sec.resize(n);
-        for (int r = 0; r < n; ++r) rank_sec[r] = static_cast<double>(pts[rank_to_dec[r]] - start_ts) * tb;
+        pi->rank_sec.resize(n);
+        for (int r = 0; r < n; ++r) pi->rank_sec[r] = static_cast<double>(pts[pi->rank_to_dec[r]] - start_ts) * tb;
 
-        key_of.resize(n);
-        gop_end.resize(n);
-        first_key = 0;
-        for (int i = 0; i < n; ++i) if (pkts[i].key) { first_key = i; break; }
-        int cur = first_key;
-        for (int i = 0; i < n; ++i) { if (pkts[i].key) cur = i; key_of[i] = cur; }
+        pi->key_of.resize(n);
+        pi->gop_end.resize(n);
+        pi->first_key = 0;
+        for (int i = 0; i < n; ++i) if (pi->pkts[i].key) { pi->first_key = i; break; }
+        int cur = pi->first_key;
+        for (int i = 0; i < n; ++i) { if (pi->pkts[i].key) cur = i; pi->key_of[i] = cur; }
         std::vector<int> keys;
-        for (int i = 0; i < n; ++i) if (pkts[i].key) keys.push_back(i);
+        for (int i = 0; i < n; ++i) if (pi->pkts[i].key) keys.push_back(i);
         for (int i = 0; i < n; ++i)
         {
-            auto it = std::upper_bound(keys.begin(), keys.end(), key_of[i]);
-            gop_end[i] = (it == keys.end()) ? n : *it;
+            auto it = std::upper_bound(keys.begin(), keys.end(), pi->key_of[i]);
+            pi->gop_end[i] = (it == keys.end()) ? n : *it;
         }
 
-        const int fd = open(path, O_RDONLY);
-        if (fd < 0)
-        {
-            err = "open failed";
-            return false;
-        }
-        struct stat sb;
-        fstat(fd, &sb);
-        map_size = static_cast<size_t>(sb.st_size);
-        map = static_cast<uint8_t*>(mmap(nullptr, map_size, PROT_READ, MAP_PRIVATE, fd, 0));
-        close(fd);
-        if (map == MAP_FAILED)
-        {
-            map = nullptr;
-            err = "mmap failed";
-            return false;
-        }
-        for (const PktInfo& p : pkts)
+        for (const PktInfo& p : pi->pkts)
         {
             if (p.off < 0 || static_cast<size_t>(p.off + p.size) > map_size)
             {
@@ -329,23 +385,27 @@ struct Clip::Impl
                 return false;
             }
         }
+        StoreCachedIndex(cacheKey, pi);
+        idx = std::move(pi);
+        idx_cached = false;
         return true;
     }
 
     // AVCC (length prefixed) -> Annex-B, optionally prefixed with the parameter sets.
-    void ToAnnexB(int idx, std::vector<uint8_t>& out, bool prepend_extra) const
+    void ToAnnexB(int pktIdx, std::vector<uint8_t>& out, bool prepend_extra) const
     {
         out.clear();
         if (prepend_extra)
-            out.insert(out.end(), extra.begin(), extra.end());
-        const uint8_t* s = map + pkts[idx].off;
-        const int      sz = pkts[idx].size;
+            out.insert(out.end(), idx->extra.begin(), idx->extra.end());
+        const uint8_t* s = map + idx->pkts[pktIdx].off;
+        const int      sz = idx->pkts[pktIdx].size;
+        const int      nl = idx->nal_len;
         int            p = 0;
-        while (p + nal_len <= sz)
+        while (p + nl <= sz)
         {
             uint32_t l = 0;
-            for (int i = 0; i < nal_len; ++i) l = (l << 8) | s[p + i];
-            p += nal_len;
+            for (int i = 0; i < nl; ++i) l = (l << 8) | s[p + i];
+            p += nl;
             if (l == 0 || p + static_cast<int>(l) > sz) break;
             AppendStartCode(out);
             out.insert(out.end(), s + p, s + p + l);
@@ -451,8 +511,8 @@ struct Clip::Impl
             return 0;
         }
 
-        const int cw2 = ((width + 1) / 2) * 2;
-        const int ch = (height + 1) / 2;
+        const int cw2 = ((idx->width + 1) / 2) * 2;
+        const int ch = (idx->height + 1) / 2;
         CUDA_MEMCPY2D m = {};
         m.srcMemoryType = CU_MEMORYTYPE_DEVICE;
         m.dstMemoryType = CU_MEMORYTYPE_DEVICE;
@@ -460,8 +520,8 @@ struct Clip::Impl
         m.srcPitch = pitch;
         m.dstDevice = dst;
         m.dstPitch = static_cast<size_t>(dst_pitch);
-        m.WidthInBytes = static_cast<size_t>(width);
-        m.Height = static_cast<size_t>(height);
+        m.WidthInBytes = static_cast<size_t>(idx->width);
+        m.Height = static_cast<size_t>(idx->height);
         bool ok = g_cu->cuMemcpy2D(&m) == CUDA_SUCCESS;
         if (ok)
         {
@@ -487,9 +547,9 @@ struct Clip::Impl
     bool CreateParser()
     {
         CUVIDPARSERPARAMS pp = {};
-        pp.CodecType = codec;
+        pp.CodecType = idx->codec;
         pp.ulMaxNumDecodeSurfaces = 1;
-        pp.ulMaxDisplayDelay = reorder ? 1 : 0;
+        pp.ulMaxDisplayDelay = idx->reorder ? 1 : 0;
         pp.pUserData = this;
         pp.pfnSequenceCallback = OnSequence;
         pp.pfnDecodePicture = OnDecode;
@@ -531,7 +591,7 @@ struct Clip::Impl
             err = "CUDA context could not be made current";
             return false;
         }
-        ToAnnexB(first_key, abuf, true);
+        ToAnnexB(idx->first_key, abuf, true);
         if (!Feed(abuf.data(), static_cast<int>(abuf.size()), CUVID_PKT_DISCONTINUITY | CUVID_PKT_ENDOFPICTURE, 0))
             return false;
         if (!seq_ok || !dec)
@@ -588,22 +648,23 @@ std::unique_ptr<Clip> Clip::Open(void* cuCtx, const char* path, std::string& err
         return nullptr;
     }
     const auto t2 = std::chrono::steady_clock::now();
-    std::fprintf(stderr, "[VideoDecoder] NVDEC direct: %zu packets indexed in %.1f ms, decoder ready in %.1f ms (%s%s)\n", s.pkts.size(),
+    std::fprintf(stderr, "[VideoDecoder] NVDEC direct: %zu packets %s in %.1f ms, decoder ready in %.1f ms (%s%s)\n", s.idx->pkts.size(),
+                 s.idx_cached ? "reused from cache" : "indexed",
                  std::chrono::duration<double, std::milli>(t1 - t0).count(), std::chrono::duration<double, std::milli>(t2 - t1).count(),
-                 s.codec == cudaVideoCodec_HEVC ? "HEVC" : "H.264", s.reorder ? ", B-frames" : "");
+                 s.idx->codec == cudaVideoCodec_HEVC ? "HEVC" : "H.264", s.idx->reorder ? ", B-frames" : "");
     return c;
 }
 
-int    Clip::width() const { return p_->width; }
-int    Clip::height() const { return p_->height; }
-int    Clip::frameCount() const { return static_cast<int>(p_->pkts.size()); }
-double Clip::fps() const { return p_->fps; }
-double Clip::ptsOf(int rank) const { return p_->rank_sec[static_cast<size_t>(std::clamp(rank, 0, frameCount() - 1))]; }
+int    Clip::width() const { return p_->idx->width; }
+int    Clip::height() const { return p_->idx->height; }
+int    Clip::frameCount() const { return static_cast<int>(p_->idx->pkts.size()); }
+double Clip::fps() const { return p_->idx->fps; }
+double Clip::ptsOf(int rank) const { return p_->idx->rank_sec[static_cast<size_t>(std::clamp(rank, 0, frameCount() - 1))]; }
 const std::string& Clip::error() const { return p_->err; }
 
 int Clip::rankFor(double seconds, double slack) const
 {
-    const std::vector<double>& v = p_->rank_sec;
+    const std::vector<double>& v = p_->idx->rank_sec;
     auto it = std::upper_bound(v.begin(), v.end(), seconds + slack);
     return it == v.begin() ? 0 : static_cast<int>(it - v.begin()) - 1;
 }
@@ -611,7 +672,8 @@ int Clip::rankFor(double seconds, double slack) const
 bool Clip::decode(int rank, uint64_t dst, int pitch, int uvOffset)
 {
     Impl& s = *p_;
-    const int n = static_cast<int>(s.pkts.size());
+    const PacketIndex& pi = *s.idx;
+    const int n = static_cast<int>(pi.pkts.size());
     if (rank < 0 || rank >= n)
     {
         s.err = "picture index out of range";
@@ -632,8 +694,8 @@ bool Clip::decode(int rank, uint64_t dst, int pitch, int uvOffset)
     s.dst_pitch = pitch;
     s.dst_uv_off = uvOffset;
 
-    const int  tdi = s.rank_to_dec[rank];
-    const int  key = s.key_of[tdi], gend = s.gop_end[tdi];
+    const int  tdi = pi.rank_to_dec[rank];
+    const int  key = pi.key_of[tdi], gend = pi.gop_end[tdi];
     // Keep feeding when the decoder is inside this picture's GOP and has not shown this picture yet (it shows pictures in display order).
     const bool cont = s.next_pkt >= key && s.next_pkt < gend && (s.next_pkt <= tdi || rank > s.last_out);
     const int  start = cont ? s.next_pkt : key;
@@ -654,9 +716,9 @@ bool Clip::decode(int rank, uint64_t dst, int pitch, int uvOffset)
             s.force_reset = false;
         // cuvid drops the picture when DISCONTINUITY and ENDOFPICTURE arrive on the same packet of an all-intra stream (verified on 1080p H.264, no
         // picture callback fires). A single-picture GOP is its own IDR with fresh parameter sets, so it needs no discontinuity flag.
-        const unsigned flags = ((reset && long_gop) ? CUVID_PKT_DISCONTINUITY : 0u) | (s.reorder ? 0u : CUVID_PKT_ENDOFPICTURE);
-        if (std::getenv("VD_NV_DEBUG")) std::fprintf(stderr, "[nv-dbg] FEED p=%d rank=%d reset=%d flags=0x%x bytes=%zu want=%d\n", p, s.dec_to_rank[p], (int)reset, flags, s.abuf.size(), s.want);
-        if (!s.Feed(s.abuf.data(), static_cast<int>(s.abuf.size()), flags, s.dec_to_rank[p]))
+        const unsigned flags = ((reset && long_gop) ? CUVID_PKT_DISCONTINUITY : 0u) | (pi.reorder ? 0u : CUVID_PKT_ENDOFPICTURE);
+        if (std::getenv("VD_NV_DEBUG")) std::fprintf(stderr, "[nv-dbg] FEED p=%d rank=%d reset=%d flags=0x%x bytes=%zu want=%d\n", p, pi.dec_to_rank[p], (int)reset, flags, s.abuf.size(), s.want);
+        if (!s.Feed(s.abuf.data(), static_cast<int>(s.abuf.size()), flags, pi.dec_to_rank[p]))
         {
             s.next_pkt = -1;
             s.force_reset = true;

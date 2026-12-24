@@ -262,6 +262,10 @@ internal static class TimelineMenus
                 SparkyEdit.AssetPanel.TextEditWindow.Show(owner, textAsset, null, selected[0]);
             }));
         }
+        else if (selected.Count == 1 && selected[0].Type == ClipType.Template && selected[0].Asset is SparkyEdit.AssetPanel.TemplateAsset tplAsset)
+        {
+            editTextItems.Add(Item("Rename Template...", () => ShowRenameTemplateDialog(tplAsset)));
+        }
 
         List<ContextMenuOption> options =
         [
@@ -315,5 +319,83 @@ internal static class TimelineMenus
     {
         if (OperatingSystem.IsWindows())
             ExportWindow.Instance.ShowAudioClips();
+    }
+
+    private static void ShowRenameTemplateDialog(SparkyEdit.AssetPanel.TemplateAsset asset)
+    {
+        Avalonia.Controls.Window? owner = (InputDispatcher.Instance.ActiveTopLevel as Avalonia.Controls.Window)
+            ?? (TimelineContext.Instance.ActiveCanvas is Avalonia.Visual v ? Avalonia.Controls.TopLevel.GetTopLevel(v) as Avalonia.Controls.Window : null);
+
+        var nameBox = new Avalonia.Controls.TextBox
+        {
+            Text = asset.Name,
+            Watermark = "Template name…",
+        };
+        var cancelBtn = new Avalonia.Controls.Button { Content = "Cancel" };
+        var okBtn = new Avalonia.Controls.Button { Content = "Rename" };
+
+        var dialog = new Avalonia.Controls.Window
+        {
+            Title = "Rename Template",
+            Width = 320,
+            SizeToContent = Avalonia.Controls.SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = owner != null ? Avalonia.Controls.WindowStartupLocation.CenterOwner : Avalonia.Controls.WindowStartupLocation.CenterScreen,
+            Content = new Avalonia.Controls.StackPanel
+            {
+                Margin = new Avalonia.Thickness(16),
+                Spacing = 12,
+                Children =
+                {
+                    nameBox,
+                    new Avalonia.Controls.StackPanel
+                    {
+                        Orientation = Avalonia.Layout.Orientation.Horizontal,
+                        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                        Spacing = 8,
+                        Children = { cancelBtn, okBtn },
+                    },
+                },
+            },
+        };
+
+        void Commit()
+        {
+            string trimmed = nameBox.Text?.Trim() ?? string.Empty;
+            if (!string.IsNullOrEmpty(trimmed) && trimmed != asset.Name)
+            {
+                asset.Name = trimmed;
+                SparkyEdit.AssetPanel.Core.Instance.NotifyRenamed(asset);
+                ClipSync.Instance.RefreshTitles();
+                TimelineContext.Instance.ActiveCanvas?.Invalidate();
+            }
+            dialog.Close();
+        }
+
+        cancelBtn.Click += (_, _) => dialog.Close();
+        okBtn.Click += (_, _) => Commit();
+        nameBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Enter)
+            {
+                Commit();
+                e.Handled = true;
+            }
+            else if (e.Key == Avalonia.Input.Key.Escape)
+            {
+                dialog.Close();
+                e.Handled = true;
+            }
+        };
+        dialog.Opened += (_, _) =>
+        {
+            nameBox.Focus();
+            nameBox.SelectAll();
+        };
+
+        if (owner != null)
+            _ = dialog.ShowDialog(owner);
+        else
+            dialog.Show();
     }
 }

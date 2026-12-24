@@ -9,7 +9,7 @@
 - `CameraViewerWindow.RotoBrush.cs` (232) CameraViewerWindow - The Smart Brush's modifiers and its eraser while the Rotoscoping panel is open: Ctrl flips the brush (Foreground becomes Background and back), Ctrl + wheel changes the brush size, and the Eraser removes the brush strokes
 - `CameraViewerWindow.Track.cs` (387) CameraViewerWindow - The Track tool of the viewer (the Track tab of the left panel drives it, see TrackingSession): while it is on, the Add buttons of the panel put a marker at the centre of the picture, a click on an existing marker selects
 - `CameraViewerWindow.ViewZoom.cs` (92) CameraViewerWindow - The viewer's zoom and pan: the mouse wheel zooms the picture under the cursor, the middle button drags it, Home (or a double click of the middle button) fits it to the window again.
-- `CameraViewerWindow.cs` (5237) CameraViewerWindow : Border - The camera viewer: renders the final video output (what the project's camera sees, letterboxed in the project's resolution) and carries the on-screen controls for the 2D elements (Move / Resize / Rotate / Corner Pin / Pi
+- `CameraViewerWindow.cs` (5246) CameraViewerWindow : Border - The camera viewer: renders the final video output (what the project's camera sees, letterboxed in the project's resolution) and carries the on-screen controls for the 2D elements (Move / Resize / Rotate / Corner Pin / Pi
 
 ## Features/Panels/ViewerPanel/Interaction/
 - `GroupDragMath.cs` (105) GroupPose, GroupDragMath - The four values of a shared transform's movement at one frame (see SharedTransformMatrix).
@@ -21,7 +21,7 @@
 - `TransformSpace.cs` (12) TransformSpace - Which axes the viewer's Move / Rotate controls work along (the "Global \| Local" switch in the viewer strip).
 - `ViewerControlSpace.cs` (12) ViewerControlSpace - Which set of on-screen controls the viewer offers (the 2D / 3D toggle in the viewer strip).
 - `ViewerCursor.cs` (30) ViewerCursor - The mouse cursor the viewer window shows over the on-screen controls.
-- `ViewerGizmo.cs` (1482) GizmoMember, ViewerGizmo - One layer's picture box in window pixels: the clip, its clip-local frame and the four corners (top left, top right, bottom right, bottom left).
+- `ViewerGizmo.cs` (1532) GizmoMember, ViewerGizmo - One layer's picture box in window pixels: the clip, its clip-local frame and the four corners (top left, top right, bottom right, bottom left).
 - `ViewerGroupMode.cs` (12) ViewerGroupMode - How the viewer's Rotate and Resize controls treat SEVERAL selected clips (the Group toggle in the viewer strip).
 - `ViewerHud.cs` (480) ViewerHudButton, ViewerHudState, ViewerHud - The buttons of the viewer's toolbar (top left corner of the picture).
 - `ViewerMath.cs` (369) SnapGuide, SnapTargets, GroupBoxMemory, ViewerMath - One thin guide line the snapping draws (window pixels): a vertical line at X = Position or a horizontal one at Y = Position, between From and To.
@@ -32,4 +32,4 @@
 ## Features/Panels/ViewerPanel/Surface/
 - `LockProbe.cs` (100) LockProbe - Opt-in (environment variable SPARKYEDIT_LOCKPROBE=1): once per second, one Logger line (group "LockProbe") that says what each thread spends INSIDE the shared render lock while the viewers draw: the camera viewer's worke
 - `ScrubTrace.cs` (666) LockWho, SceneOutcome, ScrubHold : IDisposable, ScrubTrace - Who holds the shared render lock ( VideoSurface._renderLock ) right now.
-- `VideoSurface.cs` (1666) SurfaceState, SurfacePointer, FrameReadResult, VideoSurface : NativeControlHost - State of the GPU viewer surface.
+- `VideoSurface.cs` (1749) SurfaceState, SurfacePointer, FrameReadResult, VideoSurface : NativeControlHost - State of the GPU viewer surface.

@@ -31,6 +31,24 @@ public interface IEffectCommands
 
     /// <summary>Moves an effect of the Effects panel earlier (delta &lt; 0) or later (delta &gt; 0) in the order the clips draw their effects in. One undo step.</summary>
     void MoveEffect(IReadOnlyList<Clip> targets, EffectRef fx, int delta);
+
+    /// <summary>Snapshots these effects (values, enabled state and keyframes) from the first applicable target clip.</summary>
+    IReadOnlyList<EffectInstance> CopyEffects(IReadOnlyList<Clip> targets, IReadOnlyList<EffectRef> effects);
+
+    /// <summary>Pastes copied effect instances onto all selected target clips. One undo step.</summary>
+    void PasteEffects(IReadOnlyList<Clip> targets, IReadOnlyList<EffectInstance> effects);
+
+    /// <summary>Removes applied effects or resets built-in effects as a Cut operation. One undo step.</summary>
+    void CutEffects(IReadOnlyList<Clip> targets, IReadOnlyList<EffectRef> effects);
+
+    /// <summary>Removes applied effects or resets built-in effects as a Delete operation. One undo step.</summary>
+    void DeleteEffects(IReadOnlyList<Clip> targets, IReadOnlyList<EffectRef> effects);
+
+    /// <summary>Assigns (or clears when null) the template clip that the target clips inherit effects from live. One undo step.</summary>
+    void SetTemplate(IReadOnlyList<Clip> targets, int? templateClipId);
+
+    /// <summary>Selects a template clip on the active timeline so the user can edit it.</summary>
+    void SelectTemplateClip(int clipId);
     void ResetParam(IReadOnlyList<Clip> targets, EffectRef fx, string key);
     void ResetEffect(IReadOnlyList<Clip> targets, EffectRef fx);
 

@@ -7,7 +7,7 @@
 - `EffectData.cs` (509) EffectControlChannel, EffectControl, EffectData, CurveMath - One CHANNEL of a custom control: a list of 2D points the control edits (the red curve of a Curves control).
 - `EffectDrag.cs` (41) EffectDrag - An effect drag from the Effects panel to a clip on the timeline.
 - `EffectImageSets.cs` (794) EffectImageKind, EffectImageSet, EffectImagePixels, EffectImageSets, ImageResample - What an image set holds and how the renderer stores it (Stage 04).
-- `EffectLibrary.cs` (1387) ShaderParamKind, ShaderEffectParam, ShaderEffectDefinition, EffectLibrary - How the Effect Controls panel shows a parameter of a shader effect.
+- `EffectLibrary.cs` (1388) ShaderParamKind, ShaderEffectParam, ShaderEffectDefinition, EffectLibrary - How the Effect Controls panel shows a parameter of a shader effect.
 - `EffectMask.cs` (174) EffectMask - The MASK every picture effect of the Effects panel has: where in the picture the effect shows.
 - `EffectPasses.cs` (144) EffectPass, EffectPasses - One pass of a MULTI PASS effect (Stage 06 of the VFX unlock plan, "passes" in a .speffect).
 - `EffectPresets.cs` (274) EffectPresetKey, EffectPresetParam, EffectPresetEntry, EffectPresetLibrary

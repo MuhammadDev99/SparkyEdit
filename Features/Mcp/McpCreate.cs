@@ -124,6 +124,7 @@ internal static class McpCreate
         McpBeats.Register(tools);
         McpFonts.Register(tools);
         McpSketchfab.Register(tools);
+        McpWebImages.Register(tools);
     }
 
     /// <summary>The <c>preview</c> and <c>compare</c> arguments of the four preview-capable tools (VFX Unlock, Stage 02), as schema properties.</summary>

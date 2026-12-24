@@ -1,8 +1,8 @@
 # tools (generated file list)
 
 ## tools/
-- `build_installer.py` (243) say, fail, read_csproj_version, run, check_pe_gui_subsystem, validate_publish - build_installer.py - Publish SparkyEdit as a self-contained win-x64 GUI app and build the Inno Setup installer.
-- `build_linux_appimage.py` (308) say, fail, read_csproj_version, run, download_file, ensure_portable_ffmpeg - build_linux_appimage.py - Publish SparkyEdit as a self-contained linux-x64 app and package an x86_64 AppImage.
+- `build_installer.py` (244) say, fail, read_csproj_version, run, check_pe_gui_subsystem, validate_publish - build_installer.py - Publish SparkyEdit as a self-contained win-x64 GUI app and build the Inno Setup installer.
+- `build_linux_appimage.py` (309) say, fail, read_csproj_version, run, download_file, ensure_portable_ffmpeg - build_linux_appimage.py - Publish SparkyEdit as a self-contained linux-x64 app and package an x86_64 AppImage.
 - `content_sweep.py` (150) check_params, validate_shader_path, main - Static content validator for SparkyEdit Effects, Transitions, and Particles.
 - `e2e_harness.py` (386) find_exe, pick_free_port, McpClient, write_minimal_project, cleanup_recent_projects, main - End-to-end live-app harness for SparkyEdit via MCP.
 - `gen_ai_index.py` (1071) rel, discover, read_text, module_of, scan_cs_text, strip_attrs - gen_ai_index.py - builds the machine-generated half of SparkyEdit's AI documentation.
@@ -14,6 +14,7 @@
 - `mcp_bridge.py` (63) post, error_reply, main - stdio <-> HTTP bridge for SparkyEdit's MCP server, for clients that only speak stdio (Claude Desktop).
 - `mcp_smoke_test.py` (146) rpc, call, check - Smoke test for SparkyEdit's MCP server (start SparkyEdit with --mcp and open a project first).
 - `otio_bridge.py` (42) main - otio_bridge.py - Convert timelines between .otio, .fcpxml, .edl, .xml, and .aaf.
+- `publish_release.py` (613) Artifact, log, run, compute_sha256, load_env_file, get_secret - publish_release.py - Human-in-the-loop release pipeline for SparkyEdit.
 - `run_tests.py` (251) find_exe, run_cmd, build_project, generate_media_fixtures, main - Unified test runner for SparkyEdit.
 
 ## tools/only_gpu/

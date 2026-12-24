@@ -98,7 +98,7 @@ internal static class DepthMeshSource
 
     private static DepthMeshGrid? FromVideo(string media, LayerSource source, int clipId, double lh, DepthMeshSettings s, int cols, int rows)
     {
-        int owner = unchecked(source.Owner + 1_500_000_000);
+        int owner = HashCode.Combine(source.DecoderOwner, 0x444D5348);
         GpuVideoClip? clip = VideoDecoderService.Instance.GetClip(media, owner);
         if (clip == null || clip.Width < 2 || clip.Height < 2)
             return null;

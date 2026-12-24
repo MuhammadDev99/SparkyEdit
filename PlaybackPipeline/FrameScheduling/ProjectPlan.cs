@@ -23,8 +23,10 @@ public sealed record ProjectPlan(int AssetId, int Frame, RenderScene Scene, IRea
     /// UI thread. The plan of <paramref name="project"/> at <paramref name="seconds"/> into it (the layer's SourceSeconds), or null when it cannot be drawn: no size, too deep,
     /// or it would play itself. <paramref name="exact"/>: export / capture (Auto Motion Blur waits for its measurement instead of using the last one).
     /// </summary>
-    public static ProjectPlan? Build(SequenceAsset project, double seconds, bool exact, int depth, bool forceSmoothFrames = false)
+    public static ProjectPlan? Build(SequenceAsset project, double seconds, bool exact, int depth, bool forceSmoothFrames = false, int outerDecoderOwner = 0, bool? preferProxy = null, bool? previewOnly = null)
     {
+        bool useProxy = preferProxy ?? !exact;
+        bool isPreview = previewOnly ?? !exact;
         Timeline timeline = project.Timeline;
         if (depth >= MaxDepth || timeline.Width <= 0 || timeline.Height <= 0)
             return null;
@@ -55,17 +57,27 @@ public sealed record ProjectPlan(int AssetId, int Frame, RenderScene Scene, IRea
         hash.Add(timeline.Height);
         hash.Add(SceneSettings.Version);
         hash.Add(forceSmoothFrames);
+        hash.Add(useProxy);
         resolved.HashLightsInto(ref hash);
         bool cacheable = true;
 
         foreach (RenderLayer layer in scene.Layers)
         {
-            LayerSource source = LayerSource.From(layer.Source, preferProxy: !exact, depth + 1, forceSmoothFrames, subFrameSec);
+            LayerSource source = LayerSource.From(layer.Source, preferProxy: useProxy, depth + 1, forceSmoothFrames, subFrameSec, outerDecoderOwner, previewOnly: isPreview);
             sources.Add(source);
 
             Clip clip = layer.Source.Clip;
             hash.Add(clip.Id);
             hash.Add(clip.Effects?.ContentHash ?? 0);
+            hash.Add(clip.TemplateClipId ?? 0);
+            if (ClipTemplates.Resolve(clip, frame) is { } tpl)
+            {
+                hash.Add(tpl.Id);
+                hash.Add(tpl.Start);
+                hash.Add(tpl.Duration);
+                hash.Add(tpl.FxEnabled);
+                hash.Add(tpl.Effects?.ContentHash ?? 0);
+            }
             hash.Add(SparkyEdit.PlaybackPipeline.SceneComposition.LinkResolver.SignatureOf(clip)); // a Link follows ANOTHER clip
             hash.Add(source.OriginalPath, StringComparer.OrdinalIgnoreCase);
             hash.Add(source.Seconds);

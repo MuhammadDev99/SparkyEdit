@@ -101,6 +101,9 @@ internal sealed class PythonJsonWorker : IAiModel
     private Process? _proc;
     private Process? _liveProc;
     private int _abortRequested;
+
+    /// <summary>Raised on the stderr reader thread whenever the Python worker logs a line.</summary>
+    public event Action<string>? OutputLine;
     private Stream? _stdin;
     private Stream? _stdout;
     private DateTime _lastFailUtc = DateTime.MinValue;
@@ -352,7 +355,10 @@ internal sealed class PythonJsonWorker : IAiModel
             proc.ErrorDataReceived += (_, e) =>
             {
                 if (!string.IsNullOrWhiteSpace(e.Data))
+                {
                     Console.Error.WriteLine($"[{_tag}] {e.Data}");
+                    try { OutputLine?.Invoke(e.Data); } catch { }
+                }
             };
             proc.BeginErrorReadLine();
 

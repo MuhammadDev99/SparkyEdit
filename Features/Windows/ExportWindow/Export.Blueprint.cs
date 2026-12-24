@@ -61,6 +61,7 @@ public sealed record ExportPrefs
     public ExportQuality Quality { get; init; } = ExportQuality.High;
     public bool IncludeAudio { get; init; } = true;
     public bool UseHardware { get; init; } = true;
+    public bool UseProxies { get; init; }
     public bool TenBit { get; init; }
     public int AudioBitrateKbps { get; init; } = 192;
 
@@ -88,6 +89,9 @@ public sealed record ExportSettings
 
     /// <summary>Encode on the GPU when the codec has a hardware encoder and the GPU / ffmpeg build can do it; otherwise the CPU encoder is used.</summary>
     public bool UseHardware { get; init; } = true;
+
+    /// <summary>Decode proxy files instead of originals when available (faster decode, lower quality).</summary>
+    public bool UseProxies { get; init; }
 
     public int? CustomCrf { get; init; }
     public int? CustomBitrateKbps { get; init; }
@@ -314,18 +318,24 @@ internal static class ExportFormats
     /// <summary>The timeline's frame rates are 24 / 30 / 60 nominal, so a plain number is exact for them.</summary>
     public static string FrameRateText(double fps) => fps.ToString("0.###", CultureInfo.InvariantCulture);
 
-    /// <summary>The whole ffmpeg argument list. <paramref name="audioPath"/> null: no audio track. <paramref name="vaapiDevice"/>: the DRM render node a VAAPI encoder uses (Linux).</summary>
-    public static List<string> Arguments(ExportSettings s, int width, int height, double fps, string? audioPath, string outputPath, bool hardware = false, string? hardwareEncoderOverride = null, string? vaapiDevice = null)
+    /// <summary>True when the GPU can convert BGRA -> NV12 (BT.709 TV range) and downscale directly, bypassing CPU swscale in ffmpeg.</summary>
+    public static bool CanUseRawNv12(ExportSettings s) =>
+        (s.Codec == ExportCodec.H264 || (s.Codec == ExportCodec.H265 && s.ColorDepth == ExportColorDepth.Bit8))
+        && string.IsNullOrWhiteSpace(s.SubtitleBurnInPath);
+
+    /// <summary>The whole ffmpeg argument list. <paramref name="audioPath"/> null: no audio track. <paramref name="vaapiDevice"/>: the DRM render node a VAAPI encoder uses (Linux). <paramref name="rawNv12"/>: stdin carries GPU-converted, already-scaled BT.709 TV-range NV12.</summary>
+    public static List<string> Arguments(ExportSettings s, int width, int height, double fps, string? audioPath, string outputPath, bool hardware = false, string? hardwareEncoderOverride = null, string? vaapiDevice = null, bool rawNv12 = false)
     {
         string? hwEnc = hardware && HasHardware(s.Codec) ? (hardwareEncoderOverride ?? HardwareEncoder(s.Codec)) : null;
         bool isVaapi = hwEnc != null && hwEnc.EndsWith("_vaapi", StringComparison.Ordinal);
         bool keepAudio = audioPath != null && s.Codec != ExportCodec.PngSequence;
+        (int inW, int inH) = rawNv12 ? OutputSize(s, width, height) : (width, height);
 
         List<string> a = ["-hide_banner", "-loglevel", "error", "-nostats", "-y"];
         if (isVaapi)
             a.AddRange(["-vaapi_device", vaapiDevice ?? HardwareEncoders.VaapiDevices().FirstOrDefault() ?? "/dev/dri/renderD128"]);
 
-        a.AddRange(["-f", "rawvideo", "-pixel_format", "bgra", "-video_size", $"{width}x{height}", "-framerate", FrameRateText(fps), "-i", "pipe:0"]);
+        a.AddRange(["-f", "rawvideo", "-pixel_format", rawNv12 ? "nv12" : "bgra", "-video_size", $"{inW}x{inH}", "-framerate", FrameRateText(fps), "-i", "pipe:0"]);
 
         if (keepAudio)
             a.AddRange(["-i", audioPath!]);
@@ -334,16 +344,24 @@ internal static class ExportFormats
         if (keepAudio)
             a.AddRange(["-map", "1:a:0"]);
 
-        // Even sides (yuv 4:2:0 needs them), BT.709 like every HD picture
-        string vf = ScaleFilter(s, width, height);
-        if (!string.IsNullOrWhiteSpace(s.SubtitleBurnInPath))
+        if (rawNv12)
         {
-            string escaped = s.SubtitleBurnInPath.Replace("\\", "/").Replace(":", "\\:").Replace("'", "\\'");
-            vf += $",subtitles='{escaped}'";
+            if (isVaapi)
+                a.AddRange(["-vf", "hwupload"]);
         }
-        if (isVaapi)
-            vf += ",format=nv12,hwupload";
-        a.AddRange(["-vf", vf]);
+        else
+        {
+            // Even sides (yuv 4:2:0 needs them), BT.709 like every HD picture
+            string vf = ScaleFilter(s, width, height);
+            if (!string.IsNullOrWhiteSpace(s.SubtitleBurnInPath))
+            {
+                string escaped = s.SubtitleBurnInPath.Replace("\\", "/").Replace(":", "\\:").Replace("'", "\\'");
+                vf += $",subtitles='{escaped}'";
+            }
+            if (isVaapi)
+                vf += ",format=nv12,hwupload";
+            a.AddRange(["-vf", vf]);
+        }
         if (s.Codec != ExportCodec.PngSequence)
             a.AddRange(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]);
 
@@ -356,7 +374,7 @@ internal static class ExportFormats
                 : new[] { "19", "23", "28" }[level]);
             string pixFmt = tenBit && s.Codec == ExportCodec.H265 && hwEnc.EndsWith("_nvenc", StringComparison.Ordinal)
                 ? "p010le"
-                : "yuv420p";
+                : (rawNv12 ? "nv12" : "yuv420p");
 
             if (hwEnc.EndsWith("_nvenc", StringComparison.Ordinal))
             {
@@ -367,10 +385,11 @@ internal static class ExportFormats
             }
             else if (hwEnc.EndsWith("_amf", StringComparison.Ordinal))
             {
+                string amfPix = rawNv12 ? "nv12" : "yuv420p";
                 if (s.CustomBitrateKbps is > 0)
-                    a.AddRange(["-c:v", hwEnc, "-quality", "quality", "-rc", "vbr_peak", "-b:v", $"{s.CustomBitrateKbps}k", "-maxrate", $"{(long)s.CustomBitrateKbps * 3 / 2}k", "-pix_fmt", "yuv420p"]);
+                    a.AddRange(["-c:v", hwEnc, "-quality", "quality", "-rc", "vbr_peak", "-b:v", $"{s.CustomBitrateKbps}k", "-maxrate", $"{(long)s.CustomBitrateKbps * 3 / 2}k", "-pix_fmt", amfPix]);
                 else
-                    a.AddRange(["-c:v", hwEnc, "-quality", "quality", "-rc", "cqp", "-qp_i", q, "-qp_p", q, "-pix_fmt", "yuv420p"]);
+                    a.AddRange(["-c:v", hwEnc, "-quality", "quality", "-rc", "cqp", "-qp_i", q, "-qp_p", q, "-pix_fmt", amfPix]);
             }
             else if (hwEnc.EndsWith("_qsv", StringComparison.Ordinal))
             {

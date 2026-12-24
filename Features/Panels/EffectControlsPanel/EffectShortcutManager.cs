@@ -45,6 +45,12 @@ public interface IEffectLaneActions
     /// <summary>Replaces the selection (empty = clear it).</summary>
     void SelectKeys(IEnumerable<KeyRef> keys);
 
+    /// <summary>The effects currently selected in the panel (empty = none).</summary>
+    IReadOnlyList<EffectRef> GetSelectedEffects();
+
+    /// <summary>Clears any selected effects in the panel.</summary>
+    void ClearSelectedEffects();
+
     /// <summary>The speed curve editor has the keyboard (it is showing AND focused): the panel's own shortcuts are not offered.</summary>
     bool IsCurveEditorOpen { get; }
 }
@@ -62,8 +68,42 @@ public sealed class EffectShortcutManager : IPanelShortcutHandler
     /// <summary>The panel's keys: the defaults (Features/Windows/ShortcutsWindow/Shortcuts.Defaults.cs) with the user's own changes from the Keyboard Shortcuts window.</summary>
     public static IReadOnlyDictionary<KeyGesture, EffectShortcutAction> KeyMap => global::SparkyEdit.Features.ShortcutRegistry.Effects.Active;
 
+    private enum ClipboardKind
+    {
+        None,
+        Keyframes,
+        Effects,
+    }
+
     /// <summary>The copied keys (their values and interpolation, local times). Shared by all panels, survives a selection change.</summary>
     private static IReadOnlyList<KeyCopy> _keyClipboard = [];
+
+    /// <summary>The copied effects (their values, enabled state and keyframes). Shared by all panels, survives a selection change.</summary>
+    private static IReadOnlyList<EffectInstance> _effectClipboard = [];
+
+    private static ClipboardKind _lastClipboardKind = ClipboardKind.None;
+
+    private static object? _timelineClipboardAtEffectCopy;
+    private static bool _effectClipboardForTimeline;
+
+    public static bool HasCopiedEffects => _effectClipboard.Count > 0;
+    public static int CopiedEffectCount => _effectClipboard.Count;
+
+    public static void ClearTimelinePastePriority() => _effectClipboardForTimeline = false;
+
+    /// <summary>Timeline Ctrl+V: pastes copied effects onto the selected clips when effects were copied more recently than clips or assets.</summary>
+    public static bool TryPasteCopiedToSelected()
+    {
+        if (!_effectClipboardForTimeline || _effectClipboard.Count == 0 || !ReferenceEquals(TimelineClipboard.Current, _timelineClipboardAtEffectCopy))
+            return false;
+
+        IReadOnlyList<Clip> targets = TimelineEditor.Clips.GetSelected();
+        if (targets.Count == 0)
+            return false;
+
+        SparkyEdit.TimelinePanel.Features.EffectCommands.Instance.PasteEffects(targets, _effectClipboard);
+        return true;
+    }
 
     private readonly IEffectCommands _commands;
     private readonly Func<(EffectRef Fx, string Key)?> _activeParam;
@@ -84,6 +124,12 @@ public sealed class EffectShortcutManager : IPanelShortcutHandler
     {
         if (_lanes.IsCurveEditorOpen)
             return false; // S / W / K / Delete must not act on keyframes while a curve is being shaped
+
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && _lanes.GetSelectedEffects().Count > 0)
+        {
+            _lanes.ClearSelectedEffects();
+            return true;
+        }
 
         foreach ((KeyGesture gesture, EffectShortcutAction action) in KeyMap)
         {
@@ -122,6 +168,12 @@ public sealed class EffectShortcutManager : IPanelShortcutHandler
         switch (action)
         {
             case EffectShortcutAction.DeleteKeyframes:
+                if (_lanes.GetSelectedEffects() is { Count: > 0 } selDelFx)
+                {
+                    _commands.DeleteEffects(targets, selDelFx);
+                    _lanes.ClearSelectedEffects();
+                    return;
+                }
                 if (!_lanes.DeleteSelectedKeys() && active is { } a && TargetKeyAtPlayhead(targets, a.Fx, a.Key) is { } key)
                     _commands.DeleteKeys(targets, [key]);
                 return;
@@ -155,15 +207,25 @@ public sealed class EffectShortcutManager : IPanelShortcutHandler
                 return;
 
             case EffectShortcutAction.CopyKeyframes:
-                CopyKeys(targets, active, cut: false);
+                if (_lanes.GetSelectedEffects() is { Count: > 0 } selCopyFx)
+                    CopyEffects(targets, selCopyFx, cut: false);
+                else
+                    CopyKeys(targets, active, cut: false);
                 return;
 
             case EffectShortcutAction.CutKeyframes:
-                CopyKeys(targets, active, cut: true);
+                if (_lanes.GetSelectedEffects() is { Count: > 0 } selCutFx)
+                    CopyEffects(targets, selCutFx, cut: true);
+                else
+                    CopyKeys(targets, active, cut: true);
                 return;
 
             case EffectShortcutAction.PasteKeyframes:
-                PasteKeys(targets);
+                if ((_lastClipboardKind == ClipboardKind.Effects && _effectClipboard.Count > 0)
+                    || (_lastClipboardKind == ClipboardKind.None && _effectClipboard.Count > 0 && _keyClipboard.Count == 0))
+                    PasteEffects(targets);
+                else
+                    PasteKeys(targets);
                 return;
         }
 
@@ -207,6 +269,36 @@ public sealed class EffectShortcutManager : IPanelShortcutHandler
         return [];
     }
 
+    public void CopyEffects(IReadOnlyList<Clip> targets, IReadOnlyList<EffectRef> effects, bool cut)
+    {
+        if (effects.Count == 0 || targets.Count == 0)
+            return;
+
+        IReadOnlyList<EffectInstance> copies = _commands.CopyEffects(targets, effects);
+        if (copies.Count == 0)
+            return;
+
+        _effectClipboard = copies;
+        _lastClipboardKind = ClipboardKind.Effects;
+        _timelineClipboardAtEffectCopy = TimelineClipboard.Current;
+        _effectClipboardForTimeline = true;
+        SparkyEdit.TimelinePanel.Features.AssetPlacement.ClearCopied();
+
+        if (cut)
+        {
+            _commands.CutEffects(targets, effects);
+            _lanes.ClearSelectedEffects();
+        }
+    }
+
+    public void PasteEffects(IReadOnlyList<Clip> targets)
+    {
+        if (_effectClipboard.Count == 0 || targets.Count == 0)
+            return;
+
+        _commands.PasteEffects(targets, _effectClipboard);
+    }
+
     private void CopyKeys(IReadOnlyList<Clip> targets, (EffectRef Fx, string Key)? active, bool cut)
     {
         IReadOnlyList<KeyRef> keys = KeysToCopy(targets, active);
@@ -217,6 +309,7 @@ public sealed class EffectShortcutManager : IPanelShortcutHandler
         if (copies.Count == 0)
             return;
         _keyClipboard = copies;
+        _lastClipboardKind = ClipboardKind.Keyframes;
 
         if (cut)
         {

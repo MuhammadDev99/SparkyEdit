@@ -275,11 +275,30 @@ public sealed class ViewerGizmo
                 continue;
             }
 
-            if (!ClipEffects.IsEnabled(clip.Effects, EffectRegistry.Transform.Ref))
+            if (!ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), EffectRegistry.Transform.Ref))
                 continue;
 
             if (TryBox(layer, scene, left, top, width, height, halfW, halfH, scrub, true) is { } member)
                 (RenderMode.IsThreeD(clip) ? deep : flat).Add(member);
+        }
+
+        // Selected Template clips never appear in scene.Layers, so add a guide quad here so the user can position/scale/rotate them on screen
+        if (TimelineContext.Instance.ActiveTimeline is { } activeTl)
+        {
+            IReadOnlyList<Clip> templates = ClipTemplates.AllIn(activeTl);
+            for (int i = 0; i < templates.Count; i++)
+            {
+                Clip clip = templates[i];
+                if (clip.IsViewLocked || clip.Asset == null)
+                    continue;
+                if (onlyClipIds != null ? !onlyClipIds.Contains(clip.Id) : clip.SelectType == ClipSelectType.None)
+                    continue;
+                if (!ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), EffectRegistry.Transform.Ref))
+                    continue;
+                RenderLayer guide = SceneBuilder.TemplateGuideLayer(clip, scene, scrub);
+                if (TryBox(guide, scene, left, top, width, height, halfW, halfH, scrub, true) is { } member)
+                    flat.Add(member);
+            }
         }
 
         if (flat.Count > 0)
@@ -345,6 +364,22 @@ public sealed class ViewerGizmo
         (double left, double top, double width, double height) = Letterbox(pixelWidth, pixelHeight, scene.CanvasWidth, scene.CanvasHeight);
         double halfH = ScenePolicy.CanvasWorldHeight / 2.0;
         double halfW = halfH * scene.CanvasWidth / scene.CanvasHeight;
+
+        // Selected Template clips sit on top for hit-testing so dragging inside the cyan quad moves the Template instead of clicking through to layers below.
+        // Unselected Template clips are omitted so they never block clicking normal clips.
+        if (TimelineContext.Instance.ActiveTimeline is { } activeTl)
+        {
+            IReadOnlyList<Clip> templates = ClipTemplates.AllIn(activeTl);
+            for (int i = 0; i < templates.Count; i++)
+            {
+                Clip clip = templates[i];
+                if (clip.IsViewLocked || clip.Asset == null || clip.SelectType == ClipSelectType.None)
+                    continue;
+                RenderLayer guide = SceneBuilder.TemplateGuideLayer(clip, scene, null);
+                if (TryBox(guide, scene, left, top, width, height, halfW, halfH, null, false) is { } member)
+                    boxes.Add(member);
+            }
+        }
 
         for (int i = scene.Layers.Count - 1; i >= 0; i--)
         {
@@ -1145,6 +1180,9 @@ public sealed class ViewerGizmo
     // ---- drawing ----
 
     private static readonly Vector4 Accent = new(0.27f, 0.62f, 1.0f, 1.0f);
+    private static readonly Vector4 TemplateAccent = new(0.20f, 0.85f, 0.96f, 1.0f);
+    private static readonly Vector4 TemplateFill = new(0.14f, 0.78f, 0.90f, 0.16f);
+    private static readonly Vector4 TemplateFillHot = new(0.14f, 0.78f, 0.90f, 0.26f);
     private static readonly Vector4 Shadow = new(0f, 0f, 0f, 0.6f);
     private static readonly Vector4 Fill = new(1f, 1f, 1f, 0.10f);
     private static readonly Vector4 PinColor = new(1.0f, 0.72f, 0.20f, 1.0f);
@@ -1186,7 +1224,15 @@ public sealed class ViewerGizmo
         bool pivotHot = hotType == ScreenElementControlType.Pivot;
         bool volume = IsVolume;
 
-        if (move && highlighted)
+        bool isTemplate = !IsGroup && Clip.Type == ClipType.Template;
+        Vector4 outlineColor = isTemplate ? TemplateAccent : Accent;
+
+        if (isTemplate)
+        {
+            Vector4 tf = highlighted ? TemplateFillHot : TemplateFill;
+            into.Add(new OverlayQuad(TopLeft, TopRight, BottomRight, BottomLeft, tf.X, tf.Y, tf.Z, tf.W));
+        }
+        else if (move && highlighted)
         {
             if (volume)
             {
@@ -1210,7 +1256,11 @@ public sealed class ViewerGizmo
         if (IsGroup)
         {
             foreach (GizmoMember member in Members)
+            {
+                if (member.Clip.Type == ClipType.Template)
+                    into.Add(new OverlayQuad(member.TopLeft, member.TopRight, member.BottomRight, member.BottomLeft, TemplateFill.X, TemplateFill.Y, TemplateFill.Z, TemplateFill.W));
                 AppendBoxOutline(into, member, scale, false);
+            }
         }
 
         Vector2 c = Center;
@@ -1224,11 +1274,11 @@ public sealed class ViewerGizmo
             AppendLine(into, new Vector2(c.X, c.Y - arm), new Vector2(c.X, c.Y + arm), 4f * scale, Shadow);
         }
 
-        AppendBodyOutline(into, 2f * scale, Accent);
+        AppendBodyOutline(into, 2f * scale, outlineColor);
         if (move)
         {
-            AppendLine(into, new Vector2(c.X - arm, c.Y), new Vector2(c.X + arm, c.Y), 2f * scale, Accent);
-            AppendLine(into, new Vector2(c.X, c.Y - arm), new Vector2(c.X, c.Y + arm), 2f * scale, Accent);
+            AppendLine(into, new Vector2(c.X - arm, c.Y), new Vector2(c.X + arm, c.Y), 2f * scale, outlineColor);
+            AppendLine(into, new Vector2(c.X, c.Y - arm), new Vector2(c.X, c.Y + arm), 2f * scale, outlineColor);
         }
 
         if (resize)

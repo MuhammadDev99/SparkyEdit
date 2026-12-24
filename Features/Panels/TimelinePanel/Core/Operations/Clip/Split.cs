@@ -117,6 +117,13 @@ public partial class ClipOperations : IClipOperations
             remap.Apply(right, frame);
             clip.Duration = cutOffset;
 
+            if (clip.Type == ClipType.Template && clip.Effects != null)
+            {
+                (ClipEffects? leftFx, ClipEffects? rightFx) = ClipTemplates.SplitEffectsAt(clip.Effects, cutOffset);
+                clip.Effects = leftFx;
+                right.Effects = rightFx;
+            }
+
             if (hasRamp)
             {
                 double baseCut = SpeedRamp.TimelineToBaseFrame(rampInst, cutOffset);

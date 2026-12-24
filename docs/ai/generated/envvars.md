@@ -19,7 +19,7 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKYEDIT_DIAG_SCRUB_NO_CANVAS` - `Dev/DevPanel/DevScrubTest.cs:52` - experiment only
 - `SPARKYEDIT_DIAG_TIMELINE` - `Features/Panels/TimelinePanel/Features/Timeline/Canvas/Rendering/VeldridTimelineRenderer.cs:38` - EXPERIMENT ONLY (devout/scrub/Notes.md): SPARKYEDIT_DIAG_TIMELINE = norender \| nodraw \| nopresent, to find which part of one timeline frame costs GPU.
 - `SPARKYEDIT_DIAG_TIMELINE_CHILD` - `Features/Shared/Services/Platform/LinuxRenderChild.cs:32` - moves few pixels. The drawing is then clipped/wrong on purpose; only the GPU cost of the present is being measured.
-- `SPARKYEDIT_DIRECT_2D` - `Native/SceneRenderer/Frame/Present.cpp:429`
+- `SPARKYEDIT_DIRECT_2D` - `Native/SceneRenderer/Frame/Present.cpp:430`
 - `SPARKYEDIT_DRED` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:631` - opt in (SPARKYEDIT_DRED=1); must happen before the device is created
 - `SPARKYEDIT_FRUSTUM_CULL` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:476` - what is on screen. Corner pinned draws and parts without bounds are always drawn.
 - `SPARKYEDIT_FX_ASYNC` - `Native/SceneRenderer/Pipelines/EffectPipeline.cpp:502`
@@ -76,8 +76,8 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKYEDIT_RT_DENOISE_RAYS` - `Native/SceneRenderer/Shadows/MaskPass.cpp:127`
 - `SPARKYEDIT_RT_DENOISE_STRIDE` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:83` - 0 (default) = every tap (prevents 2x/3x pixel grid striping on 1-2 ray temporal penumbrae), 1 = every 2nd tap on wide kernels (sigma >= 3), 2 = every 3rd tap when sigma >= 4.5
 - `SPARKYEDIT_RT_DENOISE_V2` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:81`
-- `SPARKYEDIT_RT_DEPTHONLY_PREPASS` - `Native/SceneRenderer/Internal/RendererContext.h:312`
-- `SPARKYEDIT_RT_DEPTHVS` - `Native/SceneRenderer/Internal/RendererContext.h:316` - this and the colour vertex shader so the depth stays bit identical.
+- `SPARKYEDIT_RT_DEPTHONLY_PREPASS` - `Native/SceneRenderer/Internal/RendererContext.h:335`
+- `SPARKYEDIT_RT_DEPTHVS` - `Native/SceneRenderer/Internal/RendererContext.h:339` - this and the colour vertex shader so the depth stays bit identical.
 - `SPARKYEDIT_RT_DUAL_THROTTLE` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:139` (+1 more) - Dual-viewport cadence throttling (opt-in via SPARKYEDIT_RT_DUAL_THROTTLE=1): disabled by default so secondary viewports update shadows at full frame rate.
 - `SPARKYEDIT_RT_GUARD` - `Native/SceneRenderer/Shadows/MaskPass.cpp:251` - SPARKYEDIT_RT_GUARD=0 switches it off, SPARKYEDIT_RT_BUDGET_MS (default 250) is the most a frame may spend tracing.
 - `SPARKYEDIT_RT_INPLACE` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:123`
@@ -86,7 +86,7 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKYEDIT_RT_MODE` - `Features/Panels/SceneViewerPanel/SceneViewerPanelControl.Bench.cs:350` (+3 more) - up to 12 rays (Ultra) 16 = True RT (full resolution, 16 rays from scratch every frame, full bilinear cutout alpha, no temporal or tile-skip shortcuts).
 - `SPARKYEDIT_RT_MOVESKIP` - `Native/SceneRenderer/Shadows/MaskPass.cpp:87`
 - `SPARKYEDIT_RT_PENUMBRA_PERIOD` - `Native/SceneRenderer/Shadows/MaskPipelines.cpp:68`
-- `SPARKYEDIT_RT_SHADOWS` - `Native/SceneRenderer/Internal/RendererContext.h:344` - the host's switch (SR_SetRayTracedShadows); 0 in the environment = never
+- `SPARKYEDIT_RT_SHADOWS` - `Native/SceneRenderer/Internal/RendererContext.h:367` - the host's switch (SR_SetRayTracedShadows); 0 in the environment = never
 - `SPARKYEDIT_RT_TEMPORAL` - `Native/SceneRenderer/Shadows/MaskPass.cpp:63`
 - `SPARKYEDIT_SCRUBTRACE` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:78`
 - `SPARKYEDIT_SCRUBTRACE_DIR` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:603`
@@ -98,7 +98,7 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKYEDIT_SCRUB_VIDEO_GOP` - `tools/make_scrub_project.py:28`
 - `SPARKYEDIT_SCRUB_VIDEO_SECONDS` - `tools/make_scrub_project.py:27`
 - `SPARKYEDIT_SHADERDUMP` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:104`
-- `SPARKYEDIT_SHADER_CACHE` - `Native/SceneRenderer/Internal/RendererContext.h:850`
+- `SPARKYEDIT_SHADER_CACHE` - `Native/SceneRenderer/Internal/RendererContext.h:872`
 - `SPARKYEDIT_SHADOW_AB` - `PlaybackPipeline/GpuRendering/DiligentRenderer.ShadowCost.cs:52`
 - `SPARKYEDIT_SHADOW_AB_PERIOD` - `PlaybackPipeline/GpuRendering/DiligentRenderer.ShadowCost.cs:53`
 - `SPARKYEDIT_SHADOW_DIAG` - `Native/SceneRenderer/Shadows/RtFrame.cpp:23` - Do the diagnostics strings this frame?
@@ -136,8 +136,8 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKY_HF_HOME` - `Features/Panels/ImageGenPanel/image_gen_worker.py:10`
 - `SPARKY_HITCHLOG` - `Dev/Logger/HitchLog.cs:17`
 - `SPARKY_HWDEC` - `Native/VideoDecoder/VideoDecoder_Linux.cpp:517` - SPARKY_HWDEC=0 disables hardware decoding
-- `SPARKY_INDEX_TTS_DIR` - `Features/Panels/TtsPanel/IndexTtsClient.cs:518`
-- `SPARKY_INDEX_TTS_PYTHON` - `Features/Panels/TtsPanel/IndexTtsClient.cs:536`
+- `SPARKY_INDEX_TTS_DIR` - `Features/Panels/TtsPanel/IndexTtsClient.cs:524`
+- `SPARKY_INDEX_TTS_PYTHON` - `Features/Panels/TtsPanel/IndexTtsClient.cs:542`
 - `SPARKY_KREA2_PYTHON` - `Features/Panels/ImageGenPanel/Krea2Client.cs:86` (+1 more)
 - `SPARKY_MCP` - `Features/Mcp/McpServer.cs:42`
 - `SPARKY_MCP_ALLOW_CODE` - `Features/Mcp/McpServer.cs:55`
@@ -150,16 +150,16 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKY_PAPERDEBUG` - `Dev/Logger/PaperDebug.cs:30`
 - `SPARKY_PAPERDEBUG_PROBE` - `Dev/Logger/PaperDebug.cs:31`
 - `SPARKY_PASS_` - `tests/test_multipass.py:53`
-- `SPARKY_QWEN_TTS_PYTHON` - `Features/Mcp/McpAudio.cs:373`
-- `SPARKY_QWEN_TTS_SCRIPT` - `Features/Mcp/McpAudio.cs:374`
+- `SPARKY_QWEN_TTS_PYTHON` - `Features/Mcp/McpAudio.cs:417`
+- `SPARKY_QWEN_TTS_SCRIPT` - `Features/Mcp/McpAudio.cs:418`
 - `SPARKY_RIFE_PYTHON` - `Features/Panels/SlowMoPanel/RifeClient.cs:119`
 - `SPARKY_RIFE_WEIGHTS` - `Dev/Promo/slowmo_cache.py:93` (+3 more)
 - `SPARKY_SAM_MT_DIR` - `Features/Panels/RotoPanel/SamMtClient.cs:406`
 - `SPARKY_SAM_MT_PYTHON` - `Features/Panels/RotoPanel/SamMtClient.cs:427`
 - `SPARKY_SELECTLOG` - `Dev/Logger/SelectLog.cs:33`
-- `SPARKY_STT_DIR` - `Features/Panels/TranscribePanel/SpeechTranscribeClient.cs:99`
-- `SPARKY_STT_PYTHON` - `Features/Panels/TranscribePanel/SpeechTranscribeClient.cs:117`
-- `SPARKY_TEX_` - `Features/Mcp/McpCreate.cs:334` (+2 more)
+- `SPARKY_STT_DIR` - `Features/Panels/TranscribePanel/SpeechTranscribeClient.cs:140`
+- `SPARKY_STT_PYTHON` - `Features/Panels/TranscribePanel/SpeechTranscribeClient.cs:158`
+- `SPARKY_TEX_` - `Features/Mcp/McpCreate.cs:335` (+2 more)
 - `SPARKY_VOICE_ISOLATOR_DIR` - `Features/Panels/VocalIsolatorPanel/VocalIsolatorClient.cs:92`
 - `SPARKY_VOICE_ISOLATOR_HF_HOME` - `Features/Panels/VocalIsolatorPanel/VocalIsolatorClient.cs:157` (+1 more)
 - `SPARKY_VOICE_ISOLATOR_PYTHON` - `Features/Panels/VocalIsolatorPanel/VocalIsolatorClient.cs:112`

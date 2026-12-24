@@ -35,6 +35,13 @@ public static class AssetPlacement
     {
         s_copied = assets;
         s_clipboardAtCopy = TimelineClipboard.Current; // clips copied on the timeline afterwards replace the clipboard: then THEY are what Ctrl+V pastes
+        SparkyEdit.EffectControlsPanel.EffectShortcutManager.ClearTimelinePastePriority();
+    }
+
+    public static void ClearCopied()
+    {
+        s_copied = null;
+        s_clipboardAtCopy = null;
     }
 
     /// <summary>Ctrl+V on the timeline: places the assets copied in the asset panel at the playhead. False when there are none, or when clips were copied on the timeline since.</summary>
@@ -113,7 +120,7 @@ public static class AssetPlacement
         // Without a hovered track (shortcut): T1 audio / T2 video for the usual single audio track.
         // With one (drop): video and stills go on the hovered track, their audio directly below it; audio-only assets go
         // on the hovered track when nothing else is dropped, otherwise right under the video lane.
-        bool hasVisual = assets.Any(a => a is EditedClipAsset ec ? ec.NeedsVideoLane : a is VideoAsset or ImageAsset or SequenceAsset or PrimitiveAsset or ModelAsset or TextAsset or AdjustmentAsset or CustomAsset);
+        bool hasVisual = assets.Any(a => a is EditedClipAsset ec ? ec.NeedsVideoLane : a is VideoAsset or ImageAsset or SequenceAsset or PrimitiveAsset or ModelAsset or TextAsset or AdjustmentAsset or TemplateAsset or CustomAsset);
 
         // The drop is one block of adjacent tracks: the top track (video lane, or the audio-only track) and, when there
         // is something visual, the audio lanes directly under it
@@ -159,6 +166,7 @@ public static class AssetPlacement
 
         int cursor = Math.Max(0, startFrame ?? timeline.PlayheadPosition);
         var plan = new List<PlannedClip>();
+        HashSet<Asset>? usedTemplateAssets = null;
         skipped = 0;
         int group = 0;
 
@@ -271,6 +279,18 @@ public static class AssetPlacement
                 {
                     frames = Math.Max(1, (int)Math.Round(fps * StillSeconds));
                     plan.Add(new PlannedClip(videoTrack, ClipType.Adjustment, cursor, frames, asset, -1));
+                    break;
+                }
+
+                case TemplateAsset tplAsset:
+                {
+                    usedTemplateAssets ??= [];
+                    TemplateAsset placed = (ClipTemplates.IsAssetInTimeline(timeline, tplAsset) || !usedTemplateAssets.Add(tplAsset))
+                        ? ClipTemplates.CreateUniqueCopy(tplAsset)
+                        : tplAsset;
+                    usedTemplateAssets.Add(placed);
+                    frames = Math.Max(1, (int)Math.Round(fps * StillSeconds));
+                    plan.Add(new PlannedClip(videoTrack, ClipType.Template, cursor, frames, placed, -1));
                     break;
                 }
 

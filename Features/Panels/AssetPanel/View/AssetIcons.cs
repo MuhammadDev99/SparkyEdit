@@ -171,6 +171,15 @@ internal static class AssetIcons
         g.DrawEllipse(c, null, new Point(8, 17), 2.2, 2.2);
     }
 
+    /// <summary>A frame divided into three panes: a layout template clip.</summary>
+    public static void Template(DrawingContext g, IBrush c)
+    {
+        var p = P(c, 1.8);
+        g.DrawRectangle(null, p, new Rect(3, 4, 18, 16), 2.2, 2.2);
+        L(g, p, 9.5, 4, 9.5, 20);
+        L(g, p, 9.5, 12, 21, 12);
+    }
+
     /// <summary>Two squares joined by a pivot dot: a shared transform (clips that move as one).</summary>
     public static void SharedTransform(DrawingContext g, IBrush c)
     {
@@ -336,6 +345,7 @@ internal static class AssetIcons
         AssetType.Project => Sequence,
         AssetType.EditedClip => EditedClip,
         AssetType.SharedTransform => SharedTransform,
+        AssetType.Template => Template,
         AssetType.Material => Sphere,
         _ => All,
     };
