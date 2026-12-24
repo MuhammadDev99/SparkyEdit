@@ -92,7 +92,7 @@
 			<Link>%(Filename)%(Extension)</Link>
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
-		<None Include="lib\diligent\VkLayer_Sparky_device_select.json">
+		<None Include="lib\diligent\VkLayer_Sparky_device_select.json" Condition="Exists('lib\diligent\VkLayer_Sparky_device_select.json')">
 			<Link>%(Filename)%(Extension)</Link>
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
