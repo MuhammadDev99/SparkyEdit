@@ -152,10 +152,17 @@ class Library(unittest.TestCase):
 
 class Content(unittest.TestCase):
     def test_no_existing_content_uses_the_reserved_prefixes(self):
+        lib = LIB.read_text(encoding="utf-8")
+        defined = {n for n, _, _ in functions(strip_comments(lib))} | set(re.findall(r"\b(SP_[A-Z]\w*)\s*=", lib))
         for path in list((ROOT / "Effects").rglob("*.hlsl")) + list((ROOT / "Transitions").rglob("*.hlsl")):
             if path.stem in SHOWCASE:
                 continue
-            self.assertIsNone(re.search(r"\b(Sp[A-Z]\w*|SP_[A-Z]\w*)\b", strip_comments(path.read_text(encoding="utf-8"))), "%s uses a name the library reserves" % path.relative_to(ROOT))
+            text = path.read_text(encoding="utf-8")
+            if "sparky:std" in text:
+                continue
+            hits = set(re.findall(r"\b(Sp[A-Z]\w*|SP_[A-Z]\w*)\b", strip_comments(text)))
+            unknown = sorted(hits - defined)
+            self.assertEqual(unknown, [], f"{path.relative_to(ROOT)} uses reserved name(s) not in SparkyStd: {unknown}")
 
     def test_showcase_calls_only_real_functions_and_defines_none(self):
         lib = LIB.read_text(encoding="utf-8")

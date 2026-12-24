@@ -13,7 +13,7 @@ One row per module. `lines` counts code files only (C#, C++, Python, HLSL, AXAML
 | `Dev/Perf` | 6 | 2849 | C# 6 | `SparkyEdit.Dev.Perf` | PerfReport (685), RecordingSession (617), PerfTrace (460), PerfRecorder (228), PerfGpuSampler (157) |
 | `Dev/Promo` | 34 | 14273 | Python 34 |  |  |
 | `Dev/Reference` | 4 | 794 | Python 4 |  |  |
-| `Dev/SelfTests` | 34 | 9542 | C# 34 | `SparkyEdit.Dev.SelfTests` | SceneSelfTest (1497), SharedTransformSelfTest (699), TimelineFuzzSelfTest (576), LinkSelfTest (504), SpeedRampSelfTest (492) |
+| `Dev/SelfTests` | 34 | 9543 | C# 34 | `SparkyEdit.Dev.SelfTests` | SceneSelfTest (1497), SharedTransformSelfTest (699), TimelineFuzzSelfTest (576), LinkSelfTest (504), SpeedRampSelfTest (492) |
 | `Effects` | 698 | 12960 | effect 360, HLSL 338 |  |  |
 | `Features/Mcp` | 45 | 20400 | C# 45 | `SparkyEdit.Mcp`, `SparkyEdit.Mcp.Creator`, `SparkyEdit.Mcp.Simple` | ModelBuilder x3 files (2098), McpCreate (1304), McpAudio (1165), ImageBuilder (1137), McpSpeechEdit (970) |
 | `Features/Panels/AiModels` | 3 | 765 | C# 3 | `SparkyEdit.AiModels` | AiModelBar (442), AiModelManager (171), AiModelsWindow (62), IAiModel (26), AiModelState (7) |
@@ -59,6 +59,5 @@ One row per module. `lines` counts code files only (C#, C++, Python, HLSL, AXAML
 | `PlaybackPipeline/VideoAndImageDecoding` | 9 | 3174 | C# 9 | `SparkyEdit.PlaybackPipeline.VideoAndImageDecoding` | ImageTextureService (630), VideoDecoderService (581), GpuVideoDecoder (383), CustomClipHost (371), ProjectTextureCache (186) |
 | `Showcase` | 13 | 3176 | Python 13 |  |  |
 | `Transitions` | 56 | 1077 | transition 30, HLSL 21, C# 5 |  |  |
-| `devout` | 21 | 35568 | C++ 15, Python 3, C 3 |  |  |
-| `tests` | 17 | 1599 | Python 16, C++ 1 |  |  |
-| `tools` | 17 | 4879 | Python 16, C 1 |  |  |
+| `tests` | 17 | 1606 | Python 16, C++ 1 |  |  |
+| `tools` | 17 | 4867 | Python 16, C 1 |  |  |

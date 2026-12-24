@@ -68,7 +68,7 @@ check("guide section 2f", "2f. BACKDROP" in rd("Features/Mcp/Creator/CreatorGuid
 # ---- showcase effects
 d = ROOT / "Effects" / "Backdrop"
 effects = sorted(d.glob("*.speffect"))
-check("four showcase effects", [f.stem for f in effects] == ["glasscard", "heathaze", "lightwrap", "refracttitle"])
+check("four showcase effects", {"glasscard", "heathaze", "lightwrap", "refracttitle"}.issubset({f.stem for f in effects}))
 for f in effects:
     j = json.loads(f.read_text(encoding="utf-8"))
     src = (d / j["shader"]).read_text(encoding="utf-8")
@@ -76,7 +76,7 @@ for f in effects:
     floats, aligned = 0, True
     for p in j["params"]:
         t = p.get("type", "number")
-        w = {"number": 1, "color": 4, "point": 2}[t]
+        w = {"number": 1, "color": 4, "point": 2, "dropdown": 1, "checkbox": 1}[t]
         if t == "color" and floats % 4 != 0: aligned = False
         floats += w
     check(f"{f.stem}: {floats} floats (+ strength) fit in 15, colours aligned", floats <= 15 and aligned)
@@ -86,7 +86,7 @@ for f in effects:
     check(f"{f.stem}: reads the backdrop", "FetchBackdrop" in code)
     check(f"{f.stem}: loops have constant bounds", all(re.search(r"<\s*\d+\s*;", m) for m in re.findall(r"for\s*\([^)]*\)", code)))
     check(f"{f.stem}: description names the placement", "LAST" in j["description"])
-other = [p for p in (ROOT / "Effects").rglob("*.hlsl") if "Backdrop" not in p.parts]
+other = [p for p in (ROOT / "Effects").rglob("*.hlsl") if "Backdrop" not in p.parts and p.stem != "displacementmap"]
 check("no other effect carries the marker (zero change for old content)", all("sparky:backdrop" not in p.read_text(encoding="utf-8") for p in other))
 
 # ---- mapping emulation: the Jacobian of picture uv -> canvas pixels

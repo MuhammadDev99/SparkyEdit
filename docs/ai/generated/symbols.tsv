@@ -705,7 +705,7 @@ method	Rejects	CustomClipSelfTest	Dev/SelfTests/CustomClipSelfTest.cs:312	privat
 method	Has	CustomClipSelfTest	Dev/SelfTests/CustomClipSelfTest.cs:325	private	private static bool Has(CustomManifest m, string code, ContractSeverity sev) => m.Diagnostics.Any(d => d.Code == code && d.Severity == sev)
 method	TestContract	CustomClipSelfTest	Dev/SelfTests/CustomClipSelfTest.cs:328	private	private static void TestContract()
 method	TestGeometryOnlyFrames	CustomClipSelfTest	Dev/SelfTests/CustomClipSelfTest.cs:382	private	private static void TestGeometryOnlyFrames()
-method	TestHostWithPythonWorker	CustomClipSelfTest	Dev/SelfTests/CustomClipSelfTest.cs:401	private	private static void TestHostWithPythonWorker()
+method	TestHostWithPythonWorker	CustomClipSelfTest	Dev/SelfTests/CustomClipSelfTest.cs:402	private	private static void TestHostWithPythonWorker()
 class	DecoderSelfTest	SparkyEdit.Dev.SelfTests	Dev/SelfTests/DecoderSelfTest.cs:16	public	Command line check that VideoDecoder.dll (and the FFmpeg DLLs it needs) work, without opening the editor: SparkyEdit.exe --decoder-test "C:\videos\clip.mp4" [seconds] starts the GPU decoder through VideoDecoderService, o
 const	Flag	DecoderSelfTest	Dev/SelfTests/DecoderSelfTest.cs:18	public	public const string Flag = ""
 method	Run	DecoderSelfTest	Dev/SelfTests/DecoderSelfTest.cs:20	public	public static int Run(string[] args)
@@ -20677,133 +20677,6 @@ cpp-func	vd_texture_create		Native/VideoDecoder/VideoDecoder_Linux.cpp:1356
 cpp-func	vd_texture_release		Native/VideoDecoder/VideoDecoder_Linux.cpp:1362		
 cpp-func	vd_read_luma		Native/VideoDecoder/VideoDecoder_Linux.cpp:1364		
 cpp-func	vd_last_error		Native/VideoDecoder/VideoDecoder_Linux.cpp:1423		
-cpp-func	GetVideoChromaFormatString		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.cpp:75		
-cpp-func	GetNumDecodeSurfaces		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.cpp:92		
-cpp-func	parser		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.cpp:125		
-cpp-func	NvDecoder::ReconfigureDecoder		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.cpp:270		
-cpp-func	NvDecoder::setReconfigParams		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.cpp:377		
-cpp-func	NvDecoder::HandlePictureDecode		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.cpp:425		
-cpp-func	NvDecoder::HandlePictureDisplay		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.cpp:439		
-cpp-func	m_cuContext		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.cpp:518		
-cpp-func	NvDecoder::Decode		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.cpp:578		
-cpp-func	NvDecoder::DecodeLockFrame		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.cpp:622		
-cpp-func	NvDecoder::UnlockFrame		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.cpp:630		
-cpp-type	NVDECException		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.h:27		
-cpp-type	Rect		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.h:71		
-cpp-type	Dim		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.h:75		
-cpp-type	NvDecoder		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/NvDecoder.h:83		
-cpp-type	CCtxAutoLock		devout/scrub/poc/nvcodec/NvCodec/NvDecoder/cuviddec.h:965		
-cpp-type	Logger		devout/scrub/poc/nvcodec/NvCodec/Utils/Logger.h:45		
-cpp-type	LoggerFactory		devout/scrub/poc/nvcodec/NvCodec/Utils/Logger.h:82		
-cpp-type	FileLogger		devout/scrub/poc/nvcodec/NvCodec/Utils/Logger.h:99		
-cpp-type	ConsoleLogger		devout/scrub/poc/nvcodec/NvCodec/Utils/Logger.h:116		
-cpp-type	UdpLogger		devout/scrub/poc/nvcodec/NvCodec/Utils/Logger.h:125		
-cpp-type	UdpOstream		devout/scrub/poc/nvcodec/NvCodec/Utils/Logger.h:128		
-cpp-type	LogTransaction		devout/scrub/poc/nvcodec/NvCodec/Utils/Logger.h:193		
-cpp-type	NvThread		devout/scrub/poc/nvcodec/NvCodec/Utils/NvCodecUtils.h:113		
-cpp-type	BufferedFileReader		devout/scrub/poc/nvcodec/NvCodec/Utils/NvCodecUtils.h:156		
-cpp-type	YuvConverter		devout/scrub/poc/nvcodec/NvCodec/Utils/NvCodecUtils.h:216		
-cpp-type	StopWatch		devout/scrub/poc/nvcodec/NvCodec/Utils/NvCodecUtils.h:270		
-cpp-type	CUstreamMemOpWaitValueParams_st		devout/scrub/poc/nvcodec/include/cuda.h:537		
-cpp-type	CUstreamMemOpWriteValueParams_st		devout/scrub/poc/nvcodec/include/cuda.h:547		
-cpp-type	CUstreamMemOpFlushRemoteWritesParams_st		devout/scrub/poc/nvcodec/include/cuda.h:557		
-cpp-type	CUstreamMemOpMemoryBarrierParams_st		devout/scrub/poc/nvcodec/include/cuda.h:561		
-cpp-type	Config		devout/scrub/poc/scrub_poc.cpp:35		
-cpp-type	Decoder		devout/scrub/poc/scrub_poc.cpp:54		
-cpp-type	VkApp		devout/scrub/poc/scrub_poc.cpp:333		
-cpp-func	GetHwFmt		devout/scrub/poc/scrub_poc.cpp:74		
-cpp-func	Open		devout/scrub/poc/scrub_poc.cpp:82		
-cpp-func	DecodeFrame		devout/scrub/poc/scrub_poc.cpp:153		
-cpp-func	ClearCache		devout/scrub/poc/scrub_poc.cpp:246		
-cpp-func	FrameNumber		devout/scrub/poc/scrub_poc.cpp:252		
-cpp-func	DecodeFrameCached		devout/scrub/poc/scrub_poc.cpp:256		
-cpp-func	FindMem		devout/scrub/poc/scrub_poc.cpp:364		
-cpp-func	Init		devout/scrub/poc/scrub_poc.cpp:375		
-cpp-func	DrawAndPresent		devout/scrub/poc/scrub_poc.cpp:556		
-cpp-func	RunBench		devout/scrub/poc/scrub_poc.cpp:663		
-cpp-func	main		devout/scrub/poc/scrub_poc.cpp:731		
-cpp-type	Config		devout/scrub/poc/scrub_poc_nvdec.cpp:66		
-cpp-type	PktInfo		devout/scrub/poc/scrub_poc_nvdec.cpp:89		
-cpp-type	Demux		devout/scrub/poc/scrub_poc_nvdec.cpp:90		
-cpp-type	NvDec		devout/scrub/poc/scrub_poc_nvdec.cpp:245		
-cpp-type	PushConsts		devout/scrub/poc/scrub_poc_nvdec.cpp:326		
-cpp-type	PushDirect		devout/scrub/poc/scrub_poc_nvdec.cpp:327		
-cpp-type	VkApp		devout/scrub/poc/scrub_poc_nvdec.cpp:328		
-cpp-type	FrameRes		devout/scrub/poc/scrub_poc_nvdec.cpp:331		
-cpp-func	Ms		devout/scrub/poc/scrub_poc_nvdec.cpp:65		
-cpp-func	AppendSC		devout/scrub/poc/scrub_poc_nvdec.cpp:107		
-cpp-func	ParseExtra		devout/scrub/poc/scrub_poc_nvdec.cpp:109		
-cpp-func	Open		devout/scrub/poc/scrub_poc_nvdec.cpp:151		
-cpp-func	ToAnnexB		devout/scrub/poc/scrub_poc_nvdec.cpp:223		
-cpp-func	Open		devout/scrub/poc/scrub_poc_nvdec.cpp:253		
-cpp-func	std::printf		devout/scrub/poc/scrub_poc_nvdec.cpp:265		
-cpp-func	DecodeFrame		devout/scrub/poc/scrub_poc_nvdec.cpp:282		
-cpp-func	FrameBytes		devout/scrub/poc/scrub_poc_nvdec.cpp:317		
-cpp-func	FindMem		devout/scrub/poc/scrub_poc_nvdec.cpp:367		
-cpp-func	MakeBuffer		devout/scrub/poc/scrub_poc_nvdec.cpp:374		
-cpp-func	Init		devout/scrub/poc/scrub_poc_nvdec.cpp:394		
-cpp-func	Begin		devout/scrub/poc/scrub_poc_nvdec.cpp:620		
-cpp-func	Transfer		devout/scrub/poc/scrub_poc_nvdec.cpp:626		
-cpp-func	Barrier		devout/scrub/poc/scrub_poc_nvdec.cpp:637		
-cpp-func	Submit		devout/scrub/poc/scrub_poc_nvdec.cpp:647		
-cpp-func	ReadbackRGBA		devout/scrub/poc/scrub_poc_nvdec.cpp:742		
-cpp-func	MakePush		devout/scrub/poc/scrub_poc_nvdec.cpp:804		
-cpp-func	HashDevice		devout/scrub/poc/scrub_poc_nvdec.cpp:823		
-cpp-func	RunVerify		devout/scrub/poc/scrub_poc_nvdec.cpp:833		
-cpp-func	RunBench		devout/scrub/poc/scrub_poc_nvdec.cpp:872		
-cpp-func	std::printf		devout/scrub/poc/scrub_poc_nvdec.cpp:875		
-cpp-func	WriteFile		devout/scrub/poc/scrub_poc_nvdec.cpp:914		
-cpp-func	main		devout/scrub/poc/scrub_poc_nvdec.cpp:921		
-cpp-type	Config		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:97		
-cpp-type	PktInfo		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:120		
-cpp-type	Demux		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:121		
-cpp-type	NvDec		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:276		
-cpp-type	PushConsts		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:357		
-cpp-type	PushDirect		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:358		
-cpp-type	VkApp		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:359		
-cpp-type	FrameRes		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:362		
-cpp-func	reg_global		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:28		
-cpp-func	reg_remove		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:32		
-cpp-func	wm_ping		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:34		
-cpp-func	xs_cfg		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:36		
-cpp-func	tl_cfg		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:38		
-cpp-func	tl_close		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:39		
-cpp-func	WlPump		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:41		
-cpp-func	Ms		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:96		
-cpp-func	AppendSC		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:138		
-cpp-func	ParseExtra		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:140		
-cpp-func	Open		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:182		
-cpp-func	ToAnnexB		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:254		
-cpp-func	Open		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:284		
-cpp-func	std::printf		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:296		
-cpp-func	DecodeFrame		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:313		
-cpp-func	FrameBytes		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:348		
-cpp-func	FindMem		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:398		
-cpp-func	MakeBuffer		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:405		
-cpp-func	Init		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:425		
-cpp-func	Begin		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:658		
-cpp-func	Transfer		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:664		
-cpp-func	Barrier		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:675		
-cpp-func	Submit		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:685		
-cpp-func	ReadbackRGBA		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:780		
-cpp-func	MakePush		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:842		
-cpp-func	HashDevice		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:861		
-cpp-func	RunVerify		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:871		
-cpp-func	RunBench		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:910		
-cpp-func	std::printf		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:913		
-cpp-func	WriteFile		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:952		
-cpp-func	main		devout/scrub/poc/scrub_poc_nvdec_wl.cpp:959		
-cpp-func	main		devout/scrub/poc/tools/copytest.cpp:6		
-cpp-func	main		devout/scrub/poc/tools/cuvid_caps_test.cpp:4		
-cpp-func	logf_		devout/scrub/poc/tools/only_asus.c:35		
-cpp-func	load_keep		devout/scrub/poc/tools/only_asus.c:42		
-cpp-func	filter		devout/scrub/poc/tools/only_asus.c:72		
-cpp-func	ioctl		devout/scrub/poc/tools/only_asus.c:93		
-cpp-func	main		devout/scrub/poc/tools/planes.c:8		
-cpp-type	xdg_wm_base_listener		devout/scrub/poc/wl/xdg-shell-client-protocol.h:409		
-cpp-type	xdg_surface_listener		devout/scrub/poc/wl/xdg-shell-client-protocol.h:1003		
-cpp-type	xdg_toplevel_listener		devout/scrub/poc/wl/xdg-shell-client-protocol.h:1501		
-cpp-type	xdg_popup_listener		devout/scrub/poc/wl/xdg-shell-client-protocol.h:2156		
 cpp-func	main		tests/cpp/test_half_float.cpp:6		
 cpp-func	logf_		tools/only_gpu/only_gpu.c:35		
 cpp-func	load_keep		tools/only_gpu/only_gpu.c:42		
@@ -21628,22 +21501,6 @@ py-def	read_text		debug_crash.py:63
 py-def	extract_blocks		debug_crash.py:69		
 py-def	summarize		debug_crash.py:82		
 py-def	main		debug_crash.py:142		
-py-def	smi_proc		devout/scrub/poc/bench_chart.py:46		
-py-def	collect		devout/scrub/poc/bench_chart.py:51		
-py-def	parse_rows		devout/scrub/poc/bench_chart.py:56		
-py-def	run_cases		devout/scrub/poc/bench_chart.py:69		
-py-def	from_log		devout/scrub/poc/bench_chart.py:115		
-py-def	plot		devout/scrub/poc/bench_chart.py:138		
-py-method	bars		devout/scrub/poc/bench_chart.py:163		
-py-def	main		devout/scrub/poc/bench_chart.py:185		
-py-def	start_smi		devout/scrub/poc/bench_gpu.py:27		
-py-def	start_pmon		devout/scrub/poc/bench_gpu.py:34		
-py-def	collect		devout/scrub/poc/bench_gpu.py:38		
-py-def	parse_smi		devout/scrub/poc/bench_gpu.py:43		
-py-def	p95		devout/scrub/poc/bench_gpu.py:56		
-py-def	main		devout/scrub/poc/bench_gpu.py:60		
-py-def	sample_gpu		devout/scrub/poc/measure.py:6		
-py-def	run_case		devout/scrub/poc/measure.py:28		
 py-def	_resolve_drive_root		run.py:34		
 py-def	say		run.py:68		
 py-def	find_output_dir		run.py:72		
@@ -21741,10 +21598,10 @@ py-method	test_oklab_round_trip	Library	tests/test_sparky_std.py:129
 py-method	test_easing_end_points	Library	tests/test_sparky_std.py:144		
 py-class	Content		tests/test_sparky_std.py:153		
 py-method	test_no_existing_content_uses_the_reserved_prefixes	Content	tests/test_sparky_std.py:154		
-py-method	test_showcase_calls_only_real_functions_and_defines_none	Content	tests/test_sparky_std.py:160		
-py-method	test_showcase_files_are_valid_and_fit_the_float_budget	Content	tests/test_sparky_std.py:170		
-py-method	test_transition_keeps_the_composite_contract_at_the_ends	Content	tests/test_sparky_std.py:183		
-py-method	test_guide_marker_and_csharp_reader_exist	Content	tests/test_sparky_std.py:188		
+py-method	test_showcase_calls_only_real_functions_and_defines_none	Content	tests/test_sparky_std.py:167		
+py-method	test_showcase_files_are_valid_and_fit_the_float_budget	Content	tests/test_sparky_std.py:177		
+py-method	test_transition_keeps_the_composite_contract_at_the_ends	Content	tests/test_sparky_std.py:190		
+py-method	test_guide_marker_and_csharp_reader_exist	Content	tests/test_sparky_std.py:195		
 py-def	check		tests/test_temporal.py:9		
 py-def	rd		tests/test_temporal.py:13		
 py-def	strip		tests/test_temporal.py:14		
@@ -21828,10 +21685,10 @@ py-def	out_deps		tools/gen_ai_index.py:833
 py-method	resolve	Repo	tools/gen_ai_index.py:837		
 py-def	out_selftests		tools/gen_ai_index.py:880		
 py-def	out_shader_dumps		tools/gen_ai_index.py:896		
-py-def	out_design_notes		tools/gen_ai_index.py:919		
-py-def	out_envvars		tools/gen_ai_index.py:961		
-py-def	build_all		tools/gen_ai_index.py:1011		
-py-def	main		tools/gen_ai_index.py:1030		
+py-def	out_design_notes		tools/gen_ai_index.py:907		
+py-def	out_envvars		tools/gen_ai_index.py:949		
+py-def	build_all		tools/gen_ai_index.py:999		
+py-def	main		tools/gen_ai_index.py:1018		
 py-def	write_gray8		tools/gen_effect_textures.py:40		
 py-def	write_rgba8		tools/gen_effect_textures.py:47		
 py-def	_chunk		tools/gen_effect_textures.py:54		

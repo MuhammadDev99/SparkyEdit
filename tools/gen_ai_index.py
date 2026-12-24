@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "docs" / "ai" / "generated"
 
 SKIP_DIRS = {".git", ".vs", ".idea", "bin", "obj", "node_modules", "__pycache__", "build", "out", "dist",
-             "third_party", "thirdparty", "thirdparties", "external", "lib", "packages"}
+             "third_party", "thirdparty", "thirdparties", "external", "lib", "packages", "devout", "scenerenderer_shaders"}
 SKIP_FILES = {"miniaudio.h"}
 SKIP_PATH_PARTS = {("docs", "ai", "generated")}
 CODE_EXT = {".cs", ".cpp", ".h", ".hpp", ".c", ".cu", ".py", ".hlsl", ".axaml", ".vert", ".frag"}
@@ -894,26 +894,14 @@ def out_selftests(repo: Repo) -> str:
 
 
 def out_shader_dumps(repo: Repo) -> str:
-    d = ROOT / "SceneRenderer_shaders"
-    o = ["# SceneRenderer_shaders/ (generated)", ""]
-    if not d.is_dir():
-        return "\n".join(o + ["Folder not present."]) + "\n"
-    kinds: Counter = Counter()
-    sizes = []
-    for p in sorted(d.glob("*.hlsl")):
-        t = read_text(p)
-        first = t.split("\n", 1)[0]
-        m = re.match(r"//\s*shader\s+'([^']*)'\s*\((\w+)\)", first)
-        kinds[(m.group(1), m.group(2)) if m else ("?", "?")] += 1
-        sizes.append(len(t))
-    o += ["These hash-named files are **compiler input dumps** written by the native renderer (first line `// shader '<name>' (<compiler>), thread <id>`), "
-          "named by a hash of the final source. They are a debugging artefact, NOT source: do not edit them and do not read them to learn how effects work "
-          "(read `Native/SceneRenderer/Shaders/` and `Effects/`, `Transitions/` instead). Use one only to see exactly what HLSL a pipeline compiled, e.g. "
-          "when `EffectPerformance` log lines name a pipeline hash. Safe to delete; the renderer rewrites them.", "",
-          f"{len(sizes)} files, {sum(sizes) // 1024} KB total.", "", "| shader name | compiler | files |", "|---|---|---|"]
-    for (n, c), k in kinds.most_common():
-        o.append(f"| {n} | {c} | {k} |")
-    return "\n".join(o) + "\n"
+    return "\n".join([
+        "# SceneRenderer_shaders/ (generated)",
+        "",
+        "These hash-named files are **compiler input dumps** written by the native renderer (first line `// shader '<name>' (<compiler>), thread <id>`), "
+        "named by a hash of the final source. They are a gitignored debugging artefact, NOT source: do not edit them and do not read them to learn how effects work "
+        "(read `Native/SceneRenderer/Shaders/` and `Effects/`, `Transitions/` instead). Safe to delete; the renderer rewrites them.",
+        "",
+    ])
 
 
 def out_design_notes(repo: Repo) -> str:

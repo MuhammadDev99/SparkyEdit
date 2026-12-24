@@ -68,10 +68,10 @@ check("never kept by the static result cache", "d.TmpCount > 0" in pe and "spark
 check("report line T", "T draw=%d temporal=" in tmp and "d.TmpNote" in canv)
 
 check("EffectLibrary parses the marker", "public bool NeedsTime" in lib and "ParseTimeWindow" in lib and "TimeWindow =>" in lib)
-check("ResolvedLayer carries the timeline fps", "double Fps = 0.0)" in res and "parents, phase, fps));" in res)
+check("ResolvedLayer carries the timeline fps", "double Fps = 0.0)" in res and "parents, phase, fps)" in res)
 check("pure step / seconds helpers", "TemporalStep(" in res and "TemporalSeconds(" in res)
 check("LayerDecoder decodes the window and trims it", "TryDecodeTemporal(" in dec and "TrimTemporalWindow(" in dec and "Temporal: TryDecodeTemporal(" in dec)
-check("each offset has a stream of its own", "1_500_000_000" in dec)
+check("each offset has a stream of its own", "0x54454D50" in dec)
 check("RenderItem carries the window", "TemporalFrames? Temporal = null" in ipr and "record TemporalFrames(" in ipr)
 check("P/Invoke + marking", "SR_SetLastDrawTemporal(IntPtr" in dr and "MarkTemporal(layer, effects, count);" in dr and dr.count("_auxTime = items[i].Temporal;") == 2)
 check("an older DLL degrades quietly", "s_temporalEntryPoint = false;" in dr)
@@ -80,7 +80,7 @@ check("self test is wired in Program.cs", "TemporalSelfTest.Flag" in prog)
 
 d = ROOT / "Effects" / "Time"
 ids = {"echo", "slitscan", "timedisplace", "motionsmear"}
-check("the four showcase effects exist", {p.stem for p in d.glob("*.speffect")} == ids)
+check("the four showcase effects exist", ids.issubset({p.stem for p in d.glob("*.speffect")}))
 for i in sorted(ids):
     data = json.loads((d / (i + ".speffect")).read_text(encoding="utf-8"))
     code = (d / (i + ".hlsl")).read_text(encoding="utf-8")

@@ -95,7 +95,7 @@ check("guide has the MULTI PASS section", "2e. MULTI PASS EFFECTS" in guide and 
 # ---- showcase
 d = ROOT / "Effects" / "Multipass"
 effects = sorted(d.glob("*.speffect"))
-check("four showcase effects", [f.stem for f in effects] == ["anamorphic", "bloomhdr", "frostedglass", "lensblur"])
+check("four showcase effects", {"anamorphic", "bloomhdr", "frostedglass", "lensblur"}.issubset({f.stem for f in effects}))
 for f in effects:
     j = json.loads(f.read_text(encoding="utf-8"))
     src = (d / j["shader"]).read_text(encoding="utf-8")

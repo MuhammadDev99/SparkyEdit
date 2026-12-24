@@ -382,7 +382,8 @@ public static class CustomClipSelfTest
     private static void TestGeometryOnlyFrames()
     {
         string manifest = Path.GetFullPath(Path.Combine("CustomElements", "balloon-pop", "clip.spcustom"));
-        if (!File.Exists(manifest) || !File.Exists(Path.Combine(Path.GetDirectoryName(manifest)!, "balloon_pop")))
+        string balloonExe = OperatingSystem.IsWindows() ? "balloon_pop.exe" : "balloon_pop";
+        if (!File.Exists(manifest) || !File.Exists(Path.Combine(Path.GetDirectoryName(manifest)!, balloonExe)))
         {
             Console.WriteLine("  skip geometry-only: the balloon worker is not built (CustomElements/build.sh)");
             return;

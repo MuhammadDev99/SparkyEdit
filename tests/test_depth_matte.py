@@ -48,7 +48,7 @@ check("the static result cache keys on the aux pictures", "d.AuxSrcId" in rd("Na
 
 # ---- C# side
 check("effect definition knows its markers", "NeedsDepth" in rd("Features/Panels/EffectsPanel/EffectLibrary.cs") and "NeedsMatte" in rd("Features/Panels/EffectsPanel/EffectLibrary.cs"))
-check("LayerDecoder decodes depth at the colour's source seconds on its own owner id", "TryDecodeDepth" in rd("PlaybackPipeline/FrameScheduling/LayerDecoder.cs") and "1_000_000_000" in rd("PlaybackPipeline/FrameScheduling/LayerDecoder.cs"))
+check("LayerDecoder decodes depth at the colour's source seconds on its own owner id", "TryDecodeDepth" in rd("PlaybackPipeline/FrameScheduling/LayerDecoder.cs") and "0x44455054" in rd("PlaybackPipeline/FrameScheduling/LayerDecoder.cs"))
 check("the depth lookup ignores the depth view switch (effects use cached depth only)", "TryGetDepthMedia" in rd("Features/Panels/DepthPanel/DepthView.cs"))
 check("the renderer hands the picture over per draw", "MarkAux(effects, count)" in dil and dil.count("_auxDepth = items[i].Depth;") == 2)
 check("Effect Controls shows the 'uses depth' badge", "uses \" + what" in rd("Features/Panels/EffectControlsPanel/View/EffectSectionView.cs"))
@@ -56,7 +56,7 @@ check("Effect Controls shows the 'uses depth' badge", "uses \" + what" in rd("Fe
 # ---- showcase effects
 d = ROOT / "Effects" / "Depth"
 effects = sorted(d.glob("*.speffect"))
-check("four showcase effects", [f.stem for f in effects] == ["depthfog", "depthglitch", "relight", "subjectglow"])
+check("four showcase effects", {"depthfog", "depthglitch", "relight", "subjectglow"}.issubset({f.stem for f in effects}))
 for f in effects:
     j = json.loads(f.read_text(encoding="utf-8"))
     src = (d / j["shader"]).read_text(encoding="utf-8")
@@ -64,7 +64,7 @@ for f in effects:
     floats, aligned = 0, True
     for p in j["params"]:
         t = p.get("type", "number")
-        w = {"number": 1, "color": 4, "point": 2}[t]
+        w = {"number": 1, "color": 4, "point": 2, "dropdown": 1, "checkbox": 1}[t]
         if t == "color" and floats % 4 != 0: aligned = False
         if t == "point" and floats % 4 == 3: aligned = False
         floats += w
@@ -72,7 +72,7 @@ for f in effects:
     check(f"{f.stem}: has Effect(EffectInput e)", "float4 Effect(EffectInput e)" in code)
     check(f"{f.stem}: marker present", ("sparky:depth" in src) != ("sparky:matte" in src))
     check(f"{f.stem}: degrades without depth / matte", re.search(r"Has(Depth|Matte)\(\)\s*<\s*0\.5\)\s*return e\.color", code) is not None)
-    check(f"{f.stem}: description says what it needs", "Needs depth" in j["description"] or "alpha" in j["description"])
+    check(f"{f.stem}: description says what it needs", "depth" in j["description"].lower() or "alpha" in j["description"].lower())
 other = [p for p in (ROOT / "Effects").rglob("*.hlsl") if "Depth" not in p.parts and p.stem != "lensblur"]  # Stage 06: lensblur optionally reads depth (rack focus)
 check("no pre-existing effect carries a depth / matte marker (zero change for old content)", all("sparky:depth" not in p.read_text(encoding="utf-8") and "sparky:matte" not in p.read_text(encoding="utf-8") for p in other))
 

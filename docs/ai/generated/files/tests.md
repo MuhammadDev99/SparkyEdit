@@ -14,7 +14,7 @@
 - `test_multipass.py` (117) check, rd, strip, parse - Static checks for Stage 06 (multi pass effects): the planner node, the C API vs the P/Invoke layout, the pass table rules (a Python mirror of EffectPasses.Parse), the generated sub-pass shader pieces, the showcase effect
 - `test_pair_transitions.py` (76) check, strip_comments - Static checks for Stage 03 (pair transitions): the content files, the HLSL contract, the native/C# wiring.
 - `test_pixel_particles.py` (122) read, check, h2, vnoise, noise, base - Stage 09 (pixel particles): static + emulation checks.
-- `test_sparky_std.py` (197) strip_comments, functions, Library, Content - Checks of the Sparky standard shader library (Stage 01 of the VFX unlock plan).
+- `test_sparky_std.py` (204) strip_comments, functions, Library, Content - Checks of the Sparky standard shader library (Stage 01 of the VFX unlock plan).
 - `test_temporal.py` (148) check, rd, strip, window, src_frame, tstep - Static checks for Stage 08 (temporal access, `sparky:time`): the layout in both heads, the helper block, the marker plumbing, the native copy path and its fences, the C# decode side, the showcase files.
 - `test_textures.py` (139) check, strip_comments, png_header - Static checks for Stage 04 (textures everywhere): the built-in pack, the showcase content, the generated texture helpers, the MCP / guide wiring and the kill switch.
 
