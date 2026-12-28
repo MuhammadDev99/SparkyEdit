@@ -1,7 +1,7 @@
 # Project file, settings, caches, export
 
 **Where:** `Features/Shared/Services/SaveService/`, `Features/Windows/{SettingsWindow,ExportWindow,StartupWindow}`, `Features/Shared/Services/CacheService/`.
-- `Save.Blueprint.cs` (932 lines): DTOs (`SparkyFile`, `ProjectDto`, `AssetDto`, ...) + the 7 rules (see INVARIANTS). `Save.Service.cs` (`SaveService`), `Save.Mapper.cs` / `Save.Library.cs` (`SparkyMapper`: the only place that knows live model and DTOs), `Save.AutoSave.cs` (`AutoSaver`).
+- `Save.Blueprint.cs` (1,017 lines): DTOs (`SparkyFile`, `ProjectDto`, `AssetDto`, ...) + the 7 rules (see INVARIANTS). `Save.Service.cs` (`SaveService`), `Save.Mapper.cs` / `Save.Library.cs` (`SparkyMapper`: the only place that knows live model and DTOs), `Save.AutoSave.cs` (`AutoSaver`).
 - Settings: `Settings.Blueprint.cs`, `Settings.Store.cs` (`SettingsStore`, atomic write, `SaveAsync`).
 - GPU choice (Settings > Graphics): `AppSettings.RenderGpu` (DXGI adapter name on Windows or DRM/PCI card on Linux, "name#2" for a twin; empty = automatic) and `AppSettings.AiGpu` (NVIDIA UUID; empty = automatic). `GpuCatalog` (`Features/Shared/Services/GpuService/Gpu.Catalog.cs`) lists them and applies them:
   - Render (Windows): `GpuCatalog.ApplyRenderGpu()` runs in `AppLauncher` right after the settings load and calls `VideoDecoderService.ConfigureGpu(index)` before the decoder exists. The D3D12 renderer follows the decoder's adapter LUID (`RenderBackend`), so one choice covers both. Needs a restart (the page says so).
@@ -19,7 +19,7 @@
   - Right to left: a window sets `FlowDirection = Loc.FlowDirection` on its root, and Avalonia mirrors docks, margins and corner radii. Keep writing "left" / "right" in layout terms. Anything that is a number or time axis, or Latin text (sliders, tokens), sets `FlowDirection.LeftToRight` on itself. The GPU canvases (timeline, keyframe lanes, viewers) are never mirrored.
   - A window whose text is fixed when it is built (the settings window) rebuilds itself on `Loc.LanguageChanged`.
   - Translated so far: the settings window, the workspace menu and the plain labels of the startup window. Everything else is still English until its text goes through `Loc.T`. Never translate ids, preset names used as keys (`DockPresets.Names`), effect or parameter names: only what is drawn.
-- Export: `Export.Blueprint.cs` (settings, codecs, `ExportPrefs` saved in `AppSettings.Export`, size estimate), `Export.Window.cs` + `Export.Window.Controls.cs` (the window: format cards, range, size, audio, summary card), `Export.Job.cs` (`ExportJob`; PNG sequence = a folder, subtitles = a sidecar .srt/.vtt); audio from `AudioMixdown`.
+- Export: `Export.Blueprint.cs` (settings, codecs, `ExportPrefs` saved in `AppSettings.Export`, size estimate), `Export.Window.cs` + `Export.Window.Controls.cs` (the window: format cards, range, size, audio, summary card), `Export.Job.cs` (`ExportJob`; PNG sequence = a folder, subtitles = a sidecar .srt/.vtt), `Export.AudioRange.cs` (standalone mixed range audio export: WAV 16/24-bit, MP3, FLAC, AAC/M4A), `Export.AudioBatch.cs` (batch clip WAV export), `Export.Queue.cs` (`ExportQueuePanelControl`); audio from `AudioMixdown`.
 - Caches: `CacheJob` (audio / filmstrip / video proxies), hashing in `Cache.Hash.cs`, paths in `Cache.Files.cs`.
 - Startup: `Startup.Blueprint.cs`, `Startup.Launcher.cs` (`AppLauncher`), recent projects.
 

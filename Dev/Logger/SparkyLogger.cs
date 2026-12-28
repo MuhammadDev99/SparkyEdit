@@ -43,6 +43,37 @@ public static class SparkyLogger
         Debug.WriteLine(title is { Length: > 0 }
             ? $"[{(string.IsNullOrWhiteSpace(group) ? DefaultGroup : group)}] {title}: {message}"
             : $"[{(string.IsNullOrWhiteSpace(group) ? DefaultGroup : group)}] {message}");
+        try
+        {
+            CrashReportService.Instance.ObserveLogEntry(message, title, group);
+        }
+        catch
+        {
+            // Logging must never throw.
+        }
+    }
+
+    public static void LogError(string message, Exception? ex = null, string? title = null, string? group = null)
+    {
+        string full = ex == null ? message : $"{message}: {ex.Message}";
+        Log(full, title, group);
+        try
+        {
+            if (ex != null)
+            {
+                CrashReportService.Instance.ReportNonFatalException(ex, "logged_error");
+            }
+            else
+            {
+                string cleanGroup = string.IsNullOrWhiteSpace(group) ? DefaultGroup : group.Trim();
+                string combined = string.IsNullOrWhiteSpace(title) ? message : $"{title}: {message}";
+                CrashReportService.Instance.ReportDiagnosticError("logged_error", $"Log.{cleanGroup}", combined);
+            }
+        }
+        catch
+        {
+            // Logging must never throw.
+        }
     }
 
     public static void Clear() => LogStore.Instance.Clear();

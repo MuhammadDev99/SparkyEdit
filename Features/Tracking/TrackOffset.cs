@@ -23,12 +23,16 @@ public static class TrackOffset
     {
         public ClipEffects? Effects;
         public ClipEffects? SourceEffects;
-        public int Start, Duration, SourceStart, SourceDuration, Width, Height, TrackId, Smooth, Delay;
+        public int Start, Duration, SourceIn, SourceStart, SourceDuration, Width, Height, TrackId, Smooth, Delay;
+        public double Speed;
+        public bool IsReversed;
         public TrackAsset? Track;
         public double[]? X, Y; // offset per clip-local frame, null when the track puts nothing on this clip
         public double[]? Rot;  // two point tracks: degrees turned since the first tracked frame (clockwise positive, like Rotation Z), per clip-local frame
         public double[]? Scl;  // two point tracks: distance between the points divided by their distance on the first tracked frame, per clip-local frame
         public double PivotX, PivotY; // two point tracks: where the middle of the points was on the first tracked frame (Position units: percent of the canvas, centre = 0)
+        public double[]? SelfU, SelfV; // self-track: tracked subject centre in source UV (0..1), per clip-local frame
+        public double[]? SelfZoom;     // self-track (two point): initial distance / distance now (inverse scale so subject stays constant size), per clip-local frame
     }
 
     private static readonly Dictionary<int, Entry> Cache = [];
@@ -91,15 +95,71 @@ public static class TrackOffset
         return ratio == 1.0 ? scale : new ParamValue(scale.X * ratio, scale.Y * ratio, scale.Z, scale.W);
     }
 
-    /// <summary>True when the clip carries an enabled, additive Tracking effect.</summary>
+    /// <summary><paramref name="scaleZoom"/> multiplied by the inverse distance change of a two-point self-track so the subject keeps its size. Unchanged without one.</summary>
+    public static ParamValue ApplyBoundsZoom(TlClip clip, int localFrame, ParamValue scaleZoom, EffectScrubSession? scrub)
+    {
+        if (!IsSelfAdditive(clip, out EffectRef link))
+            return scaleZoom;
+
+        Entry? entry = Resolve(clip, SmoothOf(clip, link, localFrame, scrub), DelayOf(clip, link, localFrame, scrub));
+        if (entry?.SelfZoom == null || entry.SelfZoom.Length == 0)
+            return scaleZoom;
+        if (!SceneBuilder.ParamCore(clip, link, TrackLinks.ScaleKey, localFrame, scrub).AsBool)
+            return scaleZoom;
+
+        int i = Math.Clamp(localFrame, 0, entry.SelfZoom.Length - 1);
+        double strength = SceneBuilder.ParamCore(clip, link, "strength", localFrame, scrub).X / 100.0;
+        double factor = Math.Pow(entry.SelfZoom[i], strength);
+        if (!double.IsFinite(factor) || factor <= 0.0 || factor == 1.0)
+            return scaleZoom;
+
+        return new ParamValue(Math.Clamp(scaleZoom.X * factor, 0.0, 10000.0), scaleZoom.Y, scaleZoom.Z, scaleZoom.W);
+    }
+
+    /// <summary><paramref name="scaleOffset"/> shifted so the tracked point (or midpoint of a two-point track) of a self-tracked clip stays centered inside its bounds.</summary>
+    public static ParamValue ApplyBoundsOffset(TlClip clip, int localFrame, ParamValue scaleOffset, EffectScrubSession? scrub)
+    {
+        if (!IsSelfAdditive(clip, out EffectRef link))
+            return scaleOffset;
+
+        double strength = SceneBuilder.ParamCore(clip, link, "strength", localFrame, scrub).X / 100.0;
+        ParamValue nudge = SceneBuilder.ParamCore(clip, link, "offset", localFrame, scrub);
+        double dx = nudge.X, dy = nudge.Y;
+
+        Entry? entry = Resolve(clip, SmoothOf(clip, link, localFrame, scrub), DelayOf(clip, link, localFrame, scrub));
+        if (entry?.SelfU != null && entry.SelfV != null && entry.SelfU.Length > 0)
+        {
+            int i = Math.Clamp(localFrame, 0, entry.SelfU.Length - 1);
+            double s = SceneBuilder.Param(clip, EffectRegistry.Transform.Ref, "scaleZoom", localFrame, scrub).X / 100.0;
+            dx += -s * (entry.SelfU[i] - 0.5) * 100.0 * strength;
+            dy += -s * (entry.SelfV[i] - 0.5) * 100.0 * strength;
+        }
+
+        return new ParamValue(scaleOffset.X + dx, scaleOffset.Y + dy, scaleOffset.Z, scaleOffset.W);
+    }
+
+    /// <summary>True when the clip carries an enabled, additive Tracking effect for another clip (not a self-track).</summary>
     private static bool IsAdditive(TlClip clip, out EffectRef link)
     {
         link = EffectRegistry.TrackLink.Ref;
         if (clip.Effects == null || !ClipEffects.HasEffect(clip.Effects, EffectRegistry.TrackLinkId))
             return false;
+        if (TrackLinks.IsSelfTrack(clip))
+            return false;
         // A camera track on a 3D object does not slide the object over the picture: the scene is seen through the solved camera instead (see CameraLinks), so the object stays in the video's world.
         // (On a flat clip it follows the spot of the ground the world's origin lands on, like a one point track.)
         if (TrackLinks.AssetOf(clip) is { Camera: not null } && SparkyEdit.PlaybackPipeline.SceneComposition.RenderMode.IsThreeD(clip, 0))
+            return false;
+        return ClipEffects.IsEnabled(clip.Effects, link) && ClipEffects.Get(clip.Effects, link, TrackLinks.AdditiveKey, 0).AsBool;
+    }
+
+    /// <summary>True when the clip carries an enabled, additive Tracking effect pointing to itself.</summary>
+    private static bool IsSelfAdditive(TlClip clip, out EffectRef link)
+    {
+        link = EffectRegistry.TrackLink.Ref;
+        if (clip.Effects == null || !ClipEffects.HasEffect(clip.Effects, EffectRegistry.TrackLinkId))
+            return false;
+        if (!TrackLinks.IsSelfTrack(clip))
             return false;
         return ClipEffects.IsEnabled(clip.Effects, link) && ClipEffects.Get(clip.Effects, link, TrackLinks.AdditiveKey, 0).AsBool;
     }
@@ -154,14 +214,16 @@ public static class TrackOffset
         {
             if (Cache.TryGetValue(clip.Id, out Entry? hit)
                 && ReferenceEquals(hit.Effects, clip.Effects) && ReferenceEquals(hit.SourceEffects, source?.Effects) && ReferenceEquals(hit.Track, asset)
-                && hit.Start == clip.Start && hit.Duration == clip.Duration && hit.SourceStart == (source?.Start ?? 0) && hit.SourceDuration == (source?.Duration ?? 0)
+                && hit.Start == clip.Start && hit.Duration == clip.Duration && hit.SourceIn == clip.SourceIn && hit.Speed == clip.Speed && hit.IsReversed == clip.IsReversed
+                && hit.SourceStart == (source?.Start ?? 0) && hit.SourceDuration == (source?.Duration ?? 0)
                 && hit.Width == timeline.Width && hit.Height == timeline.Height && hit.Smooth == smooth && hit.Delay == delay)
                 return hit;
 
             var entry = new Entry
             {
                 Effects = clip.Effects, SourceEffects = source?.Effects, Track = asset, TrackId = asset.Id,
-                Start = clip.Start, Duration = clip.Duration, SourceStart = source?.Start ?? 0, SourceDuration = source?.Duration ?? 0,
+                Start = clip.Start, Duration = clip.Duration, SourceIn = clip.SourceIn, Speed = clip.Speed, IsReversed = clip.IsReversed,
+                SourceStart = source?.Start ?? 0, SourceDuration = source?.Duration ?? 0,
                 Width = timeline.Width, Height = timeline.Height, Smooth = smooth, Delay = delay,
             };
             if (!(match && source == null))
@@ -176,6 +238,12 @@ public static class TrackOffset
 
     private static void Build(Entry entry, TlClip clip, TrackAsset asset, TlClip? source, bool match, Timeline timeline)
     {
+        if (TrackLinks.IsSelfTarget(clip, asset))
+        {
+            BuildSelf(entry, clip, asset, match);
+            return;
+        }
+
         int duration = clip.Duration;
         if (duration < 1)
             return;
@@ -279,6 +347,176 @@ public static class TrackOffset
             entry.PivotX = x0;
             entry.PivotY = y0;
         }
+    }
+
+    private static void BuildSelf(Entry entry, TlClip clip, TrackAsset asset, bool match)
+    {
+        int duration = clip.Duration;
+        if (duration < 1)
+            return;
+
+        double sw = Math.Max(1, asset.SourceWidth), sh = Math.Max(1, asset.SourceHeight);
+        var u = new double[duration];
+        var v = new double[duration];
+        var has = new bool[duration];
+
+        bool pair = asset.IsPair;
+        double[]? length = pair ? new double[duration] : null;
+        int n = asset.FrameCount;
+
+        if (asset.Footage is { SecondsPerFrame: not 0.0 } footage && n > 0)
+        {
+            for (int local = 0; local < duration; local++)
+            {
+                int srcLocal = Math.Clamp(local - entry.Delay, 0, duration - 1);
+                double tSec = TrackSpace.SecondsAt(clip, srcLocal);
+                double jFloat = (tSec - footage.StartSeconds) / footage.SecondsPerFrame;
+                if (jFloat < -0.5 || jFloat > n - 0.5)
+                    continue;
+
+                int j0 = Math.Clamp((int)Math.Floor(jFloat), 0, n - 1);
+                int j1 = Math.Clamp(j0 + 1, 0, n - 1);
+                bool g0 = asset.State[j0] == SampleState.Good;
+                bool g1 = asset.State[j1] == SampleState.Good;
+                if (!g0 && !g1)
+                    continue;
+
+                double frac = Math.Clamp(jFloat - j0, 0.0, 1.0);
+                double px1, py1;
+                if (g0 && g1)
+                {
+                    px1 = asset.X[j0] + (asset.X[j1] - asset.X[j0]) * frac;
+                    py1 = asset.Y[j0] + (asset.Y[j1] - asset.Y[j0]) * frac;
+                }
+                else
+                {
+                    int j = g0 ? j0 : j1;
+                    px1 = asset.X[j];
+                    py1 = asset.Y[j];
+                }
+
+                if (pair)
+                {
+                    double px2, py2;
+                    if (g0 && g1)
+                    {
+                        px2 = asset.X2![j0] + (asset.X2[j1] - asset.X2[j0]) * frac;
+                        py2 = asset.Y2![j0] + (asset.Y2[j1] - asset.Y2[j0]) * frac;
+                    }
+                    else
+                    {
+                        int j = g0 ? j0 : j1;
+                        px2 = asset.X2![j];
+                        py2 = asset.Y2![j];
+                    }
+
+                    double u1 = (px1 + 0.5) / sw, v1 = (py1 + 0.5) / sh;
+                    double u2 = (px2 + 0.5) / sw, v2 = (py2 + 0.5) / sh;
+                    u[local] = (u1 + u2) * 0.5;
+                    v[local] = (v1 + v2) * 0.5;
+
+                    double dx = px2 - px1;
+                    double dy = py2 - py1;
+                    length![local] = Math.Sqrt(dx * dx + dy * dy);
+                }
+                else
+                {
+                    u[local] = (px1 + 0.5) / sw;
+                    v[local] = (py1 + 0.5) / sh;
+                }
+                has[local] = true;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < n; i++)
+            {
+                if (asset.State[i] != SampleState.Good)
+                    continue;
+
+                int local = (match ? i : i - asset.FirstGood) + entry.Delay;
+                if (local < 0 || local >= duration)
+                    continue;
+
+                if (pair)
+                {
+                    double u1 = (asset.X[i] + 0.5) / sw, v1 = (asset.Y[i] + 0.5) / sh;
+                    double u2 = (asset.X2![i] + 0.5) / sw, v2 = (asset.Y2![i] + 0.5) / sh;
+                    u[local] = (u1 + u2) * 0.5;
+                    v[local] = (v1 + v2) * 0.5;
+
+                    double dx = asset.X2[i] - asset.X[i];
+                    double dy = asset.Y2[i] - asset.Y[i];
+                    length![local] = Math.Sqrt(dx * dx + dy * dy);
+                }
+                else
+                {
+                    u[local] = (asset.X[i] + 0.5) / sw;
+                    v[local] = (asset.Y[i] + 0.5) / sh;
+                }
+                has[local] = true;
+            }
+        }
+
+        int first = Array.IndexOf(has, true);
+        if (first < 0)
+            return;
+
+        Fill(u, v, has, first);
+        if (pair)
+            Fill(length!, has, first);
+        if (entry.Smooth > 0)
+        {
+            u = Blur(u, entry.Smooth);
+            v = Blur(v, entry.Smooth);
+            if (pair)
+                length = Blur(length!, entry.Smooth);
+        }
+
+        entry.SelfU = u;
+        entry.SelfV = v;
+
+        if (pair)
+        {
+            double length0 = 0.0;
+            if (asset.FirstGood >= 0 && asset.FirstGood < n)
+            {
+                double dx0 = asset.X2![asset.FirstGood] - asset.X[asset.FirstGood];
+                double dy0 = asset.Y2![asset.FirstGood] - asset.Y[asset.FirstGood];
+                length0 = Math.Sqrt(dx0 * dx0 + dy0 * dy0);
+            }
+            if (length0 <= 1e-3)
+                length0 = length![first];
+            if (length0 > 1e-3)
+            {
+                var zoom = new double[duration];
+                for (int i = 0; i < duration; i++)
+                    zoom[i] = Math.Clamp(length0 / Math.Max(1e-3, length![i]), 0.05, 20.0);
+                entry.SelfZoom = zoom;
+            }
+        }
+    }
+
+    private static void Fill(double[] x, bool[] has, int first)
+    {
+        int n = x.Length;
+        for (int i = 0; i < first; i++)
+            x[i] = x[first];
+
+        int prev = first;
+        for (int i = first + 1; i < n; i++)
+        {
+            if (!has[i])
+                continue;
+            for (int k = prev + 1; k < i; k++)
+            {
+                double t = (k - prev) / (double)(i - prev);
+                x[k] = x[prev] + (x[i] - x[prev]) * t;
+            }
+            prev = i;
+        }
+        for (int i = prev + 1; i < n; i++)
+            x[i] = x[prev];
     }
 
     /// <summary>Frames the point was not found on (and the ends) take the line between the nearest found ones, or the nearest found one.</summary>

@@ -50,7 +50,7 @@ public static class McpSimpleSelfTest
 
         var simpleTools = new McpTools(def);
         JArray simpleList = simpleTools.ListJson();
-        string[] expected = ["state", "import", "place", "create_visual", "create_audio", "cut_ranges", "speech_edit", "preview", "listen", "script", "roto", "undo", "export"];
+        string[] expected = ["state", "import", "place", "create_visual", "create_audio", "cut_ranges", "speech_edit", "preview", "listen", "script", "roto", "track", "undo", "export"];
         string[] actual = simpleList.Select(t => (string)t["name"]!).ToArray();
         Check($"simple: exposes expected {expected.Length} tools", actual.Length == expected.Length && expected.SequenceEqual(actual));
         Check("import: resolves relative path against projectDir",

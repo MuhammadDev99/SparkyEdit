@@ -257,6 +257,38 @@ struct SmallTemplate {
         for (float &z : zm) { z = (float)(z - m); v += (double)z * z; }
         norm = std::sqrt(v);
     }
+
+    // Resample T.raw into a half-res template at scale factor 'scale' (scale > 1 = object zoomed in on screen).
+    void MakeScaled(const Patch &T, float scale)
+    {
+        P = std::max(3, (int)std::lround(T.P * scale * 0.5f));
+        zm.assign((size_t)P * P, 0.f);
+        double m = 0;
+        const float srcC = (T.P - 1) * 0.5f;
+        const float dstC = (P - 1) * 0.5f;
+        const float invS = 2.0f / std::max(0.1f, scale);
+        for (int j = 0; j < P; j++) {
+            const float sy = std::max(0.f, std::min((float)(T.P - 1), srcC + (j - dstC) * invS));
+            const int iy = std::min(T.P - 2, (int)sy);
+            const float fy = sy - iy;
+            for (int i = 0; i < P; i++) {
+                const float sx = std::max(0.f, std::min((float)(T.P - 1), srcC + (i - dstC) * invS));
+                const int ix = std::min(T.P - 2, (int)sx);
+                const float fx = sx - ix;
+                const float v00 = T.raw[(size_t)iy * T.P + ix];
+                const float v10 = T.raw[(size_t)iy * T.P + ix + 1];
+                const float v01 = T.raw[(size_t)(iy + 1) * T.P + ix];
+                const float v11 = T.raw[(size_t)(iy + 1) * T.P + ix + 1];
+                const float val = (v00 * (1.f - fx) + v10 * fx) * (1.f - fy) + (v01 * (1.f - fx) + v11 * fx) * fy;
+                zm[(size_t)j * P + i] = val;
+                m += val;
+            }
+        }
+        m /= (double)P * P;
+        double v = 0;
+        for (float &z : zm) { z = (float)(z - m); v += (double)z * z; }
+        norm = std::sqrt(v);
+    }
 };
 
 // ZNCC of a small template at one integer position of a level.
@@ -470,7 +502,7 @@ struct TkTracker {
             re = (float)nre; im = (float)nim;
 
             const double zoom = std::hypot(re, im);
-            if (zoom < 0.5 || zoom > 2.0) return false;
+            if (zoom < 0.35 || zoom > 2.8) return false;
             if (std::hypot(x - sx0, y - sy0) > maxShift) return false;
             if (d[0] * d[0] + d[1] * d[1] < 1e-5 && std::fabs(d[2]) < 2e-4 && std::fabs(d[3]) < 2e-4) break;
         }
@@ -505,7 +537,7 @@ struct TkTracker {
 
 static void ClampOptions(TkOptions &o)
 {
-    o.patch_size = std::max(16, std::min(64, (o.patch_size / 4) * 4));
+    o.patch_size = std::max(8, std::min(64, (o.patch_size / 4) * 4));
     o.search_radius = std::max(8, std::min(256, o.search_radius));
     o.min_confidence = std::max(0.f, std::min(0.99f, o.min_confidence));
     o.anchor_confidence = std::max(0.f, std::min(0.99f, o.anchor_confidence));
@@ -614,6 +646,81 @@ TK_API int tk_track(TkTracker *t, const unsigned char *gray, int pitch, const Tk
         const float cx = predX - roi->x, cy = predY - roi->y;     // prediction in window coordinates
         const int S = t->SearchNow();
 
+        // Wide re-acquisition mode: when the caller passes a larger ROI after a lost frame, search the entire ROI
+        // across a wide range of zoom scales with no distance penalty so sudden zoom-ins/outs and jumps lock right back on.
+        const bool wideMode = (roi->w > 2 * S + P + 24) || (roi->h > 2 * S + P + 24);
+        if (wideMode) {
+            if (!t->sim.valid) {
+                res->confidence = 0.f;
+                res->lost = 1;
+                res->x = t->x;
+                res->y = t->y;
+                res->stop = t->lostRun >= t->o.max_lost_frames ? 1 : 0;
+                return 0;
+            }
+            FromWindow(I, t->l2);
+            static const float wideScales[] = { 0.70f, 0.85f, 1.0f, 1.25f, 1.50f, 1.85f };
+            double bestZ = 0.0, bestAdj = -1.0;
+            float bestX = cx, bestY = cy, bestRe = t->refRe, bestIm = t->refIm;
+            const float maxDim = std::max(1.0f, (float)std::max(roi->w, roi->h));
+            std::vector<Match> sp;
+            for (float sc : wideScales) {
+                SmallTemplate st;
+                st.MakeScaled(t->ref, sc);
+                if (st.norm < 1e-3 || st.P >= t->l2.w || st.P >= t->l2.h)
+                    continue;
+                const float sh = (st.P - 1) * 0.5f;
+                auto softPen = [&](int i, int j) {
+                    const float wx = (i + sh) * 2.0f + 0.5f;
+                    const float wy = (j + sh) * 2.0f + 0.5f;
+                    return 0.08f * std::min(1.0f, std::hypot(wx - cx, wy - cy) / maxDim);
+                };
+                SearchTopK(t->l2, st, 0, t->l2.w - st.P, 0, t->l2.h - st.P, 4, t->grid, sp, softPen);
+                for (const Match &m : sp) {
+                    float ax = (m.i + sh) * 2.0f + 0.5f;
+                    float ay = (m.j + sh) * 2.0f + 0.5f;
+                    float are = sc, aim = 0.0f;
+                    if (!t->RefineSim(I, ax, ay, are, aim, 6.0f))
+                        continue;
+                    const double zr = t->ScoreSim(I, ax, ay, are, aim);
+                    const double adj = zr - 0.08 * std::min(1.0, (double)std::hypot(ax - cx, ay - cy) / maxDim);
+                    if (adj > bestAdj) {
+                        bestAdj = adj;
+                        bestZ = zr;
+                        bestX = ax;
+                        bestY = ay;
+                        bestRe = are;
+                        bestIm = aim;
+                    }
+                }
+            }
+            const float wideBar = std::max(t->o.min_confidence, 0.86f);
+            if (bestZ >= wideBar) {
+                const float outX = bestX + roi->x, outY = bestY + roi->y;
+                t->lostRun = 0;
+                t->goodRun++;
+                t->refRe = bestRe;
+                t->refIm = bestIm;
+                t->vx = 0.f;
+                t->vy = 0.f;
+                t->x = outX;
+                t->y = outY;
+                t->Learn(t->cur, I, bestX, bestY);
+                res->confidence = (float)std::max(0.0, std::min(1.0, bestZ));
+                res->lost = 0;
+                res->x = outX;
+                res->y = outY;
+                res->stop = 0;
+            } else {
+                res->confidence = (float)std::max(0.0, std::min(1.0, bestZ));
+                res->lost = 1;
+                res->x = t->x;
+                res->y = t->y;
+                res->stop = t->lostRun >= t->o.max_lost_frames ? 1 : 0;
+            }
+            return 0;
+        }
+
         // ---- 1. coarse search on a 1/4 (or 1/2) size copy: x = k * I0 + h  (I0: template top left in the level)
         FromWindow(I, t->l2);
         t->t2.Make(t->cur, 2);
@@ -701,14 +808,71 @@ TK_API int tk_track(TkTracker *t, const unsigned char *gray, int pitch, const Tk
         }
 
         // ---- result
-        const float outX = fx + roi->x, outY = fy + roi->y;
-        const float dPred = std::hypot(outX - predX, outY - predY);
-        // Coming back after a gap needs a better match than carrying on: a lookalike passes the normal bar, the real thing seldom fails this one.
         const float bar = t->lostRun > 0 ? std::min(0.95f, t->o.min_confidence + 0.10f) : t->o.min_confidence;
+        float outX = fx + roi->x, outY = fy + roi->y;
+        float dPred = std::hypot(outX - predX, outY - predY);
+        bool scaleRecovered = false;
+
+        // Multi-scale similarity fallback: when a sudden zoom-in / zoom-out breaks the 1.0x pass, search the original reference patch at multiple scales
+        const bool primaryFailed = !found || ambiguous || conf < bar || (conf < 0.97 && dPred > t->FarLimit());
+        if (primaryFailed && t->hasRef && t->sim.valid) {
+            static const float scales[] = { 0.65f, 0.80f, 1.25f, 1.50f, 1.85f };
+            double bestZ = conf;
+            float bestX = fx, bestY = fy, bestRe = t->refRe, bestIm = t->refIm;
+            std::vector<Match> sp;
+            for (float sc : scales) {
+                SmallTemplate st;
+                st.MakeScaled(t->ref, sc);
+                if (st.norm < 1e-3 || st.P >= t->l2.w || st.P >= t->l2.h)
+                    continue;
+                const float sh = (st.P - 1) * 0.5f;
+                const int sloX = (int)std::floor((cx - S) * 0.5f - sh);
+                const int shiX = (int)std::ceil((cx + S) * 0.5f - sh);
+                const int sloY = (int)std::floor((cy - S) * 0.5f - sh);
+                const int shiY = (int)std::ceil((cy + S) * 0.5f - sh);
+                auto pen = [&](int i, int j) {
+                    const float wx = (i + sh) * 2.0f + 0.5f;
+                    const float wy = (j + sh) * 2.0f + 0.5f;
+                    return 0.15f * t->Prior(std::hypot(wx - cx, wy - cy));
+                };
+                SearchTopK(t->l2, st, sloX, shiX, sloY, shiY, 4, t->grid, sp, pen);
+                for (const Match &m : sp) {
+                    float ax = (m.i + sh) * 2.0f + 0.5f;
+                    float ay = (m.j + sh) * 2.0f + 0.5f;
+                    float are = sc, aim = 0.0f;
+                    if (!t->RefineSim(I, ax, ay, are, aim, 4.0f))
+                        continue;
+                    const double zr = t->ScoreSim(I, ax, ay, are, aim);
+                    if (zr > bestZ) {
+                        bestZ = zr;
+                        bestX = ax;
+                        bestY = ay;
+                        bestRe = are;
+                        bestIm = aim;
+                    }
+                }
+            }
+            if (bestZ >= bar && bestZ > conf) {
+                fx = bestX;
+                fy = bestY;
+                conf = bestZ;
+                t->refRe = bestRe;
+                t->refIm = bestIm;
+                outX = fx + roi->x;
+                outY = fy + roi->y;
+                dPred = std::hypot(outX - predX, outY - predY);
+                found = true;
+                ambiguous = false;
+                anchored = true;
+                scaleRecovered = true;
+            }
+        }
+
+        // Coming back after a gap needs a better match than carrying on: a lookalike passes the normal bar, the real thing seldom fails this one.
         bool lost = !found || ambiguous || conf < bar;
         // A hijack looks like this: something that is only half like the patch (the edge of whatever covers the point, or a lookalike) sitting far
         // from where the point should be. A real fast move matches almost perfectly, so a sudden far jump without a near perfect match is not believed.
-        if (!lost && conf < 0.97 && dPred > t->FarLimit())
+        if (!lost && conf < 0.97 && !(anchored && conf >= 0.88) && dPred > t->FarLimit())
             lost = true;
         res->confidence = (float)std::max(0.0, std::min(1.0, conf));
         res->lost = lost ? 1 : 0;
@@ -731,6 +895,8 @@ TK_API int tk_track(TkTracker *t, const unsigned char *gray, int pitch, const Tk
         t->x = outX; t->y = outY;
         res->x = outX; res->y = outY;
         res->stop = 0;
+        if (scaleRecovered)
+            t->Learn(t->cur, I, fx, fy); // adapt cur template immediately to the new zoomed scale
 
         // Templates are only learned from a TRUSTED frame: a long steady run, a near perfect match, close to where the point was expected.
         // (Learning from a so-so match after a hop to a lookalike is how a tracker locks onto the wrong object for good.)

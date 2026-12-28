@@ -625,18 +625,18 @@ struct SRRenderer
     // ---- GPU Gaussian blur (Frame/GaussianBlur.cpp, shaders in Shaders/BlurShaders.h): the "Gaussian Blur" effect is a NODE of the pass chain (RunHostBlurPass below): the picture in front of it is reduced (when the
     // sigma is wide) and blurred in two separable passes on the GPU into RGBA16F textures, which the next pass reads.
     RefCntAutoPtr<IShader>                BlurVs;
-    RefCntAutoPtr<IPipelineState>         BlurConvertPso, BlurReduceFirstPso, BlurReducePso, BlurPso;
+    RefCntAutoPtr<IPipelineState>         BlurConvertPso, BlurReduceFirstPso, BlurReducePso, BlurPso, BlurMaskCompositePso;
     bool                                  BlurPipelinesTried = false, BlurPipelinesOk = false;
     bool EnsureBlurPipelines();                          // -> Pipelines/BlurPipeline.cpp (built on first use, never at startup)
     bool EnsureBlurWork(BlurWork& w, int srcW, int srcH, int levels);  // -> Frame/GaussianBlur.cpp
-    IShaderResourceBinding* BlurResultSrbFor(BlurWork& w, IBuffer* cb);                 // g_TexA = the blurred picture, Constants = cb
+    IShaderResourceBinding* BlurResultSrbFor(BlurWork& w, ITexture* tex, IBuffer* cb);  // g_TexA = the result texture, Constants = cb
     void BlurRun(IPipelineState* pso, IShaderResourceBinding* srb, IBuffer* cb, ITexture* dst, int ow, int oh, float mode0, float mode1, float mode3, const float p0[4], const float p1[4]);
     bool BlurPicture(BlurWork& w, IShaderResourceBinding* srcSrb, IBuffer* srcCb, int w0, int h0, float layout, float hd, float alpha, float radiusPct, bool repeat, float refW = 0.f); // refW: the width the radius (%) is of; 0 = w0
     // A Gaussian Blur as a NODE of the pass chain, at its real position. Own pool (HostBlurWorks), indexed by the order of the nodes in a frame. The node reads the picture before it and writes a reduced
     // RGBA16F texture that covers the same extent.
     std::vector<BlurWork>                 HostBlurWorks;
     int                                   HostBlurUsed = 0;
-    bool     RunHostBlurPass(const DrawCmd& d, int fx, IShaderResourceBinding* inSrb, IBuffer* cb, float inLayout, float inHd, float alpha, int curW, int curH, float inRoomX, HostBlurResult& out);
+    bool     RunHostBlurPass(const DrawCmd& d, int fx, IShaderResourceBinding* inSrb, ITexture* inTex, IBuffer* cb, float inLayout, float inHd, float alpha, int curW, int curH, float inRoomX, float inRoomY, HostBlurResult& out);
     void     TrimHostBlurs();                                                              // textures of nodes that are gone for a few seconds are given back
     uint64_t HostBlurBytes() const;
 

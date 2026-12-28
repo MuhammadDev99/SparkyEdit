@@ -30,8 +30,8 @@ bool SRRenderer::EnsureBlurPipelines()
         return false;
     }
 
-    auto make = [&](const char* body, const char* name, RefCntAutoPtr<IPipelineState>& out) -> bool {
-        const std::string src = std::string(kPSTransitionHead) + "\n" + kBlurCommon + "\n" + body;
+    auto make = [&](const char* body, const char* name, RefCntAutoPtr<IPipelineState>& out, bool withEffectDecl = false) -> bool {
+        const std::string src = std::string(kPSTransitionHead) + "\n" + (withEffectDecl ? std::string(kPSEffectDecl) + "\n" : std::string()) + kBlurCommon + "\n" + body;
 
         RefCntAutoPtr<IDataBlob> psOut;
         RefCntAutoPtr<IShader>   ps;
@@ -91,6 +91,7 @@ bool SRRenderer::EnsureBlurPipelines()
     };
 
     BlurPipelinesOk = make(kBlurConvertPS, "Sparky blur convert", BlurConvertPso) && make(kBlurReduceFirstPS, "Sparky blur reduce (first)", BlurReduceFirstPso) &&
-                      make(kBlurReducePS, "Sparky blur reduce", BlurReducePso) && make(kBlurPS, "Sparky blur gaussian", BlurPso);
+                      make(kBlurReducePS, "Sparky blur reduce", BlurReducePso) && make(kBlurPS, "Sparky blur gaussian", BlurPso) &&
+                      make(kBlurMaskCompositePS, "Sparky blur mask composite", BlurMaskCompositePso, true);
     return BlurPipelinesOk;
 }

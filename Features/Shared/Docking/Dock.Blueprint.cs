@@ -147,6 +147,25 @@ internal static class DockTreeOps
         return node;
     }
 
+    /// <summary>Moves a tab within its tab group to <paramref name="targetIndex"/> (clamped). Returns true when the order changed.</summary>
+    public static bool ReorderTab(DockNode tabGroup, string panelId, int targetIndex)
+    {
+        if (tabGroup.IsSplit || string.IsNullOrWhiteSpace(panelId))
+            return false;
+
+        int oldIndex = tabGroup.Panels.FindIndex(p => string.Equals(p, panelId, StringComparison.Ordinal));
+        if (oldIndex < 0)
+            return false;
+
+        targetIndex = Math.Clamp(targetIndex, 0, tabGroup.Panels.Count - 1);
+        if (oldIndex == targetIndex)
+            return false;
+
+        tabGroup.Panels.RemoveAt(oldIndex);
+        tabGroup.Panels.Insert(targetIndex, panelId);
+        return true;
+    }
+
     /// <param name="newPanelRatio">For a Left / Right / Top / Bottom drop: the share of the target's space the new panel gets (0.5 = half).</param>
     public static DockNode DockPanel(DockNode root, string targetPanelId, string draggedPanelId, DockDropZone zone, double newPanelRatio = 0.5)
     {

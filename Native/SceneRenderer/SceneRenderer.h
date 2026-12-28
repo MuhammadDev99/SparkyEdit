@@ -407,6 +407,9 @@ SR_API void SR_SetLastDrawPbr(SRRenderer* r, float baseR, float baseG, float bas
 // opacity included) and mixed with a copy of the canvas by the mode: result = (1 - a) * canvas + a * Blend(canvas, layer). Not drawn in the scene view. A mesh isolate that also carries shader effects (Motion Blur)
 // runs the effects and is drawn Normal. Particle clouds of the 3D scene are not blended.
 SR_API void SR_SetLastDrawBlend(SRRenderer* r, int mode);
+// Layer flags of the draw queued last (same bits as SR_AddLayerTextureEx / SR_AddLayerSharedEx):
+// 1 = straight alpha, 2 = picture of the 3D scene (depth tested), 4 = soft-edged picture (depth tested, never written).
+SR_API void SR_SetLastDrawFlags(SRRenderer* r, int flags);
 // Track Mattes: matteRole = 1 captures this layer into the matte target (not drawn onto canvas); matteMode = 1..4 (Alpha, AlphaInv, Luma, LumaInv) masks this layer by the captured matte.
 SR_API void SR_SetLastDrawTrackMatte(SRRenderer* r, int matteRole, int matteMode);
 // Depth of field: the canvas depth buffer value (0..1) the finished isolated object (call after SR_EndIsolate) is stamped into the depth with, where its picture ends up after its effects. Out of range = none.

@@ -52,6 +52,16 @@ public enum ExportSubtitles
     Vtt,
 }
 
+/// <summary>The format of a standalone timeline/range audio export.</summary>
+public enum ExportAudioFormat
+{
+    Wav,
+    Wav24,
+    Mp3,
+    Flac,
+    Aac,
+}
+
 /// <summary>
 /// What the export window remembers between sessions (saved inside <see cref="AppSettings"/>, so never rename a member: the names are the file format).
 /// </summary>
@@ -75,6 +85,10 @@ public sealed record ExportPrefs
     public bool RevealWhenDone { get; init; }
     public string VideoFolder { get; init; } = string.Empty;
     public string AudioFolder { get; init; } = string.Empty;
+    public ExportAudioFormat AudioFormat { get; init; } = ExportAudioFormat.Wav;
+    public bool PreserveAlpha { get; init; }
+    public ExportAudioCodec AudioCodec { get; init; } = ExportAudioCodec.Default;
+    public int? CustomCrf { get; init; }
 }
 
 /// <summary>What to export. The range is [<see cref="StartFrame"/>, <see cref="EndFrame"/>): the end is exclusive, like the timeline's work area (In / Out).</summary>
@@ -486,6 +500,87 @@ internal static class ExportFormats
             }
         }
 
+        a.Add(outputPath);
+        return a;
+    }
+}
+
+/// <summary>Extensions, labels, size estimates, and ffmpeg arguments for standalone range audio exports.</summary>
+internal static class ExportAudioFormats
+{
+    public static string Extension(ExportAudioFormat format) => format switch
+    {
+        ExportAudioFormat.Mp3 => ".mp3",
+        ExportAudioFormat.Flac => ".flac",
+        ExportAudioFormat.Aac => ".m4a",
+        _ => ".wav",
+    };
+
+    public static string Label(ExportAudioFormat format) => format switch
+    {
+        ExportAudioFormat.Wav => "WAV (16-bit)",
+        ExportAudioFormat.Wav24 => "WAV (24-bit)",
+        ExportAudioFormat.Mp3 => "MP3",
+        ExportAudioFormat.Flac => "FLAC",
+        ExportAudioFormat.Aac => "AAC (M4A)",
+        _ => format.ToString(),
+    };
+
+    public static string Describe(ExportAudioFormat format) => format switch
+    {
+        ExportAudioFormat.Wav => "Uncompressed 16-bit PCM, 48 kHz stereo",
+        ExportAudioFormat.Wav24 => "Uncompressed 24-bit PCM, 48 kHz stereo",
+        ExportAudioFormat.Mp3 => "Compressed, plays everywhere (48 kHz stereo)",
+        ExportAudioFormat.Flac => "Lossless compressed, 24-bit, 48 kHz stereo",
+        ExportAudioFormat.Aac => "Compressed M4A, small files (48 kHz stereo)",
+        _ => string.Empty,
+    };
+
+    public static string SummaryDetail(ExportAudioFormat format, int audioBitrateKbps)
+    {
+        int bitrate = Math.Clamp(audioBitrateKbps, 64, 512);
+        return format switch
+        {
+            ExportAudioFormat.Wav => "48 kHz stereo, 16-bit PCM",
+            ExportAudioFormat.Wav24 => "48 kHz stereo, 24-bit PCM",
+            ExportAudioFormat.Flac => "48 kHz stereo, 24-bit lossless",
+            ExportAudioFormat.Mp3 or ExportAudioFormat.Aac => $"48 kHz stereo, {bitrate} kbps",
+            _ => "48 kHz stereo",
+        };
+    }
+
+    public static bool HasBitrate(ExportAudioFormat format) => format is ExportAudioFormat.Mp3 or ExportAudioFormat.Aac;
+
+    public static bool NeedsFfmpeg(ExportAudioFormat format) => format is ExportAudioFormat.Mp3 or ExportAudioFormat.Flac or ExportAudioFormat.Aac;
+
+    public static long EstimateBytes(ExportAudioFormat format, int frameCount, double fps, int audioBitrateKbps)
+    {
+        double seconds = Math.Max(0, frameCount) / Math.Max(1.0, fps);
+        return format switch
+        {
+            ExportAudioFormat.Wav => (long)(48000.0 * 2 * 2 * seconds) + 44,
+            ExportAudioFormat.Wav24 => (long)(48000.0 * 2 * 3 * seconds) + 44,
+            ExportAudioFormat.Flac => (long)(48000.0 * 2 * 3 * 0.55 * seconds),
+            _ => (long)(Math.Clamp(audioBitrateKbps, 64, 512) * 1000.0 / 8 * seconds),
+        };
+    }
+
+    public static List<string> Arguments(ExportAudioFormat format, string wavInputPath, string outputPath, int audioBitrateKbps)
+    {
+        int bitrate = Math.Clamp(audioBitrateKbps, 64, 512);
+        List<string> a = ["-hide_banner", "-loglevel", "error", "-nostats", "-y", "-i", wavInputPath, "-vn"];
+        switch (format)
+        {
+            case ExportAudioFormat.Mp3:
+                a.AddRange(["-c:a", "libmp3lame", "-b:a", $"{bitrate}k"]);
+                break;
+            case ExportAudioFormat.Flac:
+                a.AddRange(["-c:a", "flac"]);
+                break;
+            case ExportAudioFormat.Aac:
+                a.AddRange(["-c:a", "aac", "-b:a", $"{bitrate}k", "-movflags", "+faststart"]);
+                break;
+        }
         a.Add(outputPath);
         return a;
     }

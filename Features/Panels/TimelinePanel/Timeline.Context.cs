@@ -19,7 +19,7 @@ public sealed class TimelineContext : ISingleton<TimelineContext>
 
     private TimelineContext() { }
 
-    /// <summary>Raised after SelectedTool, SelectType or IsSnapping changed.</summary>
+    /// <summary>Raised after SelectedTool, SelectType, IsSnapping or SelectionFollowsPlayhead changed.</summary>
     public event Action? Changed;
 
     // ---- what everything acts on (set once by whoever creates / opens it; no event) ----
@@ -75,6 +75,7 @@ public sealed class TimelineContext : ISingleton<TimelineContext>
     private TimelineTool _selectedTool = TimelineTool.Selection;
     private TimelineSelectType _selectType = TimelineSelectType.FullClip;
     private bool _isSnapping = true;
+    private bool _selectionFollowsPlayhead;
 
     /// <summary>The active tool (selection, razor, slip ...).</summary>
     public TimelineTool SelectedTool
@@ -111,6 +112,19 @@ public sealed class TimelineContext : ISingleton<TimelineContext>
             if (_isSnapping == value)
                 return;
             _isSnapping = value;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Whether moving the playhead (when not playing) automatically selects the clip underneath it.</summary>
+    public bool SelectionFollowsPlayhead
+    {
+        get => _selectionFollowsPlayhead;
+        set
+        {
+            if (_selectionFollowsPlayhead == value)
+                return;
+            _selectionFollowsPlayhead = value;
             Changed?.Invoke();
         }
     }

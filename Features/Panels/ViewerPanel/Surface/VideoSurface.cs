@@ -1038,6 +1038,7 @@ public sealed class VideoSurface : NativeControlHost
         if (!OperatingSystem.IsLinux() || _hwnd == IntPtr.Zero)
             return;
 
+        SparkyEdit.Features.LinuxX11.SyncControlHost(this, _hwnd, force: true);
         UpdateLinuxCachedSize(authoritative: true); // the settle pass exists to catch a window that is not where we think it is: ask the server
         RenderThread.Post(() =>
         {

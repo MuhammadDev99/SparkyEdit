@@ -51,6 +51,7 @@ public static class TimelineFuzzSelfTest
         {
             RunEdgeCaseTests(tempDir);
             RunArrangeTests(tempDir);
+            RunSelectAtPlayheadTests(tempDir);
 
             int[] seeds = explicitSeed.HasValue ? [explicitSeed.Value] : [1, 2, 3, 4, 5];
             foreach (int seed in seeds)
@@ -115,6 +116,73 @@ public static class TimelineFuzzSelfTest
         Clip? restored = tl.Clips.FirstOrDefault();
         Check("undo delete restores same clip instance and id", ReferenceEquals(restored, c) && restored?.Id == addedId);
         Check("undo delete restores DTO state", CanonicalJson(SnapshotNormalized(emptyPath)) == beforeDeleteJson);
+    }
+
+    private static void RunSelectAtPlayheadTests(string tempDir)
+    {
+        ImageAsset img = NewImageAsset(tempDir, "follow.png");
+        ResetProject(img);
+        Timeline tl = TimelineEditor.Timeline.GetActive();
+
+        Clip a0 = MakeClip(img, trackIndex: 0, start: 0, duration: 50);
+        Clip b0 = MakeClip(img, trackIndex: 0, start: 50, duration: 50);
+        Clip top1 = MakeClip(img, trackIndex: 1, start: 20, duration: 40);
+        Clip linked0 = MakeClip(img, trackIndex: 0, start: 120, duration: 40);
+        Clip linked1 = MakeClip(img, trackIndex: 1, start: 120, duration: 40);
+        linked0.LinkId = 777;
+        linked1.LinkId = 777;
+        TimelineEditor.Clips.Add([a0, b0, top1, linked0, linked1]);
+        TimelineEditor.History.Clear();
+
+        // 1. Selects topmost targeted unlocked clip covering playhead
+        TimelineEditor.Timeline.SetPlayhead(30);
+        Check("SelectAtPlayhead changes selection at 30", TimelineEditor.Clips.SelectAtPlayhead());
+        IReadOnlyList<Clip> sel = TimelineEditor.Clips.GetSelected();
+        Check("SelectAtPlayhead picks top clip at 30", sel.Count == 1 && ReferenceEquals(sel[0], top1));
+
+        // 2. No-op when called again at another frame on the same clip
+        TimelineEditor.Timeline.SetPlayhead(35);
+        Check("SelectAtPlayhead returns false when same clip", !TimelineEditor.Clips.SelectAtPlayhead());
+
+        // 3. Half-open boundary: at clipA.End == clipB.Start (50), selects b0 (top1 covers [20,60), so test at 100 or move)
+        TimelineEditor.Tracks.SetTargeted([tl.Tracks[1]], false);
+        TimelineEditor.Timeline.SetPlayhead(50);
+        Check("SelectAtPlayhead changes selection at boundary 50", TimelineEditor.Clips.SelectAtPlayhead());
+        sel = TimelineEditor.Clips.GetSelected();
+        Check("SelectAtPlayhead respects half-open boundary (picks b0, skips untargeted track)", sel.Count == 1 && ReferenceEquals(sel[0], b0));
+
+        // 4. Skips locked tracks
+        TimelineEditor.Tracks.SetTargeted([tl.Tracks[1]], true);
+        TimelineEditor.Tracks.SetLocked([tl.Tracks[1]], true);
+        TimelineEditor.Timeline.SetPlayhead(30);
+        Check("SelectAtPlayhead changes selection with locked top track", TimelineEditor.Clips.SelectAtPlayhead());
+        sel = TimelineEditor.Clips.GetSelected();
+        Check("SelectAtPlayhead skips locked top track and picks a0", sel.Count == 1 && ReferenceEquals(sel[0], a0));
+
+        // 5. Expands to linked clips (unlock track 1 first)
+        TimelineEditor.Tracks.SetLocked([tl.Tracks[1]], false);
+        TimelineEditor.Timeline.SetPlayhead(130);
+        Check("SelectAtPlayhead changes selection on linked clip", TimelineEditor.Clips.SelectAtPlayhead());
+        sel = TimelineEditor.Clips.GetSelected();
+        Check("SelectAtPlayhead expands to linked clips", sel.Count == 2 && sel.Contains(linked0) && sel.Contains(linked1));
+
+        // 6. Deselects when playhead is over a gap
+        TimelineEditor.Timeline.SetPlayhead(110);
+        Check("SelectAtPlayhead deselects over gap", TimelineEditor.Clips.SelectAtPlayhead());
+        Check("SelectAtPlayhead leaves nothing selected over gap", TimelineEditor.Clips.GetSelected().Count == 0);
+
+        // 7. No undo entry created by SelectAtPlayhead
+        TimelineEditor.History.Clear();
+        TimelineEditor.Timeline.SetPlayhead(130);
+        Check("SelectAtPlayhead selects linked clip again", TimelineEditor.Clips.SelectAtPlayhead());
+        Check("SelectAtPlayhead creates no undo history", !TimelineEditor.History.CanUndo());
+
+        // 8. Explicit frame override selects without moving playhead
+        int playheadBefore = tl.PlayheadPosition;
+        Check("SelectAtPlayhead(30) changes selection", TimelineEditor.Clips.SelectAtPlayhead(30));
+        sel = TimelineEditor.Clips.GetSelected();
+        Check("SelectAtPlayhead(30) picks top1 without moving playhead",
+            sel.Count == 1 && ReferenceEquals(sel[0], top1) && tl.PlayheadPosition == playheadBefore);
     }
 
     private static void RunArrangeTests(string tempDir)

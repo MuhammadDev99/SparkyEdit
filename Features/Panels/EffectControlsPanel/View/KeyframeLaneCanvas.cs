@@ -209,6 +209,15 @@ internal sealed partial class KeyframeLaneCanvas : NativeControlHost
         Invalidate();
     }
 
+    /// <summary>Lightweight playhead-only update (e.g. while scrubbing the main timeline): moves the playhead line without rebuilding rows.</summary>
+    public void SetPlayhead(int playheadLocal)
+    {
+        if (_s.Playhead == playheadLocal)
+            return;
+        _s.Playhead = playheadLocal;
+        Invalidate();
+    }
+
     /// <summary>
     /// The lanes use the clips timeline's zoom (pixels per frame, exactly). They scroll only when the user does; the playhead is not kept in the middle.
     /// <paramref name="rangeMin"/> / <paramref name="rangeMax"/> = the first / last clip-local frame the timeline can show.

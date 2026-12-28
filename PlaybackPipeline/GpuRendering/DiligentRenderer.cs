@@ -56,6 +56,7 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     private static bool s_pairEntryPoint = true;       // SR_SetLastDrawPairTransition (pair transitions, Stage 03); false with an older SceneRenderer.dll: a pair transition then plays without its effect, see MarkPairTransition
     private static bool s_stampEntryPoint = true;    // SR_SetLastDrawDepth (the depth of an isolated object after its effects, for the depth of field); false with an older SceneRenderer.dll
     private static bool s_blendEntryPoint = true;    // SR_SetLastDrawBlend (Opacity > Blend Mode); false with an older SceneRenderer.dll: the layer is drawn Normal
+    private static bool s_drawFlagsEntryPoint = true; // SR_SetLastDrawFlags (Vulkan video layer flags: alpha, 3D depth, soft depth)
     private static bool s_trackMatteEntryPoint = true; // SR_SetLastDrawTrackMatte (Opacity > Track Matte)
     private static bool s_cropEntryPoint = true;    // SR_SetLastDrawCrop (Crop on a 3D object cuts its geometry); false with an older SceneRenderer.dll
     private static bool s_unlitEntryPoint = true; // SR_SetLastDrawUnlit (Material > Unlit); false with an older SceneRenderer.dll
@@ -3056,9 +3057,12 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
             // Linux Vulkan: decoded video frame holds CPU pixels (NV12, I420, or BGRA) in pic.Texture (SharedId != 0)
             if (_vulkan && pic.SharedId != 0)
             {
-                AddVulkanLayer(i, pic, (float*)&model, opacity);
-                MarkFlat(items[i].Layer);
-                MarkDepthGrid(items[i]);
+                int flags = (pic.HasAlpha ? 1 : 0) | (items[i].Layer.InScene3D ? 2 | SoftEdgeFlag(items[i].Layer) : 0);
+                if (AddVulkanLayer(i, pic, (float*)&model, opacity, flags))
+                {
+                    MarkFlat(items[i].Layer);
+                    MarkDepthGrid(items[i]);
+                }
                 continue;
             }
 
@@ -3598,9 +3602,12 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
             Matrix4x4 model = items[i].Layer.DrawModel;
             if (_vulkan && pic.SharedId != 0)
             {
-                AddVulkanLayer(i, pic, (float*)&model, items[i].Layer.Opacity);
-                MarkEffects(items[i].Layer);
-                MarkDepthGrid(items[i]);
+                int flags = (pic.HasAlpha ? 1 : 0) | 2 | SoftEdgeFlag(items[i].Layer);
+                if (AddVulkanLayer(i, pic, (float*)&model, items[i].Layer.Opacity, flags))
+                {
+                    MarkEffects(items[i].Layer);
+                    MarkDepthGrid(items[i]);
+                }
                 continue;
             }
             if (_d3d12 && pic.SharedId != 0)
@@ -3919,14 +3926,15 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
     }
 
     /// <summary>Uploads a decoded video frame to Vulkan, or reuses the slot's existing GPU texture on a redraw of the same frame. A VRAM picture (<see cref="LayerPicture.Dev"/>) is copied GPU to GPU.</summary>
-    private void AddVulkanLayer(int slot, LayerPicture pic, float* model, float opacity)
+    private bool AddVulkanLayer(int slot, LayerPicture pic, float* model, float opacity, int flags)
     {
         var key = (pic.SharedId, pic.Width, pic.Height, pic.Layout);
         if (slot >= 0 && slot < _vulkanSlotCache.Length
             && _vulkanSlotCache[slot] == key
             && SR_AddLayerReuse(_handle, slot, pic.Width, pic.Height, pic.Layout, model, opacity) != 0)
         {
-            return;
+            ApplyDrawFlags(flags);
+            return true;
         }
         if (pic.Dev is { } dev)
         {
@@ -3937,15 +3945,33 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
                 if (slot >= 0 && slot < _vulkanSlotCache.Length)
                     _vulkanSlotCache[slot] = default;
                 SparkyLogger.Log("Zero-copy video import failed: switching to host copies.", "Renderer");
-                return;
+                return false;
             }
         }
         else
         {
-            SR_AddLayer(_handle, slot, pic.Texture, pic.Width, pic.Height, pic.Layout, model, opacity);
+            if (SR_AddLayer(_handle, slot, pic.Texture, pic.Width, pic.Height, pic.Layout, model, opacity) == 0)
+                return false;
         }
         if (slot >= 0 && slot < _vulkanSlotCache.Length)
             _vulkanSlotCache[slot] = key;
+        ApplyDrawFlags(flags);
+        return true;
+    }
+
+    private void ApplyDrawFlags(int flags)
+    {
+        if (flags == 0 || !s_drawFlagsEntryPoint)
+            return;
+        try
+        {
+            SR_SetLastDrawFlags(_handle, flags);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            s_drawFlagsEntryPoint = false;
+            SparkyLogger.Log("3D Vulkan video depth needs a rebuilt SceneRenderer (python BuildDlls.py --only renderer).", "Renderer");
+        }
     }
 
     /// <summary>
@@ -4126,6 +4152,9 @@ public sealed unsafe partial class DiligentRenderer : IPreviewRenderer
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetLastDrawBlend(IntPtr renderer, int mode);
+
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SR_SetLastDrawFlags(IntPtr renderer, int flags);
 
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SR_SetLastDrawTrackMatte(IntPtr renderer, int matteRole, int matteMode);

@@ -1,0 +1,22 @@
+{
+  "id": "velocityflash",
+  "name": "Velocity Glow Flash",
+  "description": "Iconic TikTok velocity edit cut flash: blown-out white-core highlight bloom, exposure boost, subtle horizontal RGB chromatic kick, and creamy filmic highlight rolloff. Keyframe Flash Exposure and Glow Intensity at scene cuts for clean velocity hits.",
+  "category": "Viral",
+  "shader": "velocityflash.hlsl",
+  "passes": [
+    { "name": "bright", "entry": "Bright", "scale": 0.5,   "input": "source", "format": "r11g11b10f" },
+    { "name": "down1",  "entry": "Down",   "scale": 0.25,  "input": "bright", "format": "r11g11b10f" },
+    { "name": "down2",  "entry": "Down",   "scale": 0.125, "input": "down1",  "format": "r11g11b10f" },
+    { "name": "up1",    "entry": "Up",     "scale": 0.25,  "input": "down2",  "extra": ["down1"], "format": "r11g11b10f" },
+    { "name": "final",  "entry": "Final",  "scale": 1.0,   "input": "source", "extra": ["bright", "up1"] }
+  ],
+  "params": [
+    { "name": "Flash Exposure", "default": 45, "min": 0,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Glow Intensity", "default": 85, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Glow Radius",    "default": 65, "min": 15, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "RGB Kick",       "default": 30, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Threshold",      "default": 35, "min": 0,  "max": 90,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",       "default": 25, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "id": "cyberpunkcc",
+  "name": "Neon Cyberpunk CC",
+  "description": "Viral night drive, car edit, and cyberpunk TikTok CC: electric cyan/indigo shadows, hot magenta highlights, dual-scale Karis-weighted neon bloom on headlights and bright surfaces, and glossy punchy contrast. Drop on an Adjustment Layer or clip.",
+  "category": "Viral",
+  "shader": "cyberpunkcc.hlsl",
+  "passes": [
+    { "name": "bright", "entry": "Bright", "scale": 0.5,   "input": "source", "format": "r11g11b10f" },
+    { "name": "down1",  "entry": "Down",   "scale": 0.25,  "input": "bright", "format": "r11g11b10f" },
+    { "name": "down2",  "entry": "Down",   "scale": 0.125, "input": "down1",  "format": "r11g11b10f" },
+    { "name": "up1",    "entry": "Up",     "scale": 0.25,  "input": "down2",  "extra": ["down1"], "format": "r11g11b10f" },
+    { "name": "final",  "entry": "Final",  "scale": 1.0,   "input": "source", "extra": ["bright", "up1"] }
+  ],
+  "params": [
+    { "name": "Neon Glow",       "default": 80,  "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Glow Radius",     "default": 65,  "min": 15, "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Cyan Shadows",    "default": 65,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Pink Highlights", "default": 60,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",        "default": 40,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Saturation",      "default": 125, "min": 0,  "max": 200, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

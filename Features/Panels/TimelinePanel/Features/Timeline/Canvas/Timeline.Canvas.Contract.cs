@@ -140,6 +140,36 @@ public static class FilmstripExtensions
     }
 }
 
+/// <summary>Shared mapping and formatting for the draggable audio clip volume line on the timeline canvas.</summary>
+public static class AudioClipVolumeLine
+{
+    public const float HeaderHeightLogical = 18f;
+    public const float BodyPadLogical = 2f;
+    public const float MinBodyHeightLogical = 14f;
+
+    /// <summary>Maps dB (+15 .. 0 .. -60) to normalized Y inside the waveform body (0 = top / +15 dB, 0.25 = 0 dB, 1 = bottom / -60 dB).</summary>
+    public static float NormFromDb(double db)
+    {
+        if (db >= 0.0)
+            return 0.25f * (1f - Math.Clamp((float)(db / 15.0), 0f, 1f));
+        return 0.25f + 0.75f * Math.Clamp((float)(-db / 60.0), 0f, 1f);
+    }
+
+    /// <summary>Inverse of <see cref="NormFromDb"/>; values at the very bottom snap to silence (-96 dB).</summary>
+    public static double DbFromNorm(float norm)
+    {
+        norm = Math.Clamp(norm, 0f, 1f);
+        if (norm >= 0.995f)
+            return -96.0;
+        if (norm <= 0.25f)
+            return (1.0 - norm / 0.25) * 15.0;
+        return -((norm - 0.25) / 0.75) * 60.0;
+    }
+
+    public static string FormatDb(double db) =>
+        db <= -95.5 ? "-∞ dB" : db > 0.0 ? $"+{db:F1} dB" : $"{db:F1} dB";
+}
+
 public class ClipViewState
 {
     public required Clip Model { get; init; }
@@ -178,6 +208,10 @@ public class ClipViewState
     public int TrackIndexPreview { get; set; } = 0;
     public bool IsDragging { get; set; } = false;
     public bool IsResizing { get; set; } = false;
+    /// <summary>Live clip Volume (dB) while dragging the timeline volume line. Null = read from model.</summary>
+    public float? VolumeDbPreview { get; set; } = null;
+    /// <summary>True when hovering or dragging the timeline volume line of this audio clip.</summary>
+    public bool IsVolumeLineHot { get; set; } = false;
 
     /// <summary>
     /// Alt-drag: the clip stays where it is (drawn normally) and only a ghost follows the pointer; the release
@@ -349,6 +383,7 @@ public class TimelineViewState
 
     /// <summary>When true, stereo waveforms are drawn as one combined lane (loudest of L/R) instead of two.</summary>
     public bool CombineWaveformChannels { get; set; } = false;
+    public bool ShowAudioLoudness { get; set; } = true;
 }
 
 // =========================================================================

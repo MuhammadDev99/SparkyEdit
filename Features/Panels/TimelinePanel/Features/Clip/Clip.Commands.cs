@@ -336,6 +336,34 @@ public class ClipCommands : IClipCommands, ISingleton<ClipCommands>
         Run("Could not paste attributes", "Paste Attributes", TimelineEditor.Timeline.PasteAttributes);
     }
 
+    bool IClipCommands.CanRemoveAttributes() => TimelineEditor.Timeline.CanRemoveAttributes();
+
+    async void IClipCommands.RemoveAttributes()
+    {
+        IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
+        if (selected.Count == 0 || !TimelineEditor.Timeline.CanRemoveAttributes())
+        {
+            Playhead.Buzz();
+            return;
+        }
+
+        RemoveAttributesOptions? options;
+        try
+        {
+            options = await RemoveAttributesWindow.Instance.Choose(selected);
+        }
+        catch (Exception ex)
+        {
+            CommandFailure.Report("Could not open remove attributes", ex);
+            return;
+        }
+
+        if (options == null)
+            return;
+
+        Run("Could not remove attributes", "Remove Attributes", () => TimelineEditor.Timeline.RemoveAttributes(options));
+    }
+
     void IClipCommands.Relink()
     {
         throw new System.NotImplementedException();

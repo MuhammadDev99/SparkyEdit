@@ -1,0 +1,21 @@
+{
+  "id": "astralsoul",
+  "name": "Astral Soul Out",
+  "description": "Viral CapCut Astral / Soul Out spirit effect: creates a rising, expanding translucent glowing ghost echo drifting upward from the subject with subtle animated wave warp and customizable aura color. Drop on a clip or Adjustment Layer for dramatic exits and transitions.",
+  "category": "Viral",
+  "shader": "astralsoul.hlsl",
+  "passes": [
+    { "name": "blur_d1", "entry": "Down",  "scale": 0.5,  "input": "source",  "format": "r11g11b10f" },
+    { "name": "blur_d2", "entry": "Down",  "scale": 0.25, "input": "blur_d1", "format": "r11g11b10f" },
+    { "name": "blur_up", "entry": "Up",    "scale": 0.5,  "input": "blur_d2", "extra": ["blur_d1"], "format": "r11g11b10f" },
+    { "name": "final",   "entry": "Final", "scale": 1.0,  "input": "source",  "extra": ["blur_up"] }
+  ],
+  "params": [
+    { "name": "Ghost Opacity", "default": 65,  "min": 0,   "max": 100, "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Ghost Scale",   "default": 18,  "min": 0,   "max": 60,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Rise Amount",   "default": 10,  "min": -30, "max": 30,  "step": 1,   "unit": "%", "decimals": 0 },
+    { "name": "Wave Speed",    "default": 1.5, "min": 0,   "max": 5,   "step": 0.1, "decimals": 1 },
+    { "name": "Aura Color",    "type": "color", "default": [0.80, 0.95, 1.0, 1.0] },
+    { "name": "Ghost Glow",    "default": 55,  "min": 0,   "max": 150, "step": 1,   "unit": "%", "decimals": 0 }
+  ]
+}

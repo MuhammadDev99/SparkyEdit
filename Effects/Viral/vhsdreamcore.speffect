@@ -1,0 +1,22 @@
+{
+  "id": "vhsdreamcore",
+  "name": "VHS Dreamcore",
+  "description": "Viral dreamcore, liminal space, and 2000s camcorder look: warm hazy Pro-Mist bloom, blurred horizontally shifted VHS chroma bleed keeping luma sharp, subtle analog tracking wobble, faint scanlines, nostalgic warm-magenta grade, and fine film grain.",
+  "category": "Viral",
+  "shader": "vhsdreamcore.hlsl",
+  "passes": [
+    { "name": "glow_d1",     "entry": "GlowD1",     "scale": 0.5,  "input": "source",  "format": "r11g11b10f" },
+    { "name": "glow_d2",     "entry": "Down",       "scale": 0.25, "input": "glow_d1", "format": "r11g11b10f" },
+    { "name": "glow_up",     "entry": "Up",         "scale": 0.5,  "input": "glow_d2", "extra": ["glow_d1"], "format": "r11g11b10f" },
+    { "name": "chroma_blur", "entry": "ChromaBlur", "scale": 0.5,  "input": "source" },
+    { "name": "final",       "entry": "Final",      "scale": 1.0,  "input": "source",  "extra": ["glow_up", "chroma_blur"] }
+  ],
+  "params": [
+    { "name": "Dream Glow",   "default": 65, "min": 0,   "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Chroma Bleed", "default": 55, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Tape Wobble",  "default": 25, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Scanlines",    "default": 25, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Grain",        "default": 30, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Warmth",       "default": 40, "min": -50, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

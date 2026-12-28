@@ -2,7 +2,7 @@
 
 ## Native/AudioRT/
 - `ArtCompat.h` (109) types float2, dim3, cudaDeviceProp, V3 - ArtCompat.h - one set of macros so AudioRT.cu is real CUDA when built by nvcc, and plain C++ when built with -DART_CPU_TEST (Tests\art_cpu_test.cpp runs the very same kernels on the CPU, one "thread" after the other, to 
-- `AudioRT.cu` (2127) types Tri, BB, I2, Tap, SceneView - AudioRT.cu - ray traced spatial audio on the GPU.
+- `AudioRT.cu` (2127) 15 exports; types Tri, BB, I2, Tap, SceneView - AudioRT.cu - ray traced spatial audio on the GPU.
 - `AudioRT.h` (146) 15 exports - AudioRT.h - flat C API of AudioRT.dll: ray traced spatial audio on the GPU (CUDA).
 
 ## Native/AudioRT/Tests/

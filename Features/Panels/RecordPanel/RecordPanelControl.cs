@@ -52,6 +52,9 @@ public sealed class RecordPanelControl : Grid, IPanelShortcutHandler
     private readonly StackPanel _waveTools = new() { Orientation = Orientation.Horizontal, Spacing = 8, IsVisible = false };
     private readonly ComboBox _keepBox = RecordStyle.Combo(new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch });
     private readonly TextBox _nameBox = RecordStyle.Text(new TextBox());
+    private readonly Slider _gainSlider = new() { Minimum = -12, Maximum = 12, Value = 0, TickFrequency = 0.5, IsSnapToTickEnabled = true, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBlock _gainValue = new() { Text = "0.0 dB", FontSize = 11, Foreground = ThemeColors.Neutral[11], VerticalAlignment = VerticalAlignment.Center, MinWidth = 46, TextAlignment = TextAlignment.Right };
+    private readonly CheckBox _normalizeBox = new() { Content = "Normalize to -1 dB", FontSize = 12, Foreground = ThemeColors.Neutral[13] };
     private readonly ActionButton _addButton = new(RecordIcons.Plus, "Add to assets", ButtonKind.Accent);
     private readonly ActionButton _discardButton = new(RecordIcons.Trash, "Discard", ButtonKind.Normal);
     private readonly TextBlock _hint = new() { FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = ThemeColors.Neutral[10] };
@@ -120,6 +123,19 @@ public sealed class RecordPanelControl : Grid, IPanelShortcutHandler
         _review.Children.Add(_keepBox);
         _review.Children.Add(Heading("Name"));
         _review.Children.Add(_nameBox);
+        _review.Children.Add(Heading("Gain"));
+        var gainRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        SetColumn(_gainSlider, 0);
+        SetColumn(_gainValue, 1);
+        gainRow.Children.Add(_gainSlider);
+        gainRow.Children.Add(_gainValue);
+        _review.Children.Add(gainRow);
+        _review.Children.Add(_normalizeBox);
+        _gainSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == RangeBase.ValueProperty)
+                _gainValue.Text = _gainSlider.Value > 0.05 ? $"+{_gainSlider.Value:0.0} dB" : $"{_gainSlider.Value:0.0} dB";
+        };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0) };
         _addButton.Height = 34;
         _discardButton.Height = 34;
@@ -616,6 +632,8 @@ public sealed class RecordPanelControl : Grid, IPanelShortcutHandler
 
         ChannelChoice choice = CurrentChoice();
         long frames = _recorder.Frames;
+        double gainDb = _gainSlider.Value;
+        bool normalize = _normalizeBox.IsChecked == true;
 
         _playback?.Pause();
         SetPlayButton(false);
@@ -627,7 +645,7 @@ public sealed class RecordPanelControl : Grid, IPanelShortcutHandler
         {
             string wav = UniquePath(RecordingsFolder(), SparkyPaths.SanitizeName(_nameBox.Text));
             Directory.CreateDirectory(Path.GetDirectoryName(wav)!);
-            await Task.Run(() => _recorder.WriteSelection(wav, choice, 0, frames, 0.0, false));
+            await Task.Run(() => _recorder.WriteSelection(wav, choice, 0, frames, gainDb, normalize));
 
             AssetsResult result = await AssetCore.Instance.LoadMediaAsync([wav]);
             bool added = result.Audios.Count > 0;
@@ -661,6 +679,8 @@ public sealed class RecordPanelControl : Grid, IPanelShortcutHandler
         ReleasePlayer();
         _wave.Clear();
         _recorder.DiscardTake();
+        _gainSlider.Value = 0;
+        _normalizeBox.IsChecked = false;
         SetPhase(Phase.Idle);
     }
 

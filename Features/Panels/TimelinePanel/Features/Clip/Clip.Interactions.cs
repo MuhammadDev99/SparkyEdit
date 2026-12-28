@@ -61,9 +61,90 @@ public class ClipInteractions : IInputListener, ISingleton<ClipInteractions>
     private Timeline? _timeline;
     private DispatcherTimer? _autoScrollTimer;
 
+    // ---- Volume rubberband line hover & drag state ----
+    private ClipViewState? _hoveredVolView;
+    private bool _volDragActive;
+    private Clip? _volClip;
+    private ClipViewState? _volView;
+    private float _volBodyTopY;
+    private float _volBodyHeight;
+    private double _volCurrentDb;
+    private double _volStartDb;
+
     // =====================================================================
     // IInputListener
     // =====================================================================
+
+    public void Hover(InputPhase phase, InputContext ctx)
+    {
+        if (phase != InputPhase.Update || _volDragActive || _active || _pending)
+            return;
+
+        ClipViewState? nextHot = null;
+        if (TimelineContext.Instance.SelectedTool == TimelineTool.Selection
+            && TimelineContext.Instance.SelectType == TimelineSelectType.FullClip
+            && TimelineContext.Instance.ActiveCanvas is { } canvas
+            && TimelineInput.TryGetCanvasLocalPoint(ctx, out Point p))
+        {
+            var hit = canvas.HitTest((float)p.X, (float)p.Y);
+            if (hit.TargetType == CanvasHitTargetType.ClipBody && hit.Clip is { } clip
+                && TryHitVolumeLine(canvas, clip, p, out _, out _, out _)
+                && ClipSync.Instance.TryGetView(clip, out var v))
+            {
+                nextHot = v;
+            }
+        }
+
+        if (!ReferenceEquals(nextHot, _hoveredVolView))
+        {
+            if (_hoveredVolView != null)
+                _hoveredVolView.IsVolumeLineHot = false;
+            _hoveredVolView = nextHot;
+            if (_hoveredVolView != null)
+                _hoveredVolView.IsVolumeLineHot = true;
+            TimelineContext.Instance.ActiveCanvas?.Invalidate();
+        }
+    }
+
+    private static bool TryHitVolumeLine(ITimelineCanvas canvas, Clip clip, Point localPt, out float bodyTopY, out float bodyHeight, out double currentDb)
+    {
+        bodyTopY = 0f;
+        bodyHeight = 0f;
+        currentDb = 0.0;
+        if (!canvas.State.ShowAudioLoudness)
+            return false;
+        if (clip.Type != ClipType.Audio || clip.Track == null || clip.Track.IsLocked)
+            return false;
+        if (ClipEffects.IsAnimated(clip.Effects, EffectRegistry.Volume.Ref, "level"))
+            return false;
+
+        float trackH = (float)Config.DefaultTrackHeight;
+        var tracks = canvas.State.Tracks;
+        for (int i = 0; i < tracks.Count; i++)
+        {
+            if (ReferenceEquals(tracks[i].Model, clip.Track))
+            {
+                trackH = (float)tracks[i].Height;
+                break;
+            }
+        }
+        if (trackH <= 0f)
+            return false;
+
+        float trackTopY = canvas.TrackIndexToLocalY(clip.Track.Index);
+        float clipH = Math.Clamp(trackH * 0.88f, AudioClipVolumeLine.HeaderHeightLogical, trackH);
+        float clipTopY = trackTopY + (trackH - clipH) * 0.5f;
+        bodyTopY = clipTopY + AudioClipVolumeLine.HeaderHeightLogical;
+        bodyHeight = clipH - AudioClipVolumeLine.HeaderHeightLogical;
+        if (bodyHeight < AudioClipVolumeLine.MinBodyHeightLogical)
+            return false;
+
+        currentDb = ClipEffects.Get(clip.Effects, EffectRegistry.Volume.Ref, "level", 0).X;
+        float totalDb = Math.Clamp((float)currentDb + clip.Track.AudioGainDb, -96f, 24f);
+        float lineY = bodyTopY + AudioClipVolumeLine.BodyPadLogical
+            + AudioClipVolumeLine.NormFromDb(totalDb) * (bodyHeight - 2f * AudioClipVolumeLine.BodyPadLogical);
+        return Math.Abs(localPt.Y - lineY) <= 5.0;
+    }
 
     public void Drag(InputPhase phase, InputContext ctx)
     {
@@ -219,6 +300,33 @@ public class ClipInteractions : IInputListener, ISingleton<ClipInteractions>
         if (clip.Track.IsLocked)
             return;
 
+        if (canvas.State.CanEditClips && TryHitVolumeLine(canvas, clip, p, out float bodyTopY, out float bodyHeight, out double curDb))
+        {
+            if (clip.SelectType == ClipSelectType.None)
+                SelectOnly(clip);
+
+            _volDragActive = true;
+            _volClip = clip;
+            _volBodyTopY = bodyTopY;
+            _volBodyHeight = bodyHeight;
+            _volCurrentDb = curDb;
+            _volStartDb = curDb;
+            if (ClipSync.Instance.TryGetView(clip, out var vv))
+            {
+                _volView = vv;
+                vv.VolumeDbPreview = (float)curDb;
+                vv.IsVolumeLineHot = true;
+            }
+            if (_hoveredVolView != null && !ReferenceEquals(_hoveredVolView, _volView))
+            {
+                _hoveredVolView.IsVolumeLineHot = false;
+                _hoveredVolView = null;
+            }
+            InputDispatcher.Instance.CaptureDrag(this);
+            canvas.Invalidate();
+            return;
+        }
+
         bool shift = ctx.Modifiers.HasFlag(Modifiers.Shift);
         bool ctrl = ctx.Modifiers.HasFlag(Modifiers.Ctrl);
 
@@ -345,6 +453,30 @@ public class ClipInteractions : IInputListener, ISingleton<ClipInteractions>
 
     private void Update(InputContext ctx)
     {
+        if (_volDragActive)
+        {
+            if (TimelineContext.Instance.ActiveCanvas is not { } vCanvas || !TimelineInput.TryGetCanvasPointUnchecked(ctx, out Point vRaw))
+                return;
+            if (_volClip == null)
+                return;
+
+            float areaH = Math.Max(1f, _volBodyHeight - 2f * AudioClipVolumeLine.BodyPadLogical);
+            float norm = (float)((vRaw.Y - (_volBodyTopY + AudioClipVolumeLine.BodyPadLogical)) / areaH);
+            double totalDb = AudioClipVolumeLine.DbFromNorm(norm);
+            double clipDb = totalDb <= -95.5 ? -96.0 : totalDb - (_volClip.Track?.AudioGainDb ?? 0f);
+            if (!ctx.Modifiers.HasFlag(Modifiers.Shift) && Math.Abs(clipDb) <= 0.6)
+                clipDb = 0.0;
+            clipDb = Math.Clamp(Math.Round(clipDb, 1), -96.0, 15.0);
+            _volCurrentDb = clipDb;
+            if (_volView != null)
+            {
+                _volView.VolumeDbPreview = (float)clipDb;
+                _volView.IsVolumeLineHot = true;
+            }
+            vCanvas.Invalidate();
+            return;
+        }
+
         if (!_pending && !_active)
             return;
 
@@ -581,6 +713,28 @@ public class ClipInteractions : IInputListener, ISingleton<ClipInteractions>
     {
         var canvas = TimelineContext.Instance.ActiveCanvas;
 
+        if (_volDragActive)
+        {
+            Clip? vClip = _volClip;
+            double finalDb = _volCurrentDb;
+            double startDb = _volStartDb;
+            if (_volView != null)
+            {
+                _volView.VolumeDbPreview = null;
+                _volView.IsVolumeLineHot = false;
+            }
+            _volDragActive = false;
+            _volClip = null;
+            _volView = null;
+            _hoveredVolView = null;
+
+            if (vClip != null && Math.Abs(finalDb - startDb) >= 0.05)
+                TimelineEditor.Effects.SetParam([vClip], EffectRegistry.Volume.Ref, "level", new ParamValue(finalDb), Components.X, 0);
+
+            canvas?.Invalidate();
+            return;
+        }
+
         if (_active)
         {
             // Honour the release position (it may differ from the last move event)
@@ -615,6 +769,21 @@ public class ClipInteractions : IInputListener, ISingleton<ClipInteractions>
 
     private void Cancel()
     {
+        if (_volDragActive)
+        {
+            if (_volView != null)
+            {
+                _volView.VolumeDbPreview = null;
+                _volView.IsVolumeLineHot = false;
+            }
+            _volDragActive = false;
+            _volClip = null;
+            _volView = null;
+            _hoveredVolView = null;
+            TimelineContext.Instance.ActiveCanvas?.Invalidate();
+            return;
+        }
+
         if (!_pending && !_active)
             return;
 

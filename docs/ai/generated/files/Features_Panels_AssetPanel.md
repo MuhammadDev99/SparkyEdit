@@ -57,7 +57,7 @@
 - `AssetPanelControl.Library.cs` (1068) AssetPanelControl - The LIBRARY side of the Assets panel.
 - `AssetPanelControl.LinkedFolders.cs` (793) AssetPanelControl - Linked disk folders inside the Assets panel's Library view: browse real OS folders (e.g.
 - `AssetPanelControl.cs` (2473) AssetPanelControl : UserControl - Phase 1: import through a file picker, grid of cards with live processing progress, search, type filter.
-- `AssetThumbnails.cs` (47) AssetThumbnails - Decodes poster / image files into small bitmaps off the UI thread and keeps them, so scrolling, filtering and rebuilding cards never decode the same file twice.
+- `AssetThumbnails.cs` (48) AssetThumbnails - Decodes poster / image files into small bitmaps off the UI thread and keeps them, so scrolling, filtering and rebuilding cards never decode the same file twice.
 - `FolderCard.cs` (493) FolderCard : Border - A folder in the Assets panel, drawn as a normal card (same size, corners, name and one-line summary as an AssetCard, and a list row in list view).
 - `LinkedAudioPreview.cs` (268)  - Lightweight click-to-preview audio player for SFX/audio files in linked Library folders.
 - `LinkedFileDrag.cs` (81) LinkedFileDrag - A drag of a file card from a linked Library disk folder onto the timeline.

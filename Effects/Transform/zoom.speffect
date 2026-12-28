@@ -1,0 +1,42 @@
+{
+  "id": "zoom",
+  "name": "Zoom",
+  "description": "Zooms in or out around an adjustable focal offset without shifting the frame out of bounds. Useful on adjustment layers to zoom into any part of the picture underneath.",
+  "category": "Transform",
+  "shader": "zoom.hlsl",
+  "params": [
+    {
+      "name": "Zoom",
+      "default": 100,
+      "min": 10,
+      "max": 1000,
+      "step": 1,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Offset X",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "step": 0.5,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Offset Y",
+      "default": 0,
+      "min": -100,
+      "max": 100,
+      "step": 0.5,
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "name": "Edge Mode",
+      "type": "dropdown",
+      "choices": ["Transparent", "Mirror", "Clamp", "Wrap"],
+      "default": 0
+    }
+  ]
+}

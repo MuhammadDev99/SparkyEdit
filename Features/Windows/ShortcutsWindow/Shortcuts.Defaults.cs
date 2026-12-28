@@ -98,6 +98,7 @@ internal static class ShortcutDefaults
             // Markers & View
             D(ShortcutAction.AddMarker, "Markers & View", "Add marker at playhead", K(Key.M)),
             D(ShortcutAction.ToggleSnapping, "Markers & View", "Snapping on / off", K(Key.S, Shift)),
+            D(ShortcutAction.ToggleSelectionFollowsPlayhead, "Markers & View", "Selection follows playhead on / off", K(Key.F, Shift)),
             D(ShortcutAction.ToggleSelectType, "Markers & View", "Next select type (clips, edges, gaps, cuts)", K(Key.T)),
             D(ShortcutAction.ZoomIn, "Markers & View", "Zoom in", K(Key.A)),
             D(ShortcutAction.ZoomOut, "Markers & View", "Zoom out", K(Key.D)),

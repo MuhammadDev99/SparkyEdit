@@ -1,0 +1,15 @@
+{
+  "id": "phonkimpact",
+  "name": "Phonk Bass Impact",
+  "description": "Viral phonk beat-drop hit: keyframeable or BPM-pulsed radial zoom punch, chromatic RGB edge split, 10-tap radial zoom blur, high-contrast exposure flash, and micro-shake. Set Auto BPM above 0 for automatic beat pulsing or leave at 0 to keyframe Impact on drops.",
+  "category": "Viral",
+  "shader": "phonkimpact.hlsl",
+  "params": [
+    { "name": "Impact",    "default": 60, "min": 0, "max": 100, "step": 1, "unit": "%",   "decimals": 0 },
+    { "name": "RGB Split", "default": 55, "min": 0, "max": 100, "step": 1, "unit": "%",   "decimals": 0 },
+    { "name": "Zoom Blur", "default": 45, "min": 0, "max": 100, "step": 1, "unit": "%",   "decimals": 0 },
+    { "name": "Flash",     "default": 35, "min": 0, "max": 100, "step": 1, "unit": "%",   "decimals": 0 },
+    { "name": "Shake",     "default": 30, "min": 0, "max": 100, "step": 1, "unit": "%",   "decimals": 0 },
+    { "name": "Auto BPM",  "default": 0,  "min": 0, "max": 200, "step": 1, "unit": "bpm", "decimals": 0 }
+  ]
+}

@@ -12,12 +12,12 @@ using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>The buttons of the viewer's toolbar (top left corner of the picture).</summary>
-internal enum ViewerHudButton { Move, Resize, Rotate, CornerPin, Pivot, Text, Path, Particle, Mask, Track, MaskRectangle, MaskEllipse, MaskCustom, ShapePoint, ShapeLine, ShapeDisc, ShapeBox, ShapeSphere, ShapeCone, PivotMode, Group, Space, Snap, Fit, More, PivotElement, PivotShared }
+internal enum ViewerHudButton { Move, Resize, Rotate, CornerPin, Pivot, Text, Path, Particle, Mask, Track, MaskRectangle, MaskEllipse, MaskCustom, ShapePoint, ShapeLine, ShapeDisc, ShapeBox, ShapeSphere, ShapeCone, PivotMode, Group, Space, Snap, SafeGuides, Fit, More, PivotElement, PivotShared }
 
 /// <summary>What the toolbar shows.</summary>
-internal readonly record struct ViewerHudState(ScreenElementControlType Controls, bool Median, bool Local, bool Snap, ViewerHudButton? Hover, bool PathMode = false, bool PathRound = true, bool PathEdit = false, bool Zoomed = false, bool ParticleMode = false, int EmitterShape = -1, bool MaskMode = false, int MaskShape = -1, bool TrackMode = false, bool MoreOpen = false, int MaxHeight = 0, int Opacity = 100, int Group = -1, int PivotTarget = -1)
+internal readonly record struct ViewerHudState(ScreenElementControlType Controls, bool Median, bool Local, bool Snap, ViewerHudButton? Hover, bool PathMode = false, bool PathRound = true, bool PathEdit = false, bool Zoomed = false, bool ParticleMode = false, int EmitterShape = -1, bool MaskMode = false, int MaskShape = -1, bool TrackMode = false, bool MoreOpen = false, int MaxHeight = 0, int Opacity = 100, int Group = -1, int PivotTarget = -1, bool SafeGuides = false)
 {
-    public string Key => $"{(int)Controls}|{Median}|{Local}|{Snap}|{Hover}|{PathMode}|{PathRound}|{PathEdit}|{Zoomed}|{ParticleMode}|{EmitterShape}|{MaskMode}|{MaskShape}|{TrackMode}|{MoreOpen}|{MaxHeight / 8}|{Opacity}|{Group}|{PivotTarget}";
+    public string Key => $"{(int)Controls}|{Median}|{Local}|{Snap}|{Hover}|{PathMode}|{PathRound}|{PathEdit}|{Zoomed}|{ParticleMode}|{EmitterShape}|{MaskMode}|{MaskShape}|{TrackMode}|{MoreOpen}|{MaxHeight / 8}|{Opacity}|{Group}|{PivotTarget}|{SafeGuides}";
 }
 
 /// <summary>
@@ -79,7 +79,7 @@ internal sealed class ViewerHud
 
     // ---------------------------------------------------------------- icons ----------------------------------------------------------------
 
-    private enum Ico { Move, Resize, Rotate, Pin, Pivot, PivotMedian, PivotIndividual, Group, World, Local, Snap, Text, Path, Particle, ShapePoint, ShapeLine, ShapeDisc, ShapeBox, ShapeSphere, ShapeCone, Mask, MaskEllipse, MaskCustom, Fit, Track, More, PivotElement, PivotShared }
+    private enum Ico { Move, Resize, Rotate, Pin, Pivot, PivotMedian, PivotIndividual, Group, World, Local, Snap, SafeGuides, Text, Path, Particle, ShapePoint, ShapeLine, ShapeDisc, ShapeBox, ShapeSphere, ShapeCone, Mask, MaskEllipse, MaskCustom, Fit, Track, More, PivotElement, PivotShared }
 
     private static (string Path, (double X, double Y, double R)[] Dots) S(string path, params (double X, double Y, double R)[] dots) => (path, dots);
 
@@ -101,6 +101,7 @@ internal sealed class ViewerHud
         Ico.ShapeSphere => S("M2.5 8A5.5 5.5 0 1 1 13.5 8A5.5 5.5 0 1 1 2.5 8Z M2.5 8A5.5 2 0 0 0 13.5 8"),
         Ico.ShapeCone => S("M6.5 13.5H9.5L13.5 3H2.5Z"),
         Ico.More => S("M8 8", (3.5, 8, 1.3), (8, 8, 1.3), (12.5, 8, 1.3)),
+        Ico.SafeGuides => S("M2 3H14V13H2Z M4.5 5.2H11.5V10.8H4.5Z M8 6.8V9.2 M6.8 8H9.2"),
         Ico.Fit => S("M2.5 6V2.5H6 M10 2.5H13.5V6 M13.5 10V13.5H10 M6 13.5H2.5V10 M5.5 5.5H10.5V10.5H5.5Z"),
         Ico.Move => S("M8 2V14 M2 8H14 M6.2 3.8L8 2L9.8 3.8 M6.2 12.2L8 14L9.8 12.2 M3.8 6.2L2 8L3.8 9.8 M12.2 6.2L14 8L12.2 9.8"),
         Ico.Resize => S("M9.5 2.5H13.5V6.5 M13.5 2.5L9 7 M6.5 13.5H2.5V9.5 M2.5 13.5L7 9"),
@@ -237,6 +238,7 @@ internal sealed class ViewerHud
         Add(ViewerHudButton.PivotMode, s.Median ? Ico.PivotMedian : Ico.PivotIndividual, false, toggle: true);
         Add(ViewerHudButton.Space, s.Local ? Ico.Local : Ico.World, false, toggle: true);
         Add(ViewerHudButton.Snap, Ico.Snap, s.Snap);
+        Add(ViewerHudButton.SafeGuides, Ico.SafeGuides, s.SafeGuides);
         Add(ViewerHudButton.Fit, Ico.Fit, false, toggle: s.Zoomed);
 
         // What does not fit under the toolbar moves into the flyout of the "more" button
@@ -356,6 +358,7 @@ internal sealed class ViewerHud
         ViewerHudButton.PivotShared => ("Shared Transform pivot", null, "The Pivot tool edits the Anchor Point of the shared transform: the one point its clips turn and scale about."),
         ViewerHudButton.Space => ("Space: " + (s.Local ? "Local" : "Global"), global::SparkyEdit.Features.ShortcutRegistry.Viewer.HintFor(ViewerShortcutAction.ToggleSpace), s.Local ? "Move / rotate along the object's own axes. Click for Global." : "Move / rotate along the canvas axes. Click for Local."),
         ViewerHudButton.Snap => ("Snap: " + (s.Snap ? "On" : "Off"), global::SparkyEdit.Features.ShortcutRegistry.Viewer.HintFor(ViewerShortcutAction.ToggleSnapping), "Snap to the viewport edges and to other elements. Hold Ctrl to ignore it."),
+        ViewerHudButton.SafeGuides => ("Safe Guides", null, "Show action safe (90%), title safe (80%) and centre crosshair guides over the viewport."),
         ViewerHudButton.More => ("More", null, "The tools that do not fit in the height of this window."),
         ViewerHudButton.Fit => ("Fit", global::SparkyEdit.Features.ShortcutRegistry.Viewer.HintFor(ViewerShortcutAction.ResetView), "Show the whole picture in the window (zoom 100%, no pan). Mouse wheel: zoom, middle button: pan."),
         _ => (string.Empty, null, string.Empty),

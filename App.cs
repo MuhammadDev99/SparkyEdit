@@ -36,6 +36,8 @@ public class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        SparkyEdit.Features.CrashReportService.Instance.InstallUiHandlers();
+
 #if DEBUG
         // First of all: the log window, so everything after this (settings, startup window, project loading) shows up in it
         try

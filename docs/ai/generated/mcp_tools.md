@@ -1,8 +1,27 @@
 # MCP tools (generated)
 
-Every tool the editor's MCP server (`Features/Mcp/`, http://127.0.0.1:47600/mcp) registers. All are equally visible to the AI client: `Add` is called inside `McpTools.cs`, `AddExternal` is the internal wrapper the other `Mcp*.cs` files use to register into the same table. Full schemas are in the `Add*` calls themselves; the AI-facing manuals are `McpGuide.cs`, `Creator/CreatorGuide.cs` and `Features/Panels/ScriptPanel/Docs/ScriptGuide.md`.
+Every tool the editor's MCP server (`Features/Mcp/`, http://127.0.0.1:47600/mcp) registers. Default `--mcp-mode=simple` registers the generic tools from `SimpleMcpTools.cs`; `--mcp-mode=full` registers the legacy tools (`Add` is called inside `McpTools.cs`, `AddExternal` is the internal wrapper the other `Mcp*.cs` files use to register into the same table). Full schemas are in the registration calls themselves; the AI-facing manuals are `McpGuide.cs`, `Creator/CreatorGuide.cs` and `Features/Panels/ScriptPanel/Docs/ScriptGuide.md`.
 
-58 tools found.
+## Simple-mode tools (`--mcp-mode=simple`, default) — 14 tools
+
+| tool | registered at | description (first sentence) |
+|---|---|---|
+| `create_audio` | `Features/Mcp/Simple/SimpleMcpTools.cs:120` | Generate or transcribe audio. |
+| `create_visual` | `Features/Mcp/Simple/SimpleMcpTools.cs:80` | Universal visual generator. |
+| `cut_ranges` | `Features/Mcp/Simple/SimpleMcpTools.cs:145` | Remove time ranges (ums, fumbles) from all tracks and close the holes, in sync, one undo step. |
+| `export` | `Features/Mcp/Simple/SimpleMcpTools.cs:268` | Save the project, render the final video (Documents\SparkyEdit\MCP Exports), or capture an offscreen UI video. |
+| `import` | `Features/Mcp/Simple/SimpleMcpTools.cs:45` | Load or hot-reload any file from your project folder (or absolute path) into SparkyEdit. |
+| `listen` | `Features/Mcp/Simple/SimpleMcpTools.cs:208` | Hear the timeline audio (or solo clips) as WAV, plus optional tempo/beat analysis. |
+| `place` | `Features/Mcp/Simple/SimpleMcpTools.cs:62` | Declarative JSON timeline editor (1 atomic undo step). |
+| `preview` | `Features/Mcp/Simple/SimpleMcpTools.cs:181` | Your eyes and sandbox. |
+| `roto` | `Features/Mcp/Simple/SimpleMcpTools.cs:240` | Run SparkyEdit's native AI rotoscoping (SAM-MT / Smart Brush) directly on a timeline Video or Image clip, creating a native Rotoscope (fx.__roto) cutout and (for videos) a saved RotoAsset card. |
+| `script` | `Features/Mcp/Simple/SimpleMcpTools.cs:226` | Optional C# escape hatch (Sparky API, 1 undo step) or on-demand reference docs via help='script'\|'creator'\|'catalog'. |
+| `speech_edit` | `Features/Mcp/Simple/SimpleMcpTools.cs:159` | Source-cached boolean-toggle speech editing (no re-transcription on edits). |
+| `state` | `Features/Mcp/Simple/SimpleMcpTools.cs:33` | Inspect the open project in one call: projectDir (your unrestricted workspace folder), canvas size, fps, duration, playhead, tracks, clips, assets, and optional audio beats. |
+| `track` | `Features/Mcp/Simple/SimpleMcpTools.cs:245` | Run SparkyEdit's native AI rotoscoping (SAM-MT / Smart Brush) directly on a timeline Video or Image clip, creating a native Rotoscope (fx.__roto) cutout and (for videos) a saved RotoAsset card. |
+| `undo` | `Features/Mcp/Simple/SimpleMcpTools.cs:250` | Undo or redo timeline edits (1 call = 1 step). |
+
+## Full-mode tools (`--mcp-mode=full`) — 60 tools found
 
 | tool | registered at | via | description (first sentence) |
 |---|---|---|---|
@@ -49,6 +68,7 @@ Every tool the editor's MCP server (`Features/Mcp/`, http://127.0.0.1:47600/mcp)
 | `preview_pose` | `Features/Mcp/McpPose.cs:47` | AddExternal | Renders a rigged 3D model in a test pose from 4 angles (3/4, front, side, top) without modifying the timeline. |
 | `preview_transition` | `Features/Mcp/McpCreate.cs:71` | AddExternal | Draws a transition from HLSL WITHOUT adding or saving anything (same arguments as create_transition; id and description are optional). |
 | `remove_font` | `Features/Mcp/McpFonts.cs:60` | AddExternal | Removes a family that was installed through SparkyEdit (only the files SparkyEdit put there itself). |
+| `roto` | `Features/Mcp/McpRoto.cs:65` | AddExternal | Run SparkyEdit's native AI rotoscoping (SAM-MT / Smart Brush) directly on a timeline Video or Image clip, creating a native Rotoscope (fx.__roto) cutout and (for videos) a saved RotoAsset card. |
 | `run_script` | `Features/Mcp/McpTools.cs:234` | Add | Edits the project by running ONE C# script against the editor's Sparky API (see get_script_guide). |
 | `save_project` | `Features/Mcp/McpTools.cs:315` | Add | Saves the open project to its file. |
 | `scene_report` | `Features/Mcp/McpScene.cs:63` | AddExternal | Reads the 3D models on the timeline back in metres: name, centre, size, bounding box, rotation, scale. |
@@ -60,6 +80,7 @@ Every tool the editor's MCP server (`Features/Mcp/`, http://127.0.0.1:47600/mcp)
 | `sketchfab_download` | `Features/Mcp/McpSketchfab.cs:71` | AddExternal | Downloads a Sketchfab model, adds it to the project's Assets panel as a normal 3D model and returns pictures of it from several sides (3/4, front, right, top by default), its size, triangle count, LICENSE and the credit  |
 | `sketchfab_search` | `Features/Mcp/McpSketchfab.cs:53` | AddExternal | Searches Sketchfab for downloadable 3D models (public search, no token needed) and returns a list with uid, name, author, triangle count and likes, plus the preview picture of the first results so you can SEE what they l |
 | `speech_edit` | `Features/Mcp/McpAudio.cs:146` | AddExternal | Source-cached boolean-toggle speech editing (no re-transcription on edits). |
+| `track` | `Features/Mcp/McpTrack.cs:66` | AddExternal | Drive SparkyEdit's native 1-point / 2-point motion tracker (TrackingSession + TrackLibrary + TrackLinks). |
 | `transcribe_audio` | `Features/Mcp/McpAudio.cs:104` | AddExternal | Transcribes audio from a timeline clip, timeline range, or audio file using Qwen3-ASR-1.7B + Qwen3-ForcedAligner-0.6B with word-level timestamps and optional MossFormer2 2-speaker overlap separation. |
 | `type_text` | `Features/Mcp/McpInput.cs:189` | AddExternal | Types text into the focused text box of an editor window (click the box first with mouse_click). |
 | `web_image_add` | `Features/Mcp/McpWebImages.cs:70` | AddExternal | Downloads an image or animated GIF (by #index or id from the last web_image_search contact sheet, or by direct url), imports it into the project's Assets panel (static images as ImageAsset; animated .gif files as looping |

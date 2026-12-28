@@ -1,6 +1,6 @@
 # Playback and rendering pipeline
 
-**Where:** `PlaybackPipeline/` (33.9k lines C#) + `Native/SceneRenderer/` (30.3k lines C++).
+**Where:** `PlaybackPipeline/` (40.0k lines C#) + `Native/SceneRenderer/` (32.4k lines C++).
 
 | Stage | Files |
 |---|---|

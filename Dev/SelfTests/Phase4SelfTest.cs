@@ -23,6 +23,7 @@ public static class Phase4SelfTest
         {
             TestLoudnessMeter();
             TestSidechainDucker();
+            TestPanOnFxPath(tempRoot);
             TestTrackDtoRoundTrip(tempRoot);
             TestWavFormats(tempRoot);
             Console.WriteLine("Phase4SelfTest: all passed");
@@ -77,6 +78,79 @@ public static class Phase4SelfTest
         SidechainDucker.Apply(key, target, 48000, thresholdDb: -24f, duckDb: -12f);
         float ducked = target[(frames - 1) * 2];
         Check("target ducked near -12 dB (~0.251)", ducked < 0.30f && ducked > 0.20f);
+    }
+
+    private static void TestPanOnFxPath(string root)
+    {
+        const int frames = 480;
+        string wav = Path.Combine(root, "pan_test.wav");
+        using (var fs = File.Create(wav))
+        using (var bw = new BinaryWriter(fs))
+        {
+            int dataBytes = frames * 2 * 2;
+            bw.Write("RIFF"u8);
+            bw.Write(36 + dataBytes);
+            bw.Write("WAVE"u8);
+            bw.Write("fmt "u8);
+            bw.Write(16);
+            bw.Write((ushort)1); // PCM
+            bw.Write((ushort)2); // stereo
+            bw.Write(48000);
+            bw.Write(48000 * 4);
+            bw.Write((ushort)4);
+            bw.Write((ushort)16);
+            bw.Write("data"u8);
+            bw.Write(dataBytes);
+            short sample = (short)(short.MaxValue / 2); // ~0.5
+            for (int i = 0; i < frames; i++)
+            {
+                bw.Write(sample);
+                bw.Write(sample);
+            }
+        }
+
+        using WavSource? src = WavSource.Open(wav);
+        Check("pan test wav opened", src != null);
+
+        var stage = new AudioFxStage
+        {
+            Mode = "volume",
+            Params = [new AudioFxParam(0.0, null)], // 0 dB = unity gain
+            C = 0,
+            D = 1,
+            Fps = 30,
+            ClipStart = 0,
+        };
+        stage.Freeze();
+        AudioFxChain? fx = AudioFxChain.Create([stage], null);
+        Check("fx chain created", fx != null);
+
+        foreach (float pan in new[] { -1f, 1f })
+        {
+            var seg = new AudioSegment
+            {
+                N0 = 0,
+                N1 = frames,
+                Source = src!,
+                Pos0 = 0,
+                Step = 1,
+                FadeIn = false,
+                FadeOut = false,
+                Gain = 1f,
+                Pan = pan,
+                Fx = fx,
+            };
+            float[] dst = new float[frames * 2];
+            AudioMixer.Mix(new AudioPlan([seg]), dst, 0, frames, scrub: true);
+            int mid = (frames / 2) * 2;
+            float l = MathF.Abs(dst[mid]);
+            float r = MathF.Abs(dst[mid + 1]);
+            float active = pan < 0 ? l : r;
+            float silent = pan < 0 ? r : l;
+            float expected = 0.5f * MathF.Sqrt(2f);
+            Check($"fx pan={pan} silent near 0 (got {silent:F4})", silent < 0.01f);
+            Check($"fx pan={pan} active near {expected:F3} (got {active:F4})", MathF.Abs(active - expected) < 0.05f);
+        }
     }
 
     private static void TestTrackDtoRoundTrip(string root)

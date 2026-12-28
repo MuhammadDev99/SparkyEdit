@@ -64,6 +64,22 @@ public static class TrackLinks
         return TrackLibrary.Find(id);
     }
 
+    /// <summary>True when <paramref name="clip"/> is the source clip of <paramref name="asset"/> or plays the same video asset (non-camera track).</summary>
+    internal static bool IsSelfTarget(TlClip clip, TrackAsset asset)
+    {
+        if (asset.IsCamera)
+            return false;
+        if (clip.Id == asset.SourceClipId)
+            return true;
+        return clip.Type == ClipType.Video
+            && clip.Asset is SparkyEdit.AssetPanel.VideoAsset video
+            && asset.Footage is { AssetId: > 0 } footage
+            && footage.AssetId == video.Id;
+    }
+
+    /// <summary>True when the clip carries its own non-camera track or a track from the same video asset (used to keep the tracked subject centered via Transform &gt; Scale Within Bounds).</summary>
+    public static bool IsSelfTrack(TlClip clip) => AssetOf(clip) is { } asset && IsSelfTarget(clip, asset);
+
     /// <summary>True when the keys of this clip follow the tracked video (Match Source Video is on).</summary>
     public static bool MatchesSource(TlClip clip) => ClipEffects.Get(clip.Effects, LinkRef, MatchKey, 0).AsBool;
 
@@ -84,15 +100,15 @@ public static class TrackLinks
             timeline ??= clipTimeline;
             if (clipTimeline != timeline)
                 continue;
-            if (clip.Id == asset.SourceClipId)
+            if (clip.Id == asset.SourceClipId && asset.IsCamera)
             {
-                problem ??= "A clip cannot follow its own track: drop it on the sticker, title or picture that should follow the point.";
+                problem ??= "A video cannot follow its own camera track: drop it on a 3D object or sticker instead.";
                 continue;
             }
 
             TlClip? source = FindSource(clipTimeline, asset.SourceClipId);
             // No check that the track reaches the clip: it is applied wherever it is dropped, and moves the clip as soon as the two overlap (or the Time Offset brings them together)
-            ClipEffects? next = Build(clip, asset, source, matchSource || asset.IsCamera, out int keys);   // a camera track only makes sense on the video's own timing
+            ClipEffects? next = Build(clip, asset, source, matchSource || asset.IsCamera || IsSelfTarget(clip, asset), out int keys);   // a camera track or self-track uses the video's own timing
             plan.Add((clip, next, keys, TrackLinkSync.Off));
         }
 
@@ -127,6 +143,12 @@ public static class TrackLinks
         fx = ClipEffects.WithValue(fx, LinkRef, TrackKey, new ParamValue(asset.Id), Components.X, 0, Interpolation.Linear);
         fx = ClipEffects.WithValue(fx, LinkRef, MatchKey, ParamValue.Of(matchSource), Components.X, 0, Interpolation.Linear);
         fx = ClipEffects.WithValue(fx, LinkRef, AdditiveKey, ParamValue.Of(true), Components.X, 0, Interpolation.Linear);
+        if (IsSelfTarget(clip, asset))
+        {
+            fx = ClipEffects.WithValue(fx, TransformRef, "scaleWithinBounds", ParamValue.Of(true), Components.X, 0, Interpolation.Linear);
+            if (!ClipEffects.IsAnimated(fx, TransformRef, "scaleOffset"))
+                fx = ClipEffects.WithValue(fx, TransformRef, "scaleOffset", new ParamValue(0, 0), Components.X | Components.Y, 0, Interpolation.Linear);
+        }
         return fx;
     }
 

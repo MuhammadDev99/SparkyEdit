@@ -1,0 +1,22 @@
+{
+  "id": "angelglow",
+  "name": "Angel Soft Glow",
+  "description": "Viral soft ethereal and angelic TikTok bloom: wide dreamy pastel-white Orton highlight glow, soft-focus diffusion, lifted airy shadows, warm champagne or rose highlight tint, and subtle 4-point specular glint. Drop on a clip or Adjustment Layer.",
+  "category": "Viral",
+  "shader": "angelglow.hlsl",
+  "passes": [
+    { "name": "bright", "entry": "Bright", "scale": 0.5,   "input": "source", "format": "r11g11b10f" },
+    { "name": "down1",  "entry": "Down",   "scale": 0.25,  "input": "bright", "format": "r11g11b10f" },
+    { "name": "down2",  "entry": "Down",   "scale": 0.125, "input": "down1",  "format": "r11g11b10f" },
+    { "name": "up1",    "entry": "Up",     "scale": 0.25,  "input": "down2",  "extra": ["down1"], "format": "r11g11b10f" },
+    { "name": "final",  "entry": "Final",  "scale": 1.0,   "input": "source", "extra": ["bright", "up1"] }
+  ],
+  "params": [
+    { "name": "Angel Glow",  "default": 85, "min": 0,   "max": 200, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Glow Radius", "default": 75, "min": 15,  "max": 150, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Soft Focus",  "default": 40, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Airy Lift",   "default": 35, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Tint Color",  "type": "color", "default": [1.0, 0.94, 0.96, 1.0] },
+    { "name": "Warmth",      "default": 30, "min": -50, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

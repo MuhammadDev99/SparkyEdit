@@ -232,7 +232,7 @@ bool SRRenderer::InlineChainRun(const DrawCmd& d, PlanSource kind, IShaderResour
         if (pass.IsHost)
         {
             HostBlurResult hb;
-            if (!RunHostBlurPass(d, pass.Fx.empty() ? -1 : pass.Fx[0], inSrb, cbuf, inLayout, 0.f, 0.f, curW, curH, 0.f, hb))
+            if (!RunHostBlurPass(d, pass.Fx.empty() ? -1 : pass.Fx[0], inSrb, inLayout < -0.5f ? inTex : nullptr, cbuf, inLayout, 0.f, 0.f, curW, curH, 0.f, 0.f, hb))
             {
                 if (inPool >= 0)
                     TexPool[(size_t)inPool].Busy = false;

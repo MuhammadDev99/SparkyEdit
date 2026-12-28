@@ -24,6 +24,7 @@ public static class ClipMaskSelfTest
         try
         {
             TestRegistered();
+            TestGaussianBlurMask();
             TestPlainClip();
             TestMaskKeyframing();
             TestSequenceSharesOneShape(EffectMask.ModeEllipse);
@@ -77,6 +78,32 @@ public static class ClipMaskSelfTest
         Check("the Mask effect is in the library", EffectLibrary.Find(ClipMask.DefId) is { Category: "Utility", HasMask: true });
         Check("it starts as an ellipse", EffectRegistry.FindParam(ClipMask.DefId, EffectMask.ModeKey)?.Default.X == EffectMask.ModeEllipse);
         Check("other effects still start with the mask off", EffectRegistry.FindParam(ShaderEffectDefinition.IdPrefix + "crop", EffectMask.ModeKey)?.Default.X == EffectMask.ModeOff);
+    }
+
+    private static void TestGaussianBlurMask()
+    {
+        string id = ShaderEffectDefinition.IdPrefix + "gaussianblur";
+        Check("Gaussian Blur supports masks", EffectLibrary.Find(id) is { HasMask: true });
+        Check("Gaussian Blur mask defaults to Off", EffectRegistry.FindParam(id, EffectMask.ModeKey)?.Default.X == EffectMask.ModeOff);
+
+        var tl = new Timeline();
+        Clip clip = AddImage(tl, 0, "Blurred");
+        TimelineEditor.Timeline.ReplaceAll([tl], tl);
+        var blurRef = new EffectRef(id);
+        TimelineEditor.Effects.AddEffect([clip], blurRef);
+        Set(clip, blurRef, EffectMask.ModeKey, new ParamValue(EffectMask.ModeRectangle));
+
+        RenderLayer layer = SceneBuilder.Build(tl, 5).Layers[0];
+        LayerEffect? blurFx = null;
+        if (layer.ShaderEffects != null)
+        {
+            foreach (LayerEffect e in layer.ShaderEffects)
+            {
+                if (e.Def == EffectLibrary.Find(id))
+                    blurFx = e;
+            }
+        }
+        Check("Gaussian Blur Rectangle mask reaches SceneBuilder", blurFx is { Mask: not null } m && (int)Math.Round(m.Mask![0]) == EffectMask.ModeRectangle);
     }
 
     private static void TestPlainClip()

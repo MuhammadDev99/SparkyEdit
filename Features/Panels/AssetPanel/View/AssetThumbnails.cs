@@ -32,8 +32,9 @@ internal static class AssetThumbnails
                 using var fs = File.OpenRead(path);
                 return Bitmap.DecodeToWidth(fs, decodeWidth, BitmapInterpolationMode.MediumQuality);
             }
-            catch
+            catch (Exception ex)
             {
+                SparkyEdit.Features.CrashReportService.Instance.ReportNonFatalException(ex, "thumbnail_load_error");
                 return null;
             }
         });

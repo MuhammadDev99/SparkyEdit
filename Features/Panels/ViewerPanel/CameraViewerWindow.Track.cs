@@ -109,7 +109,7 @@ public sealed partial class CameraViewerWindow
         if (_trackDrag == null && _trackMarquee == null && _trackMode && TrackMarkerCommands.TryHandleKey(e))
             return true;
 
-        if (_trackDrag != null || _trackMarquee != null || !session.PanelOpen || !session.HasPick || session.IsRunning || TrackEditableTarget() is not { } editable)
+        if (_trackDrag != null || _trackMarquee != null || !(_trackMode || session.PanelOpen) || !session.HasPick || session.IsRunning || TrackEditableTarget() is not { } editable)
             return false;
 
         bool ctrl = (e.KeyModifiers & Avalonia.Input.KeyModifiers.Control) != 0;
@@ -117,7 +117,7 @@ public sealed partial class CameraViewerWindow
 
         bool Nudge(double dx, double dy)
         {
-            session.RebaseActiveToFrame(editable.LocalFrame); // a marker that was not tracked moves to the frame it is nudged on
+            session.RebaseActiveToFrame(editable.Clip, editable.LocalFrame); // a marker that was not tracked moves to the frame it is nudged on
             session.NudgePick(dx, dy);
             return true;
         }
@@ -242,7 +242,7 @@ public sealed partial class CameraViewerWindow
     private bool TryGrabTrackHandle(SurfacePointer pointer)
     {
         TrackingSession session = TrackingSession.Instance;
-        if (!session.PanelOpen || !session.HasPick || session.IsRunning || _surface == null)
+        if (!(_trackMode || session.PanelOpen) || !session.HasPick || session.IsRunning || _surface == null)
             return false;
         if (TrackTool.HitTest(_tracks, session, pointer.X, pointer.Y, _surface.PixelScale) is not { } grab)
             return false;
@@ -264,7 +264,7 @@ public sealed partial class CameraViewerWindow
     {
         TrackingSession session = TrackingSession.Instance;
         int now = TrackTool.HandleNone;
-        if (session.PanelOpen && session.HasPick && !session.IsRunning && _surface != null
+        if ((_trackMode || session.PanelOpen) && session.HasPick && !session.IsRunning && _surface != null
             && TrackTool.HitTest(_tracks, session, pointer.X, pointer.Y, _surface.PixelScale) is { } over)
             now = over.Handle;
 
@@ -298,7 +298,7 @@ public sealed partial class CameraViewerWindow
             }
         }
         if (firstMove)
-            TrackingSession.Instance.RebaseActiveToFrame(target.LocalFrame); // a marker that was not tracked is put down on the frame it is moved on
+            TrackingSession.Instance.RebaseActiveToFrame(target.Clip, target.LocalFrame); // a marker that was not tracked is put down on the frame it is moved on
         // Alt: swing both points of a two point marker about their middle (rotate + scale); Alt + Shift: rotate only
         TrackTool.ApplyDrag(drag.WithTarget(target), TrackingSession.Instance, pointer.X, pointer.Y, pointer.Alt, pointer.Shift);
         _overlayFingerprint = 0;

@@ -252,6 +252,11 @@ public static class EffectRegistry
     /// <summary>Clip types that have the Transform "Depth Mesh" group (Stage 10): footage whose depth can be generated in the Depth panel. Must stay above <see cref="Transform"/> (static init order).</summary>
     public static readonly ClipType[] DepthMeshable = [ClipType.Video, ClipType.Image];
 
+    /// <summary>Clip types that support Transform "Scale Within Bounds" (UV-space zoom inside unscaled bounds). Must stay above <see cref="Transform"/> (static init order).</summary>
+    private static readonly ClipType[] BoundsScalable = [ClipType.Video, ClipType.Image, ClipType.Sequence, ClipType.Project, ClipType.Text, ClipType.Vector, ClipType.Particles, ClipType.Custom];
+
+    private static bool IsScaleWithinBounds(Clip clip, int localFrame) => ClipEffects.Get(clip.Effects, Transform.Ref, "scaleWithinBounds", localFrame).AsBool;
+
     private static readonly ParamDependency DepthMeshOn = new("depthMesh", true);
 
     /// <summary>The clip types with a Transform: the visual ones, sound (only its 3D switch, Position and Rotation: where the speaker stands and which way it faces), and templates.</summary>
@@ -266,6 +271,19 @@ public static class EffectRegistry
             // true = 3D (part of the 3D scene, ordered by distance from the camera, the track is ignored). Built-in 3D objects are always 3D. See RenderMode.
             // Audio: false = plain 2D sound, true = a speaker in the 3D room, ray traced (Position = where it stands, Rotation X / Y / Z = how it is turned: X tips it, Y turns it, Z rolls it).
             new ParamDef("mode3d", "3D", ParamKind.Bool, ParamValue.Of(false), AppliesTo: SwitchableTo3D),
+            new ParamDef("position", "Position", ParamKind.Vector3, new ParamValue(0, 0, 0), -1e6, 1e6, -100, 100, Step: 0.1, Decimals: 2),
+            new ParamDef("rotation", "Rotation", ParamKind.Vector3, new ParamValue(0, 0, 0), -36000, 36000, -360, 360, Step: 0.5, Unit: "°", Decimals: 1),
+            // The camera (a camera clip) only has a Position and a Rotation: scale, anchor and corner pin mean nothing to it
+            // A speaker (audio clip) has no size and no anchor either
+            new ParamDef("scale", "Scale", ParamKind.Vector3, new ParamValue(100, 100, 100), 0, 10000, 0, 400, Step: 0.5, Unit: "%", Decimals: 1, ClipFilter: IsNotCameraOrSound),
+            new ParamDef("uniformScale", "Uniform Scale", ParamKind.Bool, ParamValue.Of(true), ClipFilter: IsNotCameraOrSound),
+            new ParamDef("scaleWithinBounds", "Scale Within Bounds", ParamKind.Bool, ParamValue.Of(false), AppliesTo: BoundsScalable),
+            new ParamDef("scaleZoom", "Zoom", ParamKind.Number, new ParamValue(100), 0, 10000, 0, 400, Step: 0.5, Unit: "%", Decimals: 1, AppliesTo: BoundsScalable, ShownWhenAt: IsScaleWithinBounds),
+            new ParamDef("scaleOffset", "Zoom Offset", ParamKind.Vector2, new ParamValue(0, 0), -1e6, 1e6, -100, 100, Step: 0.5, Unit: "%", Decimals: 1, AppliesTo: BoundsScalable, ShownWhenAt: IsScaleWithinBounds),
+            new ParamDef("scaleEdgeFill", "Blank Fill", ParamKind.Choice, new ParamValue(0), 0, 3, Choices: ["Transparent", "Repeat Edges", "Mirror", "Tile"], AppliesTo: BoundsScalable, ShownWhenAt: IsScaleWithinBounds),
+            new ParamDef("anchor", "Anchor Point", ParamKind.Vector3, new ParamValue(0, 0, 0), -1e6, 1e6, -100, 100, Step: 0.1, Decimals: 2, ClipFilter: IsNotCameraOrSound),
+            // Corner pin: points relative to the element's bounding box (0..1). 4 for flat elements, 8 for elements with depth (see CornerPin)
+            .. CornerPin.BuildParams().Select(static pin => pin with { ClipFilter = IsNotCamera }),
             // Track Order: on = the clip is drawn by its TRACK (a higher track is on top) even when it is 3D, in a group that is drawn first, under the 3D clips that do not have it.
             // This is how a video sits behind the 3D objects of a solved scene: video on a low track with Track Order on, 3D objects above it. Off (default) = the rules of the 3D switch.
             new ParamDef("trackOrder", "Track Order", ParamKind.Bool, ParamValue.Of(false), AppliesTo: TrackOrderable, ClipFilter: IsNotCamera),
@@ -279,15 +297,6 @@ public static class EffectRegistry
             new ParamDef("edgeFill", "Edge Fill", ParamKind.Choice, new ParamValue(0), 0, 1, Choices: ["Cut", "Stretch"], EnabledWhen: DepthMeshOn, AppliesTo: DepthMeshable),
             new ParamDef("edgeCut", "Edge Cut", ParamKind.Number, new ParamValue(8), 0.5, 100, 0.5, 30, Step: 0.5, Unit: "%", Decimals: 1, EnabledWhen: DepthMeshOn, AppliesTo: DepthMeshable),
             new ParamDef("depthSmoothing", "Depth Smoothing", ParamKind.Number, new ParamValue(0), 0, 5, 0, 5, Step: 1, Unit: " fr", Decimals: 0, EnabledWhen: DepthMeshOn, AppliesTo: DepthMeshable),
-            new ParamDef("position", "Position", ParamKind.Vector3, new ParamValue(0, 0, 0), -1e6, 1e6, -100, 100, Step: 0.1, Decimals: 2),
-            new ParamDef("rotation", "Rotation", ParamKind.Vector3, new ParamValue(0, 0, 0), -36000, 36000, -360, 360, Step: 0.5, Unit: "°", Decimals: 1),
-            // The camera (a camera clip) only has a Position and a Rotation: scale, anchor and corner pin mean nothing to it
-            // A speaker (audio clip) has no size and no anchor either
-            new ParamDef("scale", "Scale", ParamKind.Vector3, new ParamValue(100, 100, 100), 0, 10000, 0, 400, Step: 0.5, Unit: "%", Decimals: 1, ClipFilter: IsNotCameraOrSound),
-            new ParamDef("uniformScale", "Uniform Scale", ParamKind.Bool, ParamValue.Of(true), ClipFilter: IsNotCameraOrSound),
-            new ParamDef("anchor", "Anchor Point", ParamKind.Vector3, new ParamValue(0, 0, 0), -1e6, 1e6, -100, 100, Step: 0.1, Decimals: 2, ClipFilter: IsNotCameraOrSound),
-            // Corner pin: points relative to the element's bounding box (0..1). 4 for flat elements, 8 for elements with depth (see CornerPin)
-            .. CornerPin.BuildParams().Select(static pin => pin with { ClipFilter = IsNotCamera }),
         ]
     )
     {
@@ -704,8 +713,13 @@ public static class EffectRegistry
 
     private static bool IsAdditiveTrack(Clip clip) => ClipEffects.Get(clip.Effects, new EffectRef(TrackLinkId), "additive", 0).AsBool;
 
+    /// <summary>True when the clip carries its own non-camera track (centers the subject inside the clip's bounds via Scale Within Bounds).</summary>
+    private static bool IsSelfTrack(Clip clip) => SparkyEdit.Tracking.TrackLinks.IsSelfTrack(clip);
+
     /// <summary>True when the clip's track is a two point track (it can then follow rotation and scale as well).</summary>
     private static bool IsPairTrack(Clip clip) => IsAdditiveTrack(clip) && SparkyEdit.Tracking.TrackLinks.AssetOf(clip) is { IsPair: true };
+
+    private static bool IsPairRotateTrack(Clip clip) => IsPairTrack(clip) && !IsSelfTrack(clip);
 
     private static readonly ClipType[] Trackable = [ClipType.Video, ClipType.Project, ClipType.Image, ClipType.Sequence, ClipType.Text, ClipType.Vector, ClipType.Particles, ClipType.ThreeD];   // ThreeD: a camera track (the solved camera of a video) sticks a cube / model to the video's world
 
@@ -720,7 +734,7 @@ public static class EffectRegistry
         "Tracking",
         Trackable,
         [
-            new ParamDef("match", "Match Source Video", ParamKind.Bool, ParamValue.Of(false), Animatable: false),
+            new ParamDef("match", "Match Source Video", ParamKind.Bool, ParamValue.Of(false), Animatable: false, ShownWhen: static clip => !IsSelfTrack(clip)),
             // Additive tracking: the motion of the point is ADDED to the clip's own Position when it is drawn (nothing is written into the Position keys, so they stay free to animate).
             // Never shown. Missing / off = a clip tracked before this existed: its Position keys were written from the track and stay as they are.
             new ParamDef("additive", "Additive", ParamKind.Bool, ParamValue.Of(false), Animatable: false, ShownWhen: static _ => false),
@@ -729,7 +743,7 @@ public static class EffectRegistry
             new ParamDef("offset", "Offset", ParamKind.Vector2, new ParamValue(0, 0), -1e6, 1e6, -50, 50, Step: 0.1, Decimals: 2, ShownWhen: IsAdditiveTrack),
             new ParamDef("delay", "Time Offset", ParamKind.Number, new ParamValue(0), -3000, 3000, -30, 30, Step: 1, Unit: " frames", Decimals: 0, ShownWhen: IsAdditiveTrack),
             // Two point tracks only (shown only for them): also turn / scale the clip with the line between the two points. Part of the file format: never rename, only add.
-            new ParamDef(SparkyEdit.Tracking.TrackLinks.RotateKey, "Follow Rotation", ParamKind.Bool, ParamValue.Of(true), ShownWhen: IsPairTrack),
+            new ParamDef(SparkyEdit.Tracking.TrackLinks.RotateKey, "Follow Rotation", ParamKind.Bool, ParamValue.Of(true), ShownWhen: IsPairRotateTrack),
             new ParamDef(SparkyEdit.Tracking.TrackLinks.ScaleKey, "Follow Scale", ParamKind.Bool, ParamValue.Of(true), ShownWhen: IsPairTrack),
             // which track (TrackAsset.Id); never shown
             new ParamDef("track", "Track", ParamKind.Number, new ParamValue(0), 0, int.MaxValue, 0, 0, Step: 1, Decimals: 0, Animatable: false, ShownWhen: static _ => false),

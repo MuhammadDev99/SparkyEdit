@@ -17,7 +17,7 @@ using System.Linq;
 /// </summary>
 internal sealed class DockHost : Panel
 {
-    private const double HeaderHeight = 26;
+    internal const double HeaderHeight = 26;
     internal const double MinPaneWidth = 220;
     internal const double MinPaneHeight = 140;
 
@@ -32,6 +32,8 @@ internal sealed class DockHost : Panel
     private readonly Dictionary<DockNode, (Border Outline, Control Header)> _chrome = new();
     private readonly Dictionary<DockNode, DockSplitter> _splitters = new();
     private readonly Dictionary<DockNode, Rect> _rects = new();
+    private readonly Dictionary<DockNode, double> _tabScrollOffsets = new();
+    private readonly Dictionary<DockNode, string?> _lastActiveTabs = new();
     private readonly Border _hint;
     private readonly TextBlock _hintLabel;
     private Rect _hintRect;
@@ -128,6 +130,11 @@ internal sealed class DockHost : Panel
         var wanted = new HashSet<string>(StringComparer.Ordinal);
         var shown = new List<string>();
         Build(RootNode, wanted, shown);
+
+        foreach (DockNode stale in _tabScrollOffsets.Keys.Where(k => !_chrome.ContainsKey(k)).ToList())
+            _tabScrollOffsets.Remove(stale);
+        foreach (DockNode stale in _lastActiveTabs.Keys.Where(k => !_chrome.ContainsKey(k)).ToList())
+            _lastActiveTabs.Remove(stale);
 
         foreach (string id in _slots.Keys.Where(id => !wanted.Contains(id)).ToList())
             DropSlot(id);
@@ -383,18 +390,40 @@ internal sealed class DockHost : Panel
             Spacing = 2,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(4, 0, 4, 0),
-            ClipToBounds = true,
         };
-        foreach (string panelId in node.Panels)
-            tabsRow.Children.Add(BuildTab(node, panelId));
+        var dropIndicator = new Border
+        {
+            Width = 2,
+            Height = HeaderHeight - 4,
+            CornerRadius = new CornerRadius(1),
+            Background = ThemeColors.Primary[9],
+            IsVisible = false,
+            IsHitTestVisible = false,
+        };
+        var dropIndicatorCanvas = new Canvas { IsHitTestVisible = false, ZIndex = 10 };
+        dropIndicatorCanvas.Children.Add(dropIndicator);
+        var tabsContainer = new Grid();
+        tabsContainer.Children.Add(tabsRow);
+        tabsContainer.Children.Add(dropIndicatorCanvas);
 
-        Button HeaderButton(string glyph, string tip, Action onClick)
+        var scroller = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Background = Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Content = tabsContainer,
+        };
+
+        var header = new DockPanel { Background = ThemeColors.Neutral[2], LastChildFill = true, ClipToBounds = true };
+
+        Button HeaderButton(string glyph, string tip, Action onClick, Thickness? padding = null)
         {
             var button = new Button
             {
                 Content = glyph,
                 FontSize = 11,
-                Padding = new Thickness(6, 1),
+                Padding = padding ?? new Thickness(6, 1),
                 Margin = new Thickness(0, 2, 2, 2),
                 Background = Brushes.Transparent,
                 Foreground = ThemeColors.Neutral[11],
@@ -408,7 +437,90 @@ internal sealed class DockHost : Panel
             return button;
         }
 
-        var header = new DockPanel { Background = ThemeColors.Neutral[2], LastChildFill = true, ClipToBounds = true };
+        Button leftBtn = HeaderButton("‹", "Scroll tabs left", () =>
+        {
+            double step = Math.Max(120, scroller.Viewport.Width * 0.65);
+            double maxOffset = Math.Max(0, scroller.Extent.Width - scroller.Viewport.Width);
+            scroller.Offset = new Vector(Math.Clamp(scroller.Offset.X - step, 0, maxOffset), 0);
+        }, new Thickness(5, 1));
+        leftBtn.IsVisible = false;
+
+        Button rightBtn = HeaderButton("›", "Scroll tabs right", () =>
+        {
+            double step = Math.Max(120, scroller.Viewport.Width * 0.65);
+            double maxOffset = Math.Max(0, scroller.Extent.Width - scroller.Viewport.Width);
+            scroller.Offset = new Vector(Math.Clamp(scroller.Offset.X + step, 0, maxOffset), 0);
+        }, new Thickness(5, 1));
+        rightBtn.IsVisible = false;
+
+        void UpdateScrollButtons()
+        {
+            double maxOffset = Math.Max(0, scroller.Extent.Width - scroller.Viewport.Width);
+            bool overflow = maxOffset > 1.0;
+            leftBtn.IsVisible = overflow;
+            rightBtn.IsVisible = overflow;
+            leftBtn.IsEnabled = scroller.Offset.X > 0.5;
+            leftBtn.Opacity = leftBtn.IsEnabled ? 1.0 : 0.35;
+            rightBtn.IsEnabled = scroller.Offset.X < maxOffset - 0.5;
+            rightBtn.Opacity = rightBtn.IsEnabled ? 1.0 : 0.35;
+        }
+
+        scroller.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
+        {
+            double delta = Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y) ? -e.Delta.X : e.Delta.Y;
+            double maxOffset = Math.Max(0, scroller.Extent.Width - scroller.Viewport.Width);
+            if (maxOffset > 0.5)
+            {
+                double next = Math.Clamp(scroller.Offset.X + delta * 48, 0, maxOffset);
+                scroller.Offset = new Vector(next, 0);
+            }
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+
+        bool activeChanged = !_lastActiveTabs.TryGetValue(node, out string? prevActive) || !string.Equals(prevActive, activeId, StringComparison.Ordinal);
+        _lastActiveTabs[node] = activeId;
+        double savedOffset = _tabScrollOffsets.TryGetValue(node, out double off) ? off : 0;
+        Border? activePill = null;
+        bool initialized = false;
+
+        foreach (string panelId in node.Panels)
+        {
+            Border tab = BuildTab(node, panelId, header, scroller, tabsRow, dropIndicator);
+            if (string.Equals(panelId, activeId, StringComparison.Ordinal))
+                activePill = tab;
+            tabsRow.Children.Add(tab);
+        }
+
+        scroller.ScrollChanged += (_, _) =>
+        {
+            if (initialized)
+                _tabScrollOffsets[node] = scroller.Offset.X;
+            UpdateScrollButtons();
+        };
+
+        void OnInitialLayout(object? sender, EventArgs e)
+        {
+            if (scroller.Viewport.Width <= 0 || scroller.Extent.Width <= 0)
+                return;
+            initialized = true;
+            scroller.LayoutUpdated -= OnInitialLayout;
+            double maxOffset = Math.Max(0, scroller.Extent.Width - scroller.Viewport.Width);
+            double targetOffset = Math.Clamp(savedOffset, 0, maxOffset);
+            if (activeChanged && activePill != null)
+            {
+                double pillLeft = activePill.Bounds.X + tabsRow.Margin.Left;
+                double pillRight = activePill.Bounds.Right + tabsRow.Margin.Left;
+                if (pillLeft < targetOffset)
+                    targetOffset = Math.Max(0, pillLeft - 4);
+                else if (pillRight > targetOffset + scroller.Viewport.Width)
+                    targetOffset = Math.Min(maxOffset, pillRight - scroller.Viewport.Width + 4);
+            }
+            scroller.Offset = new Vector(targetOffset, 0);
+            _tabScrollOffsets[node] = targetOffset;
+            UpdateScrollButtons();
+        }
+        scroller.LayoutUpdated += OnInitialLayout;
+
         if (_manager.CanClosePanel(activeId))
         {
             Button close = HeaderButton("✕", "Close this panel (reopen it from the top bar)", () => _manager.ClosePanel(activeId));
@@ -427,52 +539,149 @@ internal sealed class DockHost : Panel
             });
         DockPanel.SetDock(pop, Dock.Right);
         header.Children.Add(pop);
-        header.Children.Add(tabsRow);
+        DockPanel.SetDock(rightBtn, Dock.Right);
+        header.Children.Add(rightBtn);
+        DockPanel.SetDock(leftBtn, Dock.Left);
+        header.Children.Add(leftBtn);
+        header.Children.Add(scroller);
         return header;
     }
 
-    /// <summary>One tab: a click brings it to the front, a drag moves the panel, Esc cancels the drag.</summary>
-    private Control BuildTab(DockNode node, string panelId)
+    /// <summary>One tab: a click brings it to the front, a drag reorders within the strip or moves the panel, middle-click or inline ✕ closes it, Esc cancels the drag.</summary>
+    private Border BuildTab(DockNode node, string panelId, DockPanel header, ScrollViewer scroller, StackPanel tabsRow, Border dropIndicator)
     {
         bool isActive = string.Equals(panelId, node.ActivePanel, StringComparison.Ordinal);
+        bool hovered = false;
+        bool closeHovered = false;
+        bool closePressed = false;
         var pill = new Border
         {
             Padding = new Thickness(9, 3),
             CornerRadius = new CornerRadius(4, 4, 0, 0),
-            Background = isActive ? ThemeColors.Neutral[4] : Brushes.Transparent,
             BorderBrush = isActive ? ThemeColors.Primary[8] : Brushes.Transparent,
             BorderThickness = new Thickness(0, 0, 0, isActive ? 2 : 0),
             Cursor = new Cursor(StandardCursorType.Hand),
         };
 
-        IBrush tint = isActive ? ThemeColors.Neutral[15] : ThemeColors.Neutral[11];
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        Avalonia.Controls.Shapes.Path? iconPathShape = null;
         if (TopBar.Icons.For(panelId) is { } iconPath)
         {
             var canvas = new Canvas { Width = 24, Height = 24 };
-            canvas.Children.Add(new Avalonia.Controls.Shapes.Path
+            iconPathShape = new Avalonia.Controls.Shapes.Path
             {
                 Data = Geometry.Parse(iconPath),
-                Stroke = tint,
                 StrokeThickness = 2,
                 StrokeLineCap = PenLineCap.Round,
                 StrokeJoin = PenLineJoin.Round,
-            });
+            };
+            canvas.Children.Add(iconPathShape);
             content.Children.Add(new Viewbox { Width = 14, Height = 14, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, Child = canvas });
         }
-        content.Children.Add(new TextBlock
+        var titleBlock = new TextBlock
         {
             Text = _manager.GetTitle(panelId),
             FontSize = 11.5,
             FontWeight = isActive ? FontWeight.SemiBold : FontWeight.Normal,
-            Foreground = tint,
             VerticalAlignment = VerticalAlignment.Center,
-        });
+        };
+        content.Children.Add(titleBlock);
+
+        Border? closeBox = null;
+        TextBlock? closeGlyph = null;
+        if (_manager.CanClosePanel(panelId))
+        {
+            closeGlyph = new TextBlock
+            {
+                Text = "✕",
+                FontSize = 9.5,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            closeBox = new Border
+            {
+                Width = 16,
+                Height = 16,
+                CornerRadius = new CornerRadius(3),
+                Margin = new Thickness(2, 0, -4, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Child = closeGlyph,
+            };
+            ToolTip.SetTip(closeBox, $"Close {_manager.GetTitle(panelId)}");
+            content.Children.Add(closeBox);
+        }
+
+        void ApplyVisualState()
+        {
+            pill.Background = isActive ? ThemeColors.Neutral[4] : hovered ? ThemeColors.Neutral[3] : Brushes.Transparent;
+            IBrush tint = isActive ? ThemeColors.Neutral[15] : hovered ? ThemeColors.Neutral[14] : ThemeColors.Neutral[11];
+            titleBlock.Foreground = tint;
+            if (iconPathShape != null)
+                iconPathShape.Stroke = tint;
+            if (closeGlyph != null)
+                closeGlyph.Foreground = tint;
+            if (closeBox != null)
+            {
+                bool showClose = isActive || hovered;
+                closeBox.Opacity = showClose ? (closeHovered ? 1.0 : 0.7) : 0.0;
+                closeBox.IsHitTestVisible = showClose;
+                closeBox.Background = closeHovered ? ThemeColors.Neutral[6] : Brushes.Transparent;
+            }
+        }
+
+        pill.PointerEntered += (_, _) =>
+        {
+            hovered = true;
+            ApplyVisualState();
+        };
+        pill.PointerExited += (_, _) =>
+        {
+            hovered = false;
+            ApplyVisualState();
+        };
+
+        if (closeBox != null)
+        {
+            closeBox.PointerEntered += (_, _) =>
+            {
+                closeHovered = true;
+                ApplyVisualState();
+            };
+            closeBox.PointerExited += (_, _) =>
+            {
+                closeHovered = false;
+                ApplyVisualState();
+            };
+            closeBox.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(closeBox).Properties.IsLeftButtonPressed)
+                    return;
+                closePressed = true;
+                e.Pointer.Capture(closeBox);
+                e.Handled = true;
+            };
+            closeBox.PointerReleased += (_, e) =>
+            {
+                if (!closePressed)
+                    return;
+                closePressed = false;
+                e.Pointer.Capture(null);
+                e.Handled = true;
+                if (new Rect(closeBox.Bounds.Size).Contains(e.GetPosition(closeBox)))
+                    _manager.ClosePanel(panelId);
+            };
+            closeBox.PointerCaptureLost += (_, _) => closePressed = false;
+        }
+
+        ApplyVisualState();
         pill.Child = content;
 
         Point start = default;
         bool pressed = false;
         bool dragging = false;
+        bool reordering = false;
+        int insertSlot = -1;
         TopLevel? keys = null;
 
         void OnKey(object? sender, KeyEventArgs e)
@@ -486,6 +695,9 @@ internal sealed class DockHost : Panel
         {
             pressed = false;
             dragging = false;
+            reordering = false;
+            insertSlot = -1;
+            dropIndicator.IsVisible = false;
             pill.Opacity = 1;
             pill.Cursor = new Cursor(StandardCursorType.Hand);
             keys?.RemoveHandler(InputElement.KeyDownEvent, OnKey);
@@ -495,7 +707,14 @@ internal sealed class DockHost : Panel
 
         pill.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(pill).Properties.IsLeftButtonPressed)
+            var props = e.GetCurrentPoint(pill).Properties;
+            if (props.IsMiddleButtonPressed && _manager.CanClosePanel(panelId))
+            {
+                e.Handled = true;
+                _manager.ClosePanel(panelId);
+                return;
+            }
+            if (!props.IsLeftButtonPressed)
                 return;
             pressed = true;
             start = e.GetPosition(pill);
@@ -509,7 +728,7 @@ internal sealed class DockHost : Panel
             Point cur = e.GetPosition(pill);
             if (!dragging)
             {
-                if (Math.Abs(cur.X - start.X) + Math.Abs(cur.Y - start.Y) < 10)
+                if (Math.Abs(cur.X - start.X) + Math.Abs(cur.Y - start.Y) < 6)
                     return;
                 dragging = true;
                 pill.Opacity = 0.45; // the grabbed tab stays visible but dimmed
@@ -517,7 +736,61 @@ internal sealed class DockHost : Panel
                 keys = TopLevel.GetTopLevel(pill);
                 keys?.AddHandler(InputElement.KeyDownEvent, OnKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
             }
-            _manager.UpdateDrag(this, panelId, pill.PointToScreen(cur));
+
+            Point posInHeader = e.GetPosition(header);
+            bool inStripBand = node.Panels.Count > 1
+                && posInHeader.Y >= -18 && posInHeader.Y <= header.Bounds.Height + 18
+                && posInHeader.X >= -16 && posInHeader.X <= header.Bounds.Width + 16;
+
+            if (inStripBand)
+            {
+                if (!reordering)
+                {
+                    reordering = true;
+                    _manager.CancelDrag();
+                }
+
+                double maxOffset = Math.Max(0, scroller.Extent.Width - scroller.Viewport.Width);
+                if (maxOffset > 0.5)
+                {
+                    double sx = e.GetPosition(scroller).X;
+                    if (sx < 24)
+                        scroller.Offset = new Vector(Math.Clamp(scroller.Offset.X - 12, 0, maxOffset), 0);
+                    else if (sx > scroller.Viewport.Width - 24)
+                        scroller.Offset = new Vector(Math.Clamp(scroller.Offset.X + 12, 0, maxOffset), 0);
+                }
+
+                Point posInRow = e.GetPosition(tabsRow);
+                insertSlot = tabsRow.Children.Count;
+                for (int i = 0; i < tabsRow.Children.Count; i++)
+                {
+                    Rect b = tabsRow.Children[i].Bounds;
+                    if (b.X + b.Width * 0.5 > posInRow.X)
+                    {
+                        insertSlot = i;
+                        break;
+                    }
+                }
+
+                double x = insertSlot == 0
+                    ? tabsRow.Margin.Left
+                    : insertSlot >= tabsRow.Children.Count
+                        ? tabsRow.Margin.Left + tabsRow.Children[^1].Bounds.Right + 1
+                        : tabsRow.Margin.Left + (tabsRow.Children[insertSlot - 1].Bounds.Right + tabsRow.Children[insertSlot].Bounds.X) * 0.5;
+                Canvas.SetLeft(dropIndicator, Math.Max(0, x - 1));
+                Canvas.SetTop(dropIndicator, 2);
+                dropIndicator.IsVisible = true;
+            }
+            else
+            {
+                if (reordering)
+                {
+                    reordering = false;
+                    insertSlot = -1;
+                    dropIndicator.IsVisible = false;
+                }
+                _manager.UpdateDrag(this, panelId, pill.PointToScreen(cur));
+            }
             e.Handled = true;
         };
         pill.PointerReleased += (_, e) =>
@@ -525,12 +798,27 @@ internal sealed class DockHost : Panel
             if (!pressed)
                 return;
             bool wasDragging = dragging;
+            bool wasReordering = reordering;
+            int finalSlot = insertSlot;
             PixelPoint screen = pill.PointToScreen(e.GetPosition(pill));
             Stop();
             e.Pointer.Capture(null);
             e.Handled = true;
 
-            if (wasDragging)
+            if (wasDragging && wasReordering)
+            {
+                int oldIndex = node.Panels.FindIndex(p => string.Equals(p, panelId, StringComparison.Ordinal));
+                int targetIndex = finalSlot > oldIndex ? finalSlot - 1 : finalSlot;
+                bool moved = DockTreeOps.ReorderTab(node, panelId, targetIndex);
+                bool activated = !string.Equals(node.ActivePanel, panelId, StringComparison.Ordinal);
+                node.ActivePanel = panelId;
+                if (moved || activated)
+                {
+                    Rebuild();
+                    _manager.NotifyLayoutChanged();
+                }
+            }
+            else if (wasDragging)
             {
                 _manager.CompleteDrag(this, panelId, screen);
             }
@@ -1369,6 +1657,9 @@ internal sealed class DockWorkspaceManager
 
                 double nx = (screenPos.X - bounds.X) / (double)w;
                 double ny = (screenPos.Y - bounds.Y) / (double)h;
+                double localY = ny * slot.Bounds.Height;
+                if (localY <= DockHost.HeaderHeight)
+                    return (host, slot, DockDropZone.Center, bounds);
 
                 DockDropZone zone;
                 PixelRect preview;

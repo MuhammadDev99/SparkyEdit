@@ -45,7 +45,7 @@ public partial class TimelineCommands : ITimelineCommands, ISingleton<TimelineCo
         return (minZoom, maxZoom);
     }
 
-    /// <summary>Scrollable timeline length in frames: last clip (or the empty-timeline default) plus headroom.</summary>
+    /// <summary>Scrollable timeline length in frames: last clip (or the empty-timeline default) plus headroom, expanded by whole pages when the playhead advances past it.</summary>
     public static float GetTotalFrames(TimelineViewState state)
     {
         int? lastFrame = TimelineEditor.Timeline.GetLastClipFrame();
@@ -53,7 +53,19 @@ public partial class TimelineCommands : ITimelineCommands, ISingleton<TimelineCo
             ? lastFrame.Value
             : Config.EmptyTimelineFrames;
 
-        return (float)(baseFrames * Config.MaxZoomTimelineHeadroom);
+        double total = baseFrames * Config.MaxZoomTimelineHeadroom;
+        int playhead = state.Timeline.PlayheadPosition;
+        if (playhead >= total && state.Zoom > 0.0f && state.ViewportWidth > 0.0f)
+        {
+            double viewportFrames = state.ViewportWidth / state.Zoom;
+            if (viewportFrames > 0.0)
+            {
+                double extraPages = Math.Floor((playhead - total) / viewportFrames) + 1.0;
+                total += extraPages * viewportFrames;
+            }
+        }
+
+        return (float)total;
     }
 
     public static float GetMaxHorizontalScroll(TimelineViewState state)
@@ -192,6 +204,50 @@ public partial class TimelineCommands : ITimelineCommands, ISingleton<TimelineCo
         TimelineContext.Instance.ActiveCanvas?.Invalidate();
     }
 
+    /// <summary>
+    /// Premiere-style page scroll during playback. When <paramref name="onlyOnEdgeCross"/> is true (ongoing playback ticks),
+    /// advances the view by a page only when the playhead crosses out of the visible range so manual scrolling is not fought.
+    /// When false (playback just started), scrolls immediately if the playhead is outside the viewport.
+    /// </summary>
+    public void PageScrollPlayhead(int prevFrame, int currFrame, bool onlyOnEdgeCross)
+    {
+        var state = TimelineContext.Instance.ActiveState;
+        if (state == null || state.ViewportWidth <= 0.0f || state.Zoom <= 0.0f || state.IsScrubbing)
+            return;
+
+        float viewLeft = state.ScrollOffsetX;
+        float viewRight = viewLeft + state.ViewportWidth;
+        float prevX = prevFrame * state.Zoom;
+        float currX = currFrame * state.Zoom;
+
+        float desired;
+        if (onlyOnEdgeCross)
+        {
+            if (currFrame > prevFrame && prevX <= viewRight && currX >= viewRight)
+                desired = currX;
+            else if (currFrame < prevFrame && prevX >= viewLeft && currX <= viewLeft)
+                desired = currX - state.ViewportWidth;
+            else
+                return;
+        }
+        else
+        {
+            if (currX >= viewLeft && currX < viewRight)
+                return;
+
+            desired = PlaybackManager.Instance.PlaybackSpeed < 0.0
+                ? currX - state.ViewportWidth
+                : currX;
+        }
+
+        float clamped = Math.Clamp(desired, 0.0f, GetMaxHorizontalScroll(state));
+        if (MathF.Abs(clamped - state.ScrollOffsetX) < 0.01f)
+            return;
+
+        state.ScrollOffsetX = clamped;
+        TimelineContext.Instance.ActiveCanvas?.Invalidate();
+    }
+
     public void ZoomToFit()
     {
         var state = TimelineContext.Instance.ActiveState;
@@ -283,6 +339,7 @@ public partial class TimelineCommands : ITimelineCommands, ISingleton<TimelineCo
     // Tools & snapping
     void ITimelineCommands.SetTool(TimelineTool tool) => TimelineContext.Instance.SelectedTool = tool;
     void ITimelineCommands.ToggleSnapping() => TimelineContext.Instance.IsSnapping = !TimelineContext.Instance.IsSnapping;
+    void ITimelineCommands.ToggleSelectionFollowsPlayhead() => TimelineContext.Instance.SelectionFollowsPlayhead = !TimelineContext.Instance.SelectionFollowsPlayhead;
     void ITimelineCommands.ToggleSelectType() => TimelineInput.Instance.ToggleSelectType();
 
     // History

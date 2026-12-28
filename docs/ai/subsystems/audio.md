@@ -1,6 +1,6 @@
 # Audio
 
-**Where:** `PlaybackPipeline/AudioOutput/` (7k lines), `Native/AudioRT/`, `Features/Panels/RecordPanel`, `SilencePanel`, `TranscribePanel`.
+**Where:** `PlaybackPipeline/AudioOutput/` (8.2k lines), `Native/AudioRT/`, `Features/Panels/RecordPanel`, `SilencePanel`, `TranscribePanel`.
 - `AudioPlan.cs`: `AudioPlanBuilder` turns the timeline into an `AudioPlan` of segments at 48 kHz. `AudioMixer.cs`: the ONE place a plan becomes sound; live engine and export both call it.
 - `AudioEngine.cs`: continuous output stream (silence when stopped) — WASAPI (`NAudio.Wasapi`) on Windows, or `NativeAudioIO.cs` -> `Native/AudioIO/` (`miniaudio`) on Linux / cross-platform (which also handles mic capture). `ScrubAudio.cs`: short bursts while scrubbing. `AudioMixdown.cs`: export WAV (16/24-bit PCM or 32-bit float, 48 kHz stereo). `WavSource.cs` / `WavCache`: conformed cache WAVs mapped into memory (written by `CacheJob`).
 - `AudioMetering.cs` / `AudioDucking.cs`: ITU-R BS.1770 momentary LUFS + True-Peak metering (`AudioMeterHub`) and `SidechainDucker`; track-level `AudioGainDb`, `AudioPan`, `IsMuted`, `IsSolo` are applied in `AudioPlanBuilder` / `AudioMixer` (there is no mixer panel any more; the values live on `Track`).

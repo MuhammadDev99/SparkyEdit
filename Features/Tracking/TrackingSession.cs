@@ -67,6 +67,9 @@ public sealed class TrackingSession
     private readonly List<TrackPoint> _points = [];
     private TrackPoint? _active;
     private int _nextPointId = 1;
+    private readonly HashSet<int> _hydratedAssetIds = [];
+
+    internal void ResetHydrated() => _hydratedAssetIds.Clear();
     private int _defaultPatch = 32;
 
     /// <summary>Every tracking position in the viewport, in the order they were added.</summary>
@@ -308,11 +311,139 @@ public sealed class TrackingSession
             changed = true;
         }
 
+        changed |= HydrateFromLibrary(clip);
+
         if (changed)
         {
             Version++;
             Changed?.Invoke();
         }
+    }
+
+    private bool HydrateFromLibrary(TlClip clip)
+    {
+        if (TrackLibrary.Count == 0)
+            return false;
+
+        int videoId = (clip.Asset as SparkyEdit.AssetPanel.VideoAsset)?.Id ?? 0;
+        bool added = false;
+
+        foreach (TrackAsset asset in TrackLibrary.Items)
+        {
+            if (asset.IsCamera || asset.FirstGood < 0 || asset.FrameCount == 0 || _hydratedAssetIds.Contains(asset.Id))
+                continue;
+
+            bool alreadyPresent = false;
+            foreach (TrackPoint existing in _points)
+            {
+                if (existing.SavedAssetId == asset.Id)
+                {
+                    alreadyPresent = true;
+                    break;
+                }
+            }
+            if (alreadyPresent)
+                continue;
+
+            bool matches = asset.SourceClipId == clip.Id;
+            if (!matches && videoId > 0 && asset.Footage is { AssetId: > 0, SecondsPerFrame: not 0.0 } ft && ft.AssetId == videoId && clip.Duration > 0)
+            {
+                double t0 = ft.SecondsOf(0);
+                double t1 = ft.SecondsOf(asset.FrameCount - 1);
+                double minTrackSec = Math.Min(t0, t1), maxTrackSec = Math.Max(t0, t1);
+                double c0 = TrackSpace.SecondsAt(clip, 0);
+                double c1 = TrackSpace.SecondsAt(clip, clip.Duration - 1);
+                double minClipSec = Math.Min(c0, c1), maxClipSec = Math.Max(c0, c1);
+                matches = maxTrackSec >= minClipSec && minTrackSec <= maxClipSec;
+            }
+            if (!matches)
+                continue;
+
+            _hydratedAssetIds.Add(asset.Id);
+
+            int refIdx = asset.FirstGood;
+            float sw = Math.Max(1, asset.SourceWidth), sh = Math.Max(1, asset.SourceHeight);
+            int patch = Math.Clamp(asset.PatchSize > 0 ? asset.PatchSize : 32, MinPatch, MaxPatch);
+            double srcSec = asset.Footage is { SecondsPerFrame: not 0.0 } fInfo
+                ? fInfo.SecondsOf(refIdx)
+                : TrackSpace.SecondsAt(clip, Math.Clamp(refIdx, 0, Math.Max(0, clip.Duration - 1)));
+            int localFrame = TrackSpace.FrameAt(clip, srcSec) ?? -1;
+
+            PointTrack rawA = PointTrackFromAsset(clip.Id, asset, secondPoint: false);
+            var p1 = new TrackPoint
+            {
+                Id = _nextPointId++,
+                Source = clip,
+                Frame = localFrame,
+                SourceSeconds = srcSec,
+                U = Math.Clamp((asset.X[refIdx] + 0.5f) / sw, 0f, 1f),
+                V = Math.Clamp((asset.Y[refIdx] + 0.5f) / sh, 0f, 1f),
+                Patch = patch,
+                Raw = rawA,
+                PictureWidth = asset.SourceWidth,
+                PictureHeight = asset.SourceHeight,
+                SavedAssetId = asset.Id,
+            };
+            p1.Result = p1.ViewFor(clip) ?? rawA;
+            p1.SavedResult = p1.Result;
+
+            if (asset.IsPair)
+            {
+                PointTrack rawB = PointTrackFromAsset(clip.Id, asset, secondPoint: true);
+                var p2 = new TrackPoint
+                {
+                    Id = _nextPointId++,
+                    Owner = p1,
+                    Source = clip,
+                    Frame = localFrame,
+                    SourceSeconds = srcSec,
+                    U = Math.Clamp((asset.X2![refIdx] + 0.5f) / sw, 0f, 1f),
+                    V = Math.Clamp((asset.Y2![refIdx] + 0.5f) / sh, 0f, 1f),
+                    Patch = patch,
+                    Raw = rawB,
+                    PictureWidth = asset.SourceWidth,
+                    PictureHeight = asset.SourceHeight,
+                };
+                p2.Result = p2.ViewFor(clip) ?? rawB;
+                p1.Partner = p2;
+                p1.SavedPartnerResult = p2.Result;
+                _points.Add(p1);
+                _points.Add(p2);
+            }
+            else
+            {
+                _points.Add(p1);
+            }
+            added = true;
+        }
+
+        return added;
+    }
+
+    private static PointTrack PointTrackFromAsset(int clipId, TrackAsset asset, bool secondPoint)
+    {
+        int n = asset.FrameCount;
+        int refIdx = asset.FirstGood;
+        float[] xs = secondPoint ? asset.X2! : asset.X;
+        float[] ys = secondPoint ? asset.Y2! : asset.Y;
+        var pt = new PointTrack(clipId, n, asset.SourceWidth, asset.SourceHeight, refIdx, xs[refIdx], ys[refIdx]);
+        Array.Copy(xs, pt.X, n);
+        Array.Copy(ys, pt.Y, n);
+        Array.Copy(asset.State, pt.State, n);
+        if (asset.Footage is { SecondsPerFrame: not 0.0 } footage)
+        {
+            var secs = new double[n];
+            for (int i = 0; i < n; i++)
+                secs[i] = footage.SecondsOf(i);
+            pt.SourceSeconds = secs;
+            pt.SourcePeriod = Math.Abs(footage.SecondsPerFrame);
+            pt.ClipLocal = false;
+        }
+        else
+        {
+            pt.ClipLocal = true;
+        }
+        return pt;
     }
 
     // ---- the selection ----------------------------------------------------------------------------------------------------------------
@@ -321,7 +452,7 @@ public sealed class TrackingSession
     private readonly HashSet<TrackPoint> _selected = [];
 
     /// <summary>True: the viewer draws every marker of the picture. False: only the selected ones.</summary>
-    public bool ShowAllMarkers { get; private set; } = true;
+    public bool ShowAllMarkers { get; private set; } = false;
 
     public void SetShowAllMarkers(bool on)
     {
@@ -477,13 +608,102 @@ public sealed class TrackingSession
     /// </summary>
     public void RebaseActiveToFrame(int localFrame)
     {
-        if (IsRunning || _active is not { } marker || IsTracked(marker) || marker.Frame == localFrame)
+        if (_active != null)
+            RebaseActiveToFrame(_active.Source, localFrame);
+    }
+
+    public bool ActiveNeedsRetrack => _active is { NeedsRetrack: true };
+
+    public bool HasExistingSavedAsset => _active is { SavedAssetId: > 0 } p && TrackLibrary.Find(p.SavedAssetId) != null;
+
+    private static int NearestTimeIndex(double[] times, double target)
+    {
+        int lo = 0, hi = times.Length - 1;
+        while (lo < hi)
+        {
+            int mid = lo + ((hi - lo) >> 1);
+            if (times[mid] < target)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        if (lo > 0 && Math.Abs(times[lo - 1] - target) < Math.Abs(times[lo] - target))
+            return lo - 1;
+        return lo;
+    }
+
+    private static void StampPointIntoRaw(TrackPoint p)
+    {
+        if (p.Raw is not { FrameCount: > 0 } raw || p.Frame < 0)
             return;
+
+        int idx = -1;
+        if (!raw.ClipLocal && raw.SourceSeconds is { Length: > 0 } secs)
+        {
+            double step = secs.Length > 1 ? Math.Abs(secs[1] - secs[0]) : Math.Max(raw.SourcePeriod, 1.0 / 30.0);
+            double tolerance = Math.Max(0.6 * step, 0.002);
+            int j = NearestTimeIndex(secs, p.SourceSeconds);
+            if (Math.Abs(secs[j] - p.SourceSeconds) <= tolerance)
+                idx = j;
+        }
+        else if (raw.ClipLocal && p.Frame < raw.FrameCount)
+        {
+            idx = p.Frame;
+        }
+
+        if (idx >= 0)
+        {
+            raw.X[idx] = p.U * raw.SourceWidth - 0.5f;
+            raw.Y[idx] = p.V * raw.SourceHeight - 0.5f;
+            raw.State[idx] = SampleState.Good;
+            p.ClearViewCache();
+            p.Result = p.ViewFor(p.Source) ?? raw;
+        }
+    }
+
+    public void RebaseActiveToFrame(TlClip clip, int localFrame)
+    {
+        if (IsRunning || _active is not { } marker)
+            return;
+        int frame = Math.Max(0, localFrame);
+        if (marker.Source.Id == clip.Id && marker.Frame == frame)
+            return;
+
+        bool wasTracked = IsTracked(marker);
         foreach (TrackPoint p in MarkerPoints())
         {
-            p.Frame = Math.Max(0, localFrame);
-            p.SourceSeconds = TrackSpace.SecondsAt(p.Source, p.Frame);
+            if (wasTracked)
+            {
+                PointTrack? view = p.Source.Id == clip.Id ? p.Result : p.ViewFor(clip);
+                if (view is { FrameCount: > 0 })
+                {
+                    int f = Math.Clamp(frame, 0, view.FrameCount - 1);
+                    if (view.State[f] == SampleState.None)
+                    {
+                        int best = -1;
+                        for (int d = 1; d < view.FrameCount && best < 0; d++)
+                        {
+                            if (f - d >= 0 && view.State[f - d] != SampleState.None)
+                                best = f - d;
+                            else if (f + d < view.FrameCount && view.State[f + d] != SampleState.None)
+                                best = f + d;
+                        }
+                        if (best >= 0)
+                            f = best;
+                    }
+                    if (view.State[f] != SampleState.None)
+                    {
+                        p.U = Math.Clamp((view.X[f] + 0.5f) / Math.Max(1, view.SourceWidth), 0f, 1f);
+                        p.V = Math.Clamp((view.Y[f] + 0.5f) / Math.Max(1, view.SourceHeight), 0f, 1f);
+                    }
+                }
+            }
+            p.Source = clip;
+            p.Frame = frame;
+            p.SourceSeconds = TrackSpace.SecondsAt(clip, frame);
             p.Spot = null;
+            if (p.Raw != null)
+                p.Result = p.ViewFor(clip) ?? p.Raw;
         }
         Version++;
         Changed?.Invoke();
@@ -776,15 +996,15 @@ public sealed class TrackingSession
         Moved(point, commit);
     }
 
-    /// <summary>A point of the active marker was moved: its track (and, for two points, the other one's: they are one track) is stale, its spot has to be checked again.</summary>
+    /// <summary>A point of the active marker was moved: stamp it into the track without wiping other clips, and mark it ready for retracking.</summary>
     private void Moved(TrackPoint point, bool commit)
     {
         TrackPoint owner = point.Owner ?? point;
-        if (owner.Result != null || owner.Partner?.Result != null)
+        if (owner.Raw != null)
         {
-            owner.Result = null;
-            if (owner.Partner != null)
-                owner.Partner.Result = null;
+            owner.NeedsRetrack = true;
+            if (commit)
+                StampPointIntoRaw(point);
             Message = null;
         }
         point.Spot = null;
@@ -814,8 +1034,15 @@ public sealed class TrackingSession
         first.V = v1;
         second.U = u2;
         second.V = v2;
-        first.Result = null;
-        second.Result = null;
+        if (first.Raw != null || second.Raw != null)
+        {
+            first.NeedsRetrack = true;
+            if (commit)
+            {
+                StampPointIntoRaw(first);
+                StampPointIntoRaw(second);
+            }
+        }
         first.Spot = null;
         second.Spot = null;
         Message = null;
@@ -886,6 +1113,12 @@ public sealed class TrackingSession
     {
         if (Source == null || IsRunning || Current is not { } now)
             return;
+        if (_active is { NeedsRetrack: true } owner)
+        {
+            StampPointIntoRaw(owner);
+            if (owner.Partner is { } partner)
+                StampPointIntoRaw(partner);
+        }
         StartProbe(now);
         foreach (TrackPoint p in MarkerPoints())
         {
@@ -940,7 +1173,7 @@ public sealed class TrackingSession
 
     // ---- options --------------------------------------------------------------------------------------------------------------------
 
-    public const int MinPatch = 16;
+    public const int MinPatch = 8;
     public const int MaxPatch = 64;
 
     /// <summary>Side of the patch in pixels (a multiple of 4, 16..64: what the tracker can hold) of the point that is being edited.</summary>
@@ -1035,7 +1268,7 @@ public sealed class TrackingSession
     private TkOptions BuildOptions(int patch, TlClip clip, Timeline timeline, bool wholeVideo)
     {
         TkOptions o = NativeTracker.DefaultOptions();
-        o.PatchSize = Math.Clamp(patch / 4 * 4, 16, 64);
+        o.PatchSize = Math.Clamp(patch / 4 * 4, MinPatch, MaxPatch);
         o.SearchRadius = Math.Clamp((int)Math.Round(InferSearchRadius(clip, timeline, wholeVideo) * TuneSearch), 8, 256); // the worked out radius, scaled by the "Search range" slider
         o.MinConfidence = TuneMatch;
         o.FollowConfidence = TuneFollow;
@@ -1127,7 +1360,12 @@ public sealed class TrackingSession
 
     /// <summary>The request for <paramref name="point"/>. <paramref name="forTrack"/> false: only the moment of the marker (the spot probe), whatever the range is.</summary>
     private PointTrackRequest BuildRequest(TrackPoint point, bool forTrack)
+        => BuildRequest(point, forTrack, null, out _, out _);
+
+    private PointTrackRequest BuildRequest(TrackPoint point, bool forTrack, IReadOnlyList<TlClip>? spanClips, out int overwriteFirst, out int overwriteLast, bool forwardOnly = false)
     {
+        overwriteFirst = -1;
+        overwriteLast = -1;
         TlClip clip = point.Source;
         if (clip.Track?.Timeline is not Timeline timeline)
             throw new InvalidOperationException("The clip is not on a timeline any more.");
@@ -1135,6 +1373,49 @@ public sealed class TrackingSession
         if (fps <= 0.0)
             fps = 30.0;
         bool wholeVideo = point.Frame < 0 || (forTrack && Range == TrackRange.FullVideo);
+
+        // Multiple selected clips from the same video (or retracking an existing source-time track) with Full clip: stay in source-time so retracking merges cleanly
+        if (forTrack && Range == TrackRange.FullClip && (spanClips is { Count: > 1 } || point.Raw is { ClipLocal: false }) && clip.Asset != null)
+        {
+            IReadOnlyList<TlClip> effectiveSpan = spanClips is { Count: > 0 } ? spanClips : [clip];
+            double minSec = double.PositiveInfinity, maxSec = double.NegativeInfinity;
+            int assetId = clip.Asset.Id;
+            foreach (TlClip c in effectiveSpan)
+            {
+                if (c.Type != ClipType.Video || c.Duration <= 0 || c.Asset == null)
+                    continue;
+                if (!ReferenceEquals(c.Asset, clip.Asset) && !(assetId > 0 && c.Asset.Id == assetId))
+                    continue;
+                double s0 = TrackSpace.SecondsAt(c, 0);
+                double s1 = TrackSpace.SecondsAt(c, c.Duration - 1);
+                minSec = Math.Min(minSec, Math.Min(s0, s1));
+                maxSec = Math.Max(maxSec, Math.Max(s0, s1));
+            }
+            if (double.IsFinite(minSec) && double.IsFinite(maxSec) && minSec <= maxSec)
+            {
+                TkOptions spanOptions = BuildOptions(point.Patch, clip, timeline, wholeVideo: true);
+                PointTrackRequest spanReq = PointTrackRequest.FromVideo(clip, point.SourceSeconds, point.U, point.V, spanOptions);
+                double videoFps = spanReq.SourceSeconds.Length > 1 ? 1.0 / Math.Max(1e-6, spanReq.SourceSeconds[1] - spanReq.SourceSeconds[0]) : fps;
+                int spanFirst = Math.Clamp((int)Math.Floor(minSec * videoFps), 0, spanReq.SourceSeconds.Length - 1);
+                int spanLast = Math.Clamp((int)Math.Ceiling(maxSec * videoFps), 0, spanReq.SourceSeconds.Length - 1);
+                if (forwardOnly)
+                {
+                    spanFirst = spanReq.StartFrame;
+                    spanLast = Math.Max(spanLast, spanReq.StartFrame);
+                    overwriteFirst = spanFirst;
+                    overwriteLast = spanLast;
+                }
+                else
+                {
+                    overwriteFirst = spanFirst;
+                    overwriteLast = spanLast;
+                    spanFirst = Math.Min(spanFirst, spanReq.StartFrame);
+                    spanLast = Math.Max(spanLast, spanReq.StartFrame);
+                }
+                return spanReq.WithRange(spanFirst, spanLast).AsNormalized();
+            }
+        }
+
         TkOptions options = BuildOptions(point.Patch, clip, timeline, wholeVideo);
 
         // the marker is on a moment of the video this clip does not show: only a track of the whole video can start there
@@ -1142,16 +1423,32 @@ public sealed class TrackingSession
         {
             if (forTrack && Range != TrackRange.FullVideo)
                 throw new InvalidOperationException("This marker sits on a moment of the video that this clip does not show. Choose Full video, or add the marker on a frame of this clip.");
-            return PointTrackRequest.FromVideo(clip, point.SourceSeconds, point.U, point.V, options).AsNormalized();
+            PointTrackRequest vidReq = PointTrackRequest.FromVideo(clip, point.SourceSeconds, point.U, point.V, options);
+            if (forwardOnly)
+            {
+                overwriteFirst = vidReq.StartFrame;
+                overwriteLast = vidReq.SourceSeconds.Length - 1;
+                return vidReq.WithRange(overwriteFirst, overwriteLast).AsNormalized();
+            }
+            return vidReq.AsNormalized();
         }
 
         if (!forTrack)
             return PointTrackRequest.From(clip, point.Frame / fps, point.U, point.V, true, true, options).AsNormalized();
 
         if (Range == TrackRange.FullVideo)
-            return PointTrackRequest.FromVideo(clip, point.SourceSeconds, point.U, point.V, options).AsNormalized();
+        {
+            PointTrackRequest vidReq = PointTrackRequest.FromVideo(clip, point.SourceSeconds, point.U, point.V, options);
+            if (forwardOnly)
+            {
+                overwriteFirst = vidReq.StartFrame;
+                overwriteLast = vidReq.SourceSeconds.Length - 1;
+                return vidReq.WithRange(overwriteFirst, overwriteLast).AsNormalized();
+            }
+            return vidReq.AsNormalized();
+        }
 
-        PointTrackRequest request = PointTrackRequest.From(clip, point.Frame / fps, point.U, point.V, true, true, options);
+        PointTrackRequest request = PointTrackRequest.From(clip, point.Frame / fps, point.U, point.V, true, !forwardOnly, options);
         int count = Math.Max(1, clip.Duration);
         int first = 0, last = count - 1;
         switch (Range)
@@ -1169,14 +1466,21 @@ public sealed class TrackingSession
                 last = Math.Min(count - 1, point.Frame + (int)Math.Round(Math.Max(0.0, AfterSeconds) * fps));
                 break;
         }
+        if (forwardOnly)
+        {
+            first = Math.Clamp(request.StartFrame, 0, count - 1);
+            last = Math.Max(last, first);
+            overwriteFirst = first;
+            overwriteLast = last;
+        }
         return request.WithRange(first, last).AsNormalized();
     }
 
     /// <summary>
     /// Tracks every selected marker of the active marker's picture, one after the other (the progress bar covers all of them). A 2-point marker (see <see cref="SetTwoPoint"/>)
-    /// tracks its second point right after its first.
+    /// tracks its second point right after its first. When <paramref name="spanClips"/> holds several clips of the same video, the Full clip range spans all of them in source time.
     /// </summary>
-    public void Start()
+    public void Start(IReadOnlyList<TlClip>? spanClips = null, bool forwardOnly = false)
     {
         if (IsRunning || _active == null)
             return;
@@ -1195,25 +1499,90 @@ public sealed class TrackingSession
             return;
 
         Message = null;
-        RunQueue(runs, 0);
+        RunQueue(runs, 0, spanClips, forwardOnly);
     }
 
-    private void RunQueue(List<TrackPoint> runs, int index)
+    private void RunQueue(List<TrackPoint> runs, int index, IReadOnlyList<TlClip>? spanClips, bool forwardOnly = false)
     {
         double span = 1.0 / runs.Count;
-        RunPoint(runs[index], index * span, span, index + 1 < runs.Count ? () => RunQueue(runs, index + 1) : null);
+        RunPoint(runs[index], index * span, span, index + 1 < runs.Count ? () => RunQueue(runs, index + 1, spanClips, forwardOnly) : null, spanClips, forwardOnly);
     }
 
     /// <summary>
     /// One analysis. <paramref name="progressFrom"/> / <paramref name="progressSpan"/>: the part of the progress bar this run fills (a pair fills it in two halves).
     /// <paramref name="then"/> runs on the UI thread right after a run that FINISHED (not after a cancel or an error), still inside the same "running" state.
     /// </summary>
-    private void RunPoint(TrackPoint point, double progressFrom, double progressSpan, Action? then)
+    internal static PointTrack MergeTracks(PointTrack previousRaw, PointTrack fresh, int overwriteFirst, int overwriteLast)
+    {
+        if (!fresh.ClipLocal && fresh.SourceSeconds is { Length: > 0 } newSecs && previousRaw.SourceSeconds is { Length: > 0 } oldSecs)
+        {
+            if (previousRaw.ClipLocal)
+            {
+                double oldStep = oldSecs.Length > 1 ? Math.Abs(oldSecs[1] - oldSecs[0]) : Math.Max(previousRaw.SourcePeriod, 1.0 / 30.0);
+                double oldTol = Math.Max(0.6 * oldStep, 0.002);
+                for (int i = 0; i < Math.Min(fresh.FrameCount, newSecs.Length); i++)
+                {
+                    bool outsideOverwrite = overwriteFirst >= 0 && (i < overwriteFirst || i > overwriteLast);
+                    if (overwriteFirst >= 0 ? !outsideOverwrite : fresh.State[i] != SampleState.None)
+                        continue;
+                    int j = NearestTimeIndex(oldSecs, newSecs[i]);
+                    if (j >= 0 && j < previousRaw.FrameCount && previousRaw.State[j] != SampleState.None && Math.Abs(oldSecs[j] - newSecs[i]) <= oldTol)
+                    {
+                        fresh.X[i] = previousRaw.X[j];
+                        fresh.Y[i] = previousRaw.Y[j];
+                        fresh.Confidence[i] = previousRaw.Confidence[j];
+                        fresh.State[i] = previousRaw.State[j];
+                    }
+                }
+            }
+            else
+            {
+                double step = newSecs.Length > 1 ? Math.Abs(newSecs[1] - newSecs[0]) : Math.Max(fresh.SourcePeriod, 1.0 / 30.0);
+                double tolerance = Math.Max(0.6 * step, 0.002);
+                int oldCount = Math.Min(previousRaw.FrameCount, oldSecs.Length);
+                for (int j = 0; j < oldCount; j++)
+                {
+                    if (previousRaw.State[j] == SampleState.None)
+                        continue;
+                    int i = NearestTimeIndex(newSecs, oldSecs[j]);
+                    if (i < 0 || i >= fresh.FrameCount || Math.Abs(newSecs[i] - oldSecs[j]) > tolerance)
+                        continue;
+                    bool outsideOverwrite = overwriteFirst >= 0 && (i < overwriteFirst || i > overwriteLast);
+                    if (overwriteFirst >= 0 ? outsideOverwrite : fresh.State[i] == SampleState.None)
+                    {
+                        fresh.X[i] = previousRaw.X[j];
+                        fresh.Y[i] = previousRaw.Y[j];
+                        fresh.Confidence[i] = previousRaw.Confidence[j];
+                        fresh.State[i] = previousRaw.State[j];
+                    }
+                }
+            }
+        }
+        else if (fresh.ClipLocal && previousRaw.ClipLocal && previousRaw.ClipId == fresh.ClipId && previousRaw.FrameCount == fresh.FrameCount)
+        {
+            for (int i = 0; i < fresh.FrameCount; i++)
+            {
+                bool outsideOverwrite = overwriteFirst >= 0 && (i < overwriteFirst || i > overwriteLast);
+                if ((overwriteFirst >= 0 ? outsideOverwrite : fresh.State[i] == SampleState.None) && previousRaw.State[i] != SampleState.None)
+                {
+                    fresh.X[i] = previousRaw.X[i];
+                    fresh.Y[i] = previousRaw.Y[i];
+                    fresh.Confidence[i] = previousRaw.Confidence[i];
+                    fresh.State[i] = previousRaw.State[i];
+                }
+            }
+        }
+        fresh.Finish();
+        return fresh;
+    }
+
+    private void RunPoint(TrackPoint point, double progressFrom, double progressSpan, Action? then, IReadOnlyList<TlClip>? spanClips = null, bool forwardOnly = false)
     {
         PointTrackRequest req;
+        int overwriteFirst, overwriteLast;
         try
         {
-            req = BuildRequest(point, forTrack: true);
+            req = BuildRequest(point, forTrack: true, spanClips, out overwriteFirst, out overwriteLast, forwardOnly);
         }
         catch (Exception ex)
         {
@@ -1225,11 +1594,11 @@ public sealed class TrackingSession
         }
 
         int clipId = point.Source.Id;
+        PointTrack? previousRaw = point.Raw;
         var cts = new CancellationTokenSource();
         _cts = cts;
         IsRunning = true;
         Progress = progressFrom;
-        point.Result = null;
         Version++;
         Changed?.Invoke();
 
@@ -1271,10 +1640,12 @@ public sealed class TrackingSession
                 bool finished = !cancelled && error == null && track != null && track.ClipId == clipId;
                 if (finished)
                 {
-                    // the analysis may cover the whole video: the point keeps it and shows the clip's part of it
-                    point.Raw = track;
-                    point.Result = point.ViewFor(point.Source) ?? track;
-                    point.Spot = track!.Init;
+                    // Merge the newly tracked range into any existing track so good tracking on other clips is preserved
+                    PointTrack finalTrack = previousRaw != null ? MergeTracks(previousRaw, track!, overwriteFirst, overwriteLast) : track!;
+                    point.ClearViewCache();
+                    point.Raw = finalTrack;
+                    point.Result = point.ViewFor(point.Source) ?? finalTrack;
+                    point.Spot = finalTrack.Init;
                 }
 
                 if (finished && then != null)
@@ -1284,6 +1655,9 @@ public sealed class TrackingSession
                     then();
                     return;
                 }
+
+                if (finished)
+                    (point.Owner ?? point).NeedsRetrack = false;
 
                 IsRunning = false;
                 Progress = 1;
@@ -1397,30 +1771,103 @@ public sealed class TrackingSession
         if (point is not { Result: { GoodFrames: > 0 } track })
             throw new InvalidOperationException("Track the point first.");
 
-        // remember which video (and which moments of it) the samples belong to, so the cards can show the real footage under the path
-        TrackFootageInfo? footage = TrackFootageInfo.FromClip(point.Source);
-        TrackAsset asset;
-        PointTrack? partnerTrack = null;
-        if (point.Partner is { } partner)
+        TrackPoint? partner = point.Partner;
+        PointTrack? partnerTrack = partner?.Result;
+        if (partner != null)
         {
-            // two points tracked together: ONE card that also knows how the picture turned and grew
-            partnerTrack = partner.Result;
             if (partnerTrack is not { GoodFrames: > 0 })
                 throw new InvalidOperationException("Press Track to follow both points.");
             if (!FoundTogether(track, partnerTrack))
                 throw new InvalidOperationException("The two points were never found on the same frames. Move them onto clearer spots and track again.");
-            asset = TrackLibrary.AddPair(track, partnerTrack, point.Patch, baseName, footage);
+        }
+
+        // Source-time track (multi-clip same-source or FullVideo): save the tracked source-time slice so it can be dropped onto any clip of the same video
+        TrackFootageInfo? footage;
+        PointTrack saveA = track;
+        PointTrack? saveB = partnerTrack;
+        if (point.Raw is { ClipLocal: false, SourceSeconds: { Length: > 0 } secs } raw
+            && (partner == null || (partner.Raw is { ClipLocal: false } pr && pr.FrameCount == raw.FrameCount)))
+        {
+            PointTrack? rawB = partner?.Raw;
+            int first = -1, last = -1;
+            int n = Math.Min(raw.FrameCount, secs.Length);
+            for (int i = 0; i < n; i++)
+            {
+                bool has = raw.State[i] != SampleState.None || (rawB != null && rawB.State[i] != SampleState.None);
+                if (!has)
+                    continue;
+                if (first < 0)
+                    first = i;
+                last = i;
+            }
+            if (first >= 0)
+            {
+                saveA = SliceTrack(raw, first, last);
+                saveB = rawB != null ? SliceTrack(rawB, first, last) : null;
+                int assetId = (point.Source.Asset as SparkyEdit.AssetPanel.VideoAsset)?.Id ?? 0;
+                double startSec = secs[first];
+                double stepSec = last > first && Math.Abs(secs[last] - secs[first]) > 1e-6
+                    ? (secs[last] - secs[first]) / (last - first)
+                    : (secs.Length > 1 && Math.Abs(secs[1] - secs[0]) > 1e-6
+                        ? secs[1] - secs[0]
+                        : (raw.SourcePeriod > 0.0 ? raw.SourcePeriod : 1.0 / 30.0));
+                double vFps = stepSec > 0.0 ? 1.0 / stepSec : 30.0;
+                footage = assetId > 0 ? new TrackFootageInfo(assetId, startSec, stepSec, vFps) : TrackFootageInfo.FromClip(point.Source);
+            }
+            else
+            {
+                footage = TrackFootageInfo.FromClip(point.Source);
+            }
         }
         else
         {
-            asset = TrackLibrary.Add(track, point.Patch, baseName, footage);
+            footage = TrackFootageInfo.FromClip(point.Source);
         }
+
+        TrackAsset asset;
+        if (point.SavedAssetId > 0 && TrackLibrary.Find(point.SavedAssetId) is { } existing)
+        {
+            TrackAsset updated = saveB != null
+                ? TrackAsset.FromPair(existing.Id, existing.Name, saveA, saveB, point.Patch, footage)
+                : TrackAsset.From(existing.Id, existing.Name, saveA, point.Patch, footage);
+            asset = TrackLibrary.Update(existing.Id, updated);
+        }
+        else
+        {
+            asset = saveB != null
+                ? TrackLibrary.AddPair(saveA, saveB, point.Patch, baseName, footage)
+                : TrackLibrary.Add(saveA, point.Patch, baseName, footage);
+        }
+
+        point.NeedsRetrack = false;
         point.SavedResult = track;
         point.SavedPartnerResult = partnerTrack;
         point.SavedAssetId = asset.Id;
+        _hydratedAssetIds.Add(asset.Id);
         Message = null;
         Changed?.Invoke();
         return asset;
+    }
+
+    private static PointTrack SliceTrack(PointTrack src, int first, int last)
+    {
+        int len = Math.Max(1, last - first + 1);
+        int start = Math.Clamp(src.StartFrame - first, 0, len - 1);
+        var sliced = new PointTrack(src.ClipId, len, src.SourceWidth, src.SourceHeight, start, src.StartX, src.StartY);
+        Array.Copy(src.X, first, sliced.X, 0, len);
+        Array.Copy(src.Y, first, sliced.Y, 0, len);
+        Array.Copy(src.Confidence, first, sliced.Confidence, 0, len);
+        Array.Copy(src.State, first, sliced.State, 0, len);
+        if (src.SourceSeconds is { } srcSecs && srcSecs.Length >= first + len)
+        {
+            var slicedSecs = new double[len];
+            Array.Copy(srcSecs, first, slicedSecs, 0, len);
+            sliced.SourceSeconds = slicedSecs;
+        }
+        sliced.Init = src.Init;
+        sliced.SourcePeriod = src.SourcePeriod;
+        sliced.ClipLocal = false;
+        return sliced;
     }
 
     /// <summary>Removes the saved card of the active point from the library (the clips that already carry it keep their keyframes).</summary>
@@ -1559,6 +2006,10 @@ public sealed class TrackPoint
     public int PictureHeight { get; set; }
     public PointTrack? SavedResult { get; set; }
     public int SavedAssetId { get; set; }
+
+    public bool NeedsRetrack { get; set; }
+
+    internal void ClearViewCache() => _views.Clear();
 
     /// <summary>The second point of this marker (a two point marker); null = the marker is this point alone. Always a point of the same clip, created and removed with the marker.</summary>
     public TrackPoint? Partner { get; set; }

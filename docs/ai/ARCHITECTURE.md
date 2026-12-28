@@ -40,9 +40,9 @@ Why plans are copied: the decode and render threads must never read the live tim
 Effects (`Effects/**/*.speffect` + `.hlsl`), transitions (`Transitions/**/*.sptrans` + `.hlsl`) and particles (`Particles/**/*.spparticle`) are copied next to the exe by `SparkyEdit.csproj` and scanned by `EffectLibrary`, `TransitionLibrary`, `ParticleLibrary`. User and AI made ones live in the user data folder (`%AppData%\SparkyEdit\{Effects,Transitions,Particles}` on Windows; XDG config/data on Linux via `SparkyPaths`), with AI creations in the `AI` sub folder. `generated/content_catalog.md` lists them all.
 
 ## 6. AI surfaces
-- Out-of-process Python workers for models (TTS, depth, SAM roto, transcription, image generation, vocal isolation), one process each, JSON over pipes; `AiModelManager` allows one resident model at a time.
+- Out-of-process Python workers for models (TTS, depth, SAM roto + MatAnyone-E matting, transcription + CrisperWhisper verbatim, image generation, vocal isolation, RIFE slow-mo, CPU Silero VAD), one process each, JSON over pipes; `AiModelManager` allows one resident model at a time.
 - The scripting API `Sparky` (`Features/Panels/ScriptPanel/Api`): scripts run on a background thread and reach the model only via `Ui.Run`. Used by the in-app assistant and by MCP `run_script`.
-- The MCP server (`Features/Mcp`, `http://127.0.0.1:47600/mcp`, loopback only): 54 tools to inspect, edit (via scripts), screenshot, listen, create effects / models / images, export.
+- The MCP server (`Features/Mcp`, `http://127.0.0.1:47600/mcp`, loopback only): 59 tools (full mode; 13 in simple mode) to inspect, edit (via scripts), screenshot, listen, create effects / models / images, export.
 
 ## 7. Cross-language boundaries (where agents get lost)
 | Boundary | C# side | Other side | Contract |

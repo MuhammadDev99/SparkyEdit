@@ -12,11 +12,12 @@ Main window (`MainWindow.cs`): a dock workspace (`DockWorkspaceManager`) under t
 | `EffectsPanel` / `EffectControlsPanel` | effect library; per clip parameters and keyframe lanes |
 | `TransitionsPanel` / `TransitionControlsPanel` | transition library; settings |
 | `TextEffectsPanel`, `FontsPanel` | text presets; Google Fonts install |
+| `MaterialsPanel` | PBR material inspector for `MaterialAsset`s (base color, metallic/roughness/normal/AO/emissive/opacity texture maps) |
 | `ParticlePanel` | particle presets |
-| `CustomElementsPanel` | ready-made animated elements (time counter, procedural tree, fireworks): custom clips found in the `CustomElements/` folder, added through the asset import |
+| `CustomElementsPanel` | ready-made animated elements (`balloon-pop`, `code-card`, `time-counter`, `procedural-tree`, `fireworks`): custom clips found in the `CustomElements/` folder, added through the asset import |
 | `ScriptPanel` | `Sparky` API, editor, in-app assistant (`Ai/`) |
 | `RotoPanel`, `TrackPanel`, `DepthPanel`, `SlowMoPanel` | roto, tracking cards, depth, AI RIFE slow-mo |
 | `TranscribePanel`, `TtsPanel`, `ImageGenPanel`, `RecordPanel`, `SilencePanel`, `VocalIsolatorPanel` | captions, speech, image gen, mic recording, silence cutting, vocal/noise splitting |
-| `ExportQueue` | background export queue |
+| `ExportQueue` (`Features/Windows/ExportWindow/Export.Queue.cs`) | background export queue (`ExportQueuePanelControl`) |
 | `AiModels` | one-resident-model manager |
 Shared UI and services: `Features/Shared` (Docking [`DockWorkspaceManager`, `DockHost`], Interchange [`OtioInterchange`], InputDispatcher, ContextMenu, Notification, SaveService, CacheService, ThemeService, Platform [`LinuxX11`, `VeldridSurfaceTarget`], GpuService [`GpuCatalog`], AiInstaller [`AiInstallService`, `AiHfAuth`], cursors). Per file detail: `generated/files/Features_Panels_<Name>.md`.

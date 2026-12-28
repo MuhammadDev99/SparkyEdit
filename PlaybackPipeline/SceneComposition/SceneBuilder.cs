@@ -237,8 +237,8 @@ public static class SceneBuilder
             model = SceneProjection.Apply(model, layerProjection, cameraDistance);
 
             IReadOnlyList<LayerEffect>? shaderEffects = flat
-                ? ShaderEffectsOf(layer.Clip, ownFrame - layer.Clip.Start, scrub, layer.Asset as TextAsset, layer.Phase?.Shader != null, layer.SourceSeconds)
-                : (layer.Asset is ImageAsset or VideoAsset or SequenceAsset or TextAsset ? ShaderEffectsOf(layer.Clip, ownFrame - layer.Clip.Start, scrub, sourceSeconds: layer.SourceSeconds)
+                ? ShaderEffectsOf(layer.Clip, ownFrame - layer.Clip.Start, scrub, layer.Asset as TextAsset, layer.Phase?.Shader != null, layer.SourceSeconds, includeBoundsScale: true)
+                : (layer.Asset is ImageAsset or VideoAsset or SequenceAsset or TextAsset ? ShaderEffectsOf(layer.Clip, ownFrame - layer.Clip.Start, scrub, sourceSeconds: layer.SourceSeconds, includeBoundsScale: true)
                     : IsObjectAsset(layer.Asset) ? ObjectEffectsOf(layer.Clip, ownFrame - layer.Clip.Start, scrub) : null); // a quad of the 3D scene (picture, video, text) keeps its effects (a patterned quad stays patterned in 3D); objects and models take only the effects that work on them (Motion Blur: the renderer draws the object alone and runs them on that, see ObjectEffectsOf)
 
             // Adjustment layers above this layer inside a nested sequence run after the layer's own effects (lowest adjustment track first), before any effects on the sequence clip itself
@@ -1158,6 +1158,39 @@ public static class SceneBuilder
         return new RenderLayer(new ResolvedLayer(clip, clip.Asset!, 0.0, null, null), model, 1f, 0, cw, ch, FrameModel: frameModel);
     }
 
+    /// <summary>
+    /// Builds a guide-only <see cref="RenderLayer"/> for a selected 2D clip that is not under the playhead,
+    /// so the viewer can still show its bounding box and interactive gizmo for moving, scaling, or rotating.
+    /// </summary>
+    public static RenderLayer GuideLayer(Clip clip, RenderScene scene, EffectScrubSession? scrub = null)
+    {
+        int cw = Math.Max(1, scene.CanvasWidth);
+        int ch = Math.Max(1, scene.CanvasHeight);
+        double cWorldH = ScenePolicy.CanvasWorldHeight;
+        double cWorldW = cWorldH * cw / ch;
+        int localFrame = Math.Clamp(scene.Frame - clip.Start, 0, Math.Max(0, clip.Duration - 1));
+        (int sw, int sh) = SourceSize(clip.Asset);
+        if (sw <= 0 || sh <= 0)
+        {
+            sw = cw;
+            sh = ch;
+        }
+        (double lw, double lh) = clip.Asset is TextAsset
+            ? NativePixelWorldSize(sw, sh, ch, cWorldH)
+            : LayerWorldSize(sw, sh, cw, ch, cWorldW, cWorldH);
+
+        Matrix4x4 model = ClipMatrix(clip, localFrame, lw, lh, cWorldW, cWorldH, scrub, applyPin: true, bakeRotation: false, flat: true);
+        Matrix4x4? shared = SharedTransformMatrix.At(clip, scene.Frame, cWorldW, cWorldH, flat: true, model);
+        if (shared.HasValue)
+            model *= shared.Value;
+
+        Matrix4x4 frameModel = ClipMatrix(clip, localFrame, lw, lh, cWorldW, cWorldH, scrub, applyPin: false, bakeRotation: false, flat: true);
+        if (shared.HasValue)
+            frameModel *= shared.Value;
+
+        return new RenderLayer(new ResolvedLayer(clip, clip.Asset!, 0.0, null, null), model, 1f, 0, sw, sh, FrameModel: frameModel);
+    }
+
     public static Matrix4x4 ClipTransform(Clip clip, int localFrame, double layerWorldW, double layerWorldH, double canvasWorldW, double canvasWorldH, EffectScrubSession? scrub = null, bool applyPin = true, bool bakeRotation = false, bool flat = false)
     {
         ClipEffects? fx = ClipTemplates.EffectiveEffects(clip, clip.Start + localFrame);
@@ -1459,16 +1492,42 @@ public static class SceneBuilder
     /// The effects of the Effects panel a flat layer's clip carries (switched on, running order, at most 4) with their values at this local frame (a value being dragged in the Effect Controls
     /// panel included). Null for the usual clip without any: nothing is allocated then.
     /// </summary>
-    private static IReadOnlyList<LayerEffect>? ShaderEffectsOf(Clip clip, int localFrame, EffectScrubSession? scrub, TextAsset? text = null, bool inShaderTransition = false, double sourceSeconds = -1.0)
+    private static LayerEffect? BoundsScaleEffectOf(Clip clip, int localFrame, EffectScrubSession? scrub)
+    {
+        EffectRef transform = EffectRegistry.Transform.Ref;
+        ClipEffects? fx = ClipTemplates.EffectiveEffects(clip, clip.Start + localFrame);
+        if (!ClipEffects.IsEnabled(fx, transform) || !Param(clip, transform, "scaleWithinBounds", localFrame, scrub).AsBool)
+            return null;
+
+        double zoom = Param(clip, transform, "scaleZoom", localFrame, scrub).X;
+        ParamValue offset = Param(clip, transform, "scaleOffset", localFrame, scrub);
+        ParamValue edgeFill = Param(clip, transform, "scaleEdgeFill", localFrame, scrub);
+        if (Math.Abs(zoom - 100.0) < 1e-4 && Math.Abs(offset.X) < 1e-4 && Math.Abs(offset.Y) < 1e-4)
+            return null;
+
+        float[] values = EffectLibrary.BoundsScale.NewValues();
+        values[0] = (float)(zoom / 100.0);
+        values[1] = (float)(zoom / 100.0);
+        values[2] = (float)(offset.X / 100.0);
+        values[3] = (float)(offset.Y / 100.0);
+        values[4] = (float)Math.Round(edgeFill.X);
+        return new LayerEffect(EffectLibrary.BoundsScale, values);
+    }
+
+    private static IReadOnlyList<LayerEffect>? ShaderEffectsOf(Clip clip, int localFrame, EffectScrubSession? scrub, TextAsset? text = null, bool inShaderTransition = false, double sourceSeconds = -1.0, bool includeBoundsScale = false)
     {
         if (SkipShaderEffects)
             return null;
+        LayerEffect? boundsScale = includeBoundsScale ? BoundsScaleEffectOf(clip, localFrame, scrub) : null;
         List<(ShaderEffectDefinition Def, EffectRef Ref)>? chain = EffectLibrary.ChainOf(clip, clip.Start + localFrame);
-        if (chain == null)
+        if (chain == null && boundsScale == null)
             return null;
 
         int room = ShaderEffectDefinition.MaxChain;
-        var list = new List<LayerEffect>(chain.Count);
+        var list = new List<LayerEffect>((boundsScale != null ? 1 : 0) + (chain?.Count ?? 0));
+        if (boundsScale is { } bs)
+            list.Add(bs);
+        if (chain != null)
         foreach ((ShaderEffectDefinition def, EffectRef fx) in chain)
         {
             if (list.Count >= room)
@@ -1594,6 +1653,14 @@ public static class SceneBuilder
             {
                 value = SparkyEdit.Tracking.TrackOffset.ApplyScale(clip, localFrame, value, scrub);
                 value = HandheldOffset.ApplyScale(clip, localFrame, value, scrub); // Handheld's breathing zoom
+            }
+            else if (key == "scaleZoom")
+            {
+                value = SparkyEdit.Tracking.TrackOffset.ApplyBoundsZoom(clip, localFrame, value, scrub);
+            }
+            else if (key == "scaleOffset")
+            {
+                value = SparkyEdit.Tracking.TrackOffset.ApplyBoundsOffset(clip, localFrame, value, scrub);
             }
         }
         return value;

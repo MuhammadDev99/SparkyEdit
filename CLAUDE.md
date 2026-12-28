@@ -4,7 +4,7 @@ Read this file first. It is short on purpose. Everything deeper is one step away
 
 ## What it is
 SparkyEdit is a Windows + Linux video editor (multi-track timeline, 2D + 3D clips, shader effects, transitions, particles, text, audio, local AI tools).
-About 317k lines (excluding `devout/`): C# (Avalonia 12, .NET 10, `net10.0-windows` on Windows / `net10.0` on Linux), a native C++ layer (renderer, decoder, audio), Python AI workers, HLSL effects.
+About 370k lines (excluding `devout/`): C# (Avalonia 12, .NET 10, `net10.0-windows` on Windows / `net10.0` on Linux), a native C++ layer (renderer, decoder, audio), Python AI workers, HLSL effects.
 It also exposes itself to AI clients through an MCP server and a C# scripting API (`Sparky`).
 
 ## Architecture in one screen
@@ -20,10 +20,10 @@ PlaybackPipeline/     FrameScheduling -> SceneComposition (SceneBuilder -> Rende
    |                  VideoAndImageDecoding, AudioOutput, Physics
    v  P/Invoke        (see docs/ai/generated/pinvoke.md)
 Native/               SceneRenderer (Diligent: D3D12/D3D11/Vulkan), VideoDecoder (FFmpeg: D3D11VA on Windows; NVDEC/VAAPI/CPU on Linux), AudioIO (miniaudio), AudioRT (CUDA, optional)
-Python workers        one process per AI model, JSON over pipes (TTS, depth, roto/SAM, transcribe, image gen)
+Python workers        one process per AI model, JSON over pipes (TTS, depth, roto/SAM + MatAnyone-E, transcribe + CrisperWhisper, image gen, vocal isolation, RIFE slow-mo, Silero VAD)
 Content (data)        Effects/*.speffect + .hlsl, Transitions/*.sptrans + .hlsl, Particles/*.spparticle
 ```
-Window layout (`MainWindow.cs`): left tab host (assets, effects, effect controls, transitions, ...), preview/viewer area on the right, timeline in the bottom part.
+Window layout (`MainWindow.cs`): dock workspace (`DockWorkspaceManager`) under `TopBar`, with Viewer and Timeline always present and tool panels (Assets, Effects, Effect Controls, Transitions, Materials, Web Images, AI panels, Scene Viewer, etc.) toggled from the top bar.
 
 ## Rules that bite (full list: docs/ai/INVARIANTS.md)
 1. Only the UI thread touches the timeline model, the asset pool and `ChangeTracker`. Scripts and workers hop in through `Ui.Run`.

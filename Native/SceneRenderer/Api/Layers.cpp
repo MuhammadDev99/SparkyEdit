@@ -591,6 +591,19 @@ SR_API void SR_SetLastDrawBlend(SRRenderer* r, int mode)
     r->Draws.back().Blend = (mode > 0 && mode <= 22) ? mode : 0;
 }
 
+SR_API void SR_SetLastDrawFlags(SRRenderer* r, int flags)
+{
+    if (!r || r->Draws.empty())
+        return;
+    DrawCmd& d = r->Draws.back();
+    if (flags & 1)
+        d.Alpha = 1.f;
+    if (flags & 2)
+        d.Depth = true;
+    if (flags & 4)
+        d.SoftDepth = true;
+}
+
 SR_API void SR_SetLastDrawTrackMatte(SRRenderer* r, int matteRole, int matteMode)
 {
     if (!r || r->Draws.empty() || r->Draws.back().Mesh >= 0 || r->Draws.back().IsAdjust)

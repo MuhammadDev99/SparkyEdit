@@ -38,7 +38,7 @@ public sealed class TimelineChip : Border
     public TimelineChip()
     {
         Height = 28;
-        MinWidth = 32;
+        MinWidth = 28;
         CornerRadius = new CornerRadius(3);
         BorderThickness = new Thickness(1);
         Padding = new Thickness(3, 0, 2, 0);
@@ -264,6 +264,17 @@ public static class ToolIcons
         g.DrawGeometry(null, p, MagnetBody);
         L(g, p, 4, 7.5, 9, 7.5);
         L(g, p, 15, 7.5, 20, 7.5);
+    }
+
+    private static readonly Geometry PlayheadHead = StreamGeometry.Parse("M 9 2.5 H 15 V 5.5 L 12 8.5 L 9 5.5 Z");
+
+    /// <summary>Selection follows playhead: a playhead marker with its vertical line cutting through a clip box.</summary>
+    public static void FollowPlayhead(DrawingContext g, IBrush c)
+    {
+        var p = P(c);
+        Box(g, p, 3, 10, 18, 8.5);
+        g.DrawGeometry(c, P(c, 1.2), PlayheadHead);
+        L(g, p, 12, 8.5, 12, 21.5);
     }
 
     public static void Caret(DrawingContext g, IBrush c)

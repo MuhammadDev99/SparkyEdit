@@ -1,0 +1,92 @@
+{
+  "id": "auraglow",
+  "name": "Aura Edge Glow",
+  "description": "Viral inverted-blur phonk and dark aura CC look: desaturates the image to cool silver-sage tones, blends a wide inverted blur via Soft Light and Overlay to naturally darken uniform skies and halo every silhouette, adds a soft milky bloom, moody vignette, and misty lifted shadows. Drop on a clip or Adjustment Layer.",
+  "category": "Stylize",
+  "shader": "auraglow.hlsl",
+  "passes": [
+    { "name": "prep",     "entry": "Prep",    "scale": 0.5,   "input": "source",   "format": "r11g11b10f" },
+    { "name": "down1",    "entry": "Down",    "scale": 0.25,  "input": "prep",     "format": "r11g11b10f" },
+    { "name": "down2",    "entry": "Down",    "scale": 0.125, "input": "down1",    "format": "r11g11b10f" },
+    { "name": "up_inv",   "entry": "UpInv",   "scale": 0.25,  "input": "down2",    "extra": ["down1"], "format": "r11g11b10f" },
+    { "name": "hdr_base", "entry": "HdrBase", "scale": 1.0,   "input": "source",   "extra": ["up_inv"], "format": "r11g11b10f" },
+    { "name": "bloom_d1", "entry": "BloomD1", "scale": 0.25,  "input": "hdr_base", "format": "r11g11b10f" },
+    { "name": "bloom_d2", "entry": "Down",    "scale": 0.125, "input": "bloom_d1", "format": "r11g11b10f" },
+    { "name": "final",    "entry": "Final",   "scale": 1.0,   "input": "source",   "extra": ["hdr_base", "bloom_d1", "bloom_d2"] }
+  ],
+  "params": [
+    {
+      "name": "Aura Strength",
+      "default": 85,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Aura Bloom",
+      "default": 70,
+      "min": 0,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Aura Radius",
+      "default": 65,
+      "min": 15,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Vignette",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Aura Color",
+      "type": "color",
+      "default": [
+        0.96,
+        0.99,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "Saturation",
+      "default": 16,
+      "min": 0,
+      "max": 150,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Misty Haze",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Soften",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

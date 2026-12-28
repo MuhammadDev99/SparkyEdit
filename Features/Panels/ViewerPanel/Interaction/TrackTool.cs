@@ -86,6 +86,18 @@ internal static class TrackTool
         return null;
     }
 
+    private static bool MatchesTarget(TrackTarget t, TrackPoint pt)
+    {
+        if (t.Clip.Id == pt.Source.Id)
+            return true;
+        if (pt.Raw is not { ClipLocal: false } || t.Clip.Asset == null || pt.Source.Asset == null)
+            return false;
+        return ReferenceEquals(t.Clip.Asset, pt.Source.Asset) || (pt.Source.Asset.Id > 0 && t.Clip.Asset.Id == pt.Source.Asset.Id);
+    }
+
+    private static PointTrack? TrackFor(TrackPoint pt, TrackTarget t)
+        => t.Clip.Id == pt.Source.Id ? pt.Result : pt.ViewFor(t.Clip);
+
     /// <summary>
     /// Where the marker's point is on this picture NOW, as fractions of the picture. A marker never disappears when the playhead moves:
     /// a tracked one is where the track puts it (outside the tracked frames: where the track starts or ends), one that was not tracked stays where it was put.
@@ -96,7 +108,9 @@ internal static class TrackTool
         // a point of the ground marker sticks to the world: on every frame but the one it was put on it is seen through the solved camera
         if (TryGroundNow(pt, t, out var grounded))
             return grounded;
-        if (pt.Result is { } track && track.FrameCount > 0)
+        if (pt.Source.Id == t.Clip.Id && pt.Frame == t.LocalFrame && ((pt.Owner ?? pt).NeedsRetrack || pt.Raw == null))
+            return (pt.U, pt.V, false);
+        if (TrackFor(pt, t) is { FrameCount: > 0 } track)
         {
             int f = Math.Clamp(t.LocalFrame, 0, track.FrameCount - 1);
             if (track.State[f] == SampleState.None)
@@ -183,22 +197,22 @@ internal static class TrackTool
                 break;
             foreach (TrackTarget t in targets)
             {
-                if (t.Clip.Id == pt.Source.Id)
+                if (MatchesTarget(t, pt))
                     AppendIdleMarker(into, t, pt, scale, GroundTint(pt) ?? (selected ? SelectedColor : IdleColor));
             }
         }
 
         foreach (TrackTarget t in targets)
         {
-            if (s.Active is not { } first || t.Clip.Id != first.Source.Id)
+            if (s.Active is not { } first || !MatchesTarget(t, first))
                 continue;
 
             // the renderer keeps only the first 256 quads: two paths get a smaller share each
             TrackPoint? second = first.Partner;
             bool pair = second != null;
-            AppendTrail(into, t, first.Result, scale, Trail, pair ? PairFarSegments : FarSegments, pair ? PairNearFrames : NearFrames, pair ? PairMaxLostDots : MaxLostDots);
+            AppendTrail(into, t, TrackFor(first, t), scale, Trail, pair ? PairFarSegments : FarSegments, pair ? PairNearFrames : NearFrames, pair ? PairMaxLostDots : MaxLostDots);
             if (second != null)
-                AppendTrail(into, t, second.Result, scale, Trail, PairFarSegments, PairNearFrames, PairMaxLostDots);
+                AppendTrail(into, t, TrackFor(second, t), scale, Trail, PairFarSegments, PairNearFrames, PairMaxLostDots);
 
             var nowFirst = PointNow(first, t);
             var nowSecond = second != null ? PointNow(second, t) : null;
@@ -208,6 +222,7 @@ internal static class TrackTool
                 AppendMarker(into, t, s, first, 0, a1.U, a1.V, a1.Lost, scale, hotHandle, s.Anchor == 0 || !pair);
             if (second != null && nowSecond is { } b1)
                 AppendMarker(into, t, s, second, 1, b1.U, b1.V, b1.Lost, scale, hotHandle, s.Anchor == 1);
+            break; // draw the active marker once even when overlapping clips share the same video asset
         }
 
         if (marquee is { } band)
@@ -1338,11 +1353,10 @@ internal static class TrackTool
     private const float SideGripMinSize = 34f;
 
     /// <summary>
-    /// The point and its box can be edited here: the picture of the picked clip at the picked frame, or, for a marker that was not tracked yet, at any frame
-    /// (picking it up there moves it to that frame). After a track the box on other frames is only what the track found.
+    /// The point and its box can be edited on any frame of the active marker's clip (or matching same-video clip). Moving a tracked marker rebases it to the current frame so it can be re-tracked.
     /// </summary>
     public static bool IsEditable(TrackTarget t, TrackingSession s)
-        => s.HasPick && !s.IsRunning && t.Clip.Id == s.SourceClipId && (t.LocalFrame == s.PickFrame || s.ActiveIsUntracked);
+        => s.HasPick && !s.IsRunning && s.Active is { } active && MatchesTarget(t, active);
 
     /// <summary>Size of the picture the point is measured on (the real picture; a proxy's size when that is not known).</summary>
     private static (float W, float H) PictureSize(TrackTarget t, TrackingSession s)
@@ -1396,10 +1410,10 @@ internal static class TrackTool
     }
 
     /// <summary>The mouse is inside the box of the point (or on a small disc around the point, so even a tiny box can be grabbed).</summary>
-    private static bool BodyAt(TrackTarget t, TrackingSession s, TrackPoint p, Vector2[] pts, float x, float y, float scale)
+    private static bool BodyAt(TrackTarget t, TrackingSession s, TrackPoint p, float u, float v, Vector2[] pts, float x, float y, float scale)
     {
         (float w, float h) = PictureSize(t, s);
-        bool inside = t.Uv(x, y) is { } uv && MathF.Abs(uv.X - p.U) <= (p.Patch / 2f) / w && MathF.Abs(uv.Y - p.V) <= (p.Patch / 2f) / h;
+        bool inside = t.Uv(x, y) is { } uv && MathF.Abs(uv.X - u) <= (p.Patch / 2f) / w && MathF.Abs(uv.Y - v) <= (p.Patch / 2f) / h;
         return inside || Vector2.Distance(pts[0], new Vector2(x, y)) <= 12f * scale;
     }
 
@@ -1429,10 +1443,12 @@ internal static class TrackTool
                 continue;
 
             TrackPoint? first = s.Active, second = s.Partner;
+            var nowFirst = first != null ? PointNow(first, t) : null;
+            var nowSecond = second != null ? PointNow(second, t) : null;
             Vector2[]? boxFirst = null, boxSecond = null;
-            if (first != null && PatchPoints(t, s, first.U, first.V, first.Patch, out Vector2[] a))
+            if (first != null && nowFirst is { } f1 && PatchPoints(t, s, f1.U, f1.V, first.Patch, out Vector2[] a))
                 boxFirst = a;
-            if (second != null && PatchPoints(t, s, second.U, second.V, second.Patch, out Vector2[] b))
+            if (second != null && nowSecond is { } f2 && PatchPoints(t, s, f2.U, f2.V, second.Patch, out Vector2[] b))
                 boxSecond = b;
             if (boxFirst == null && boxSecond == null)
                 continue;
@@ -1449,13 +1465,31 @@ internal static class TrackTool
                     return (t, Handle(grip, anchor));
             }
 
+            // Crosshair centers take priority over overlapping patch box bodies so grabbing a point always hits the closer crosshair
+            float bestCrossDist = 14f * scale;
+            int bestCrossAnchor = -1;
+            for (int anchor = 0; anchor < 2; anchor++)
+            {
+                if ((anchor == 0 ? boxFirst : boxSecond) is not { } box)
+                    continue;
+                float d = Vector2.Distance(box[0], mouse);
+                if (d < bestCrossDist || (d == bestCrossDist && anchor == (secondOnTop ? 1 : 0)))
+                {
+                    bestCrossDist = d;
+                    bestCrossAnchor = anchor;
+                }
+            }
+            if (bestCrossAnchor >= 0)
+                return (t, Handle(HandleBody, bestCrossAnchor));
+
             for (int k = 0; k < 2; k++)
             {
                 int anchor = secondOnTop ? 1 - k : k;
                 TrackPoint? point = anchor == 0 ? first : second;
-                if (point == null || (anchor == 0 ? boxFirst : boxSecond) is not { } box)
+                var now = anchor == 0 ? nowFirst : nowSecond;
+                if (point == null || now is not { } n || (anchor == 0 ? boxFirst : boxSecond) is not { } box)
                     continue;
-                if (BodyAt(t, s, point, box, x, y, scale))
+                if (BodyAt(t, s, point, n.U, n.V, box, x, y, scale))
                     return (t, Handle(HandleBody, anchor));
             }
 
@@ -1493,17 +1527,20 @@ internal static class TrackTool
             Anchor = AnchorOf(handle);
 
             TrackPoint? first = s.Active, second = s.Partner;
+            float u1 = 0f, v1 = 0f, u2 = 0f, v2 = 0f;
             if (first != null)
             {
-                Orig1U = first.U;
-                Orig1V = first.V;
+                var n1 = PointNow(first, target);
+                Orig1U = u1 = n1?.U ?? first.U;
+                Orig1V = v1 = n1?.V ?? first.V;
                 Orig1Patch = first.Patch;
             }
             if (second != null)
             {
+                var n2 = PointNow(second, target);
                 HasSecond = true;
-                Orig2U = second.U;
-                Orig2V = second.V;
+                Orig2U = u2 = n2?.U ?? second.U;
+                Orig2V = v2 = n2?.V ?? second.V;
                 Orig2Patch = second.Patch;
             }
 
@@ -1512,13 +1549,13 @@ internal static class TrackTool
                 if ((handle == HandleCenter || handle == HandleLine) && first != null && second != null)
                 {
                     // the whole marker: the middle of the points follows the mouse
-                    OffsetU = uv.X - (first.U + second.U) / 2f;
-                    OffsetV = uv.Y - (first.V + second.V) / 2f;
+                    OffsetU = uv.X - (u1 + u2) / 2f;
+                    OffsetV = uv.Y - (v1 + v2) / 2f;
                 }
-                else if (PartOf(handle) == HandleBody && (Anchor == 1 ? second : first) is { } at)
+                else if (PartOf(handle) == HandleBody && (Anchor == 1 ? second : first) != null)
                 {
-                    OffsetU = uv.X - at.U;
-                    OffsetV = uv.Y - at.V;
+                    OffsetU = uv.X - (Anchor == 1 ? u2 : u1);
+                    OffsetV = uv.Y - (Anchor == 1 ? v2 : v1);
                 }
             }
         }
@@ -1581,8 +1618,10 @@ internal static class TrackTool
         }
 
         (float srcW, float srcH) = PictureSize(drag.Target, s);
-        float dx = MathF.Abs(uv.X - s.PickU) * srcW;
-        float dy = MathF.Abs(uv.Y - s.PickV) * srcH;
+        float baseU = drag.Anchor == 1 ? drag.Orig2U : drag.Orig1U;
+        float baseV = drag.Anchor == 1 ? drag.Orig2V : drag.Orig1V;
+        float dx = MathF.Abs(uv.X - baseU) * srcW;
+        float dy = MathF.Abs(uv.Y - baseV) * srcH;
         float reach = part switch
         {
             HandleLeft or HandleRight => dx,

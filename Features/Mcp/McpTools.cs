@@ -365,6 +365,7 @@ internal sealed class McpTools
 
         McpCreate.Register(this);
         McpRoto.Register(this);
+        McpTrack.Register(this);
 
         if (_options.AllowInput && OperatingSystem.IsWindows())
             McpInput.Register(this);

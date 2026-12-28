@@ -19,10 +19,10 @@ using System.Threading;
 using System.Threading.Tasks;
 
 /// <summary>
-/// The export window: renders the active timeline (or the part between an In and an Out point) to a video file, a folder of PNG images, or the
+/// The export window: renders the active timeline (or the part between an In and an Out point) to a video file, an audio file, a folder of PNG images, or the
 /// audio clips to WAV files. Modal while it is open, so the timeline cannot change under a running export. The range starts as the timeline's
 /// work area (the I / O points) or, when there is none, the whole timeline; both ends can be typed. The right side always shows what the export will
-/// make (picture size, encoder, estimated size). The choices are remembered between sessions (<see cref="ExportPrefs"/>). The work happens in <see cref="ExportJob"/>.
+/// make (picture size, encoder, estimated size). The choices are remembered between sessions (<see cref="ExportPrefs"/>). The work happens in <see cref="ExportJob"/> and <see cref="AudioRangeExport"/>.
 /// </summary>
 public sealed partial class ExportWindow : ISingleton<ExportWindow>
 {
@@ -42,6 +42,9 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
 
     /// <summary>Opens the window set up to export the selected audio clips (or all of them when none is selected) as separate WAV files.</summary>
     public void ShowAudioClips() => Open(ExportMode.AudioClips);
+
+    /// <summary>Opens the window set up to export the active timeline (or its In / Out work area) as a single mixed audio file.</summary>
+    public void ShowAudio() => Open(ExportMode.Audio);
 
     public void Show() => Open(ExportMode.Video);
 
@@ -135,6 +138,16 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
         var revealBox = new ToggleRow("Show the file in its folder when finished") { IsChecked = _p.RevealWhenDone };
         var hardwareSetting = default(StackPanel)!;
         var tenBitSetting = default(StackPanel)!;
+        var preserveAlphaBox = new ToggleRow("Keep transparent background (VP9 yuva420p)") { IsChecked = _p.PreserveAlpha };
+        var preserveAlphaSetting = default(StackPanel)!;
+        var crfBox = Field(new TextBox
+        {
+            Text = _p.CustomCrf?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+            PlaceholderText = "Auto",
+            Width = 140,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        });
+        var crfSetting = default(StackPanel)!;
         // the target bitrate slider of the quality choice: always there; High / Medium / Low move it to a preset, moving it by hand is "Custom"
         var bitrateSlider = new Slider
         {
@@ -170,6 +183,8 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
 
         // ---- audio ----
         var audioBox = new ToggleRow("Include the audio") { IsChecked = _p.IncludeAudio };
+        var audioCodecRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
+        Control audioCodecPill = default!;
         var audioBitrateRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
         Control audioBitratePill = default!;
         var audioSection = default(StackPanel)!;
@@ -178,9 +193,7 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
         Control subtitlePill = default!;
 
         // ---- output file ----
-        string folder = _p.VideoFolder is { Length: > 0 } f && Directory.Exists(f) ? f : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
-        if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
-            folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string folder = _p.VideoFolder is { Length: > 0 } f && Directory.Exists(f) ? f : SparkyPaths.DefaultVideoExportRoot;
         var pathBox = Field(new TextBox { Text = FreeName(WithFormat(Path.Combine(folder, baseName), _p.Codec), _p.Codec) });
         var browse = new Button { Content = "Browse...", FontSize = 14, Padding = new Thickness(16, 8) };
         TextBlock pathLabel = default!;
@@ -189,14 +202,23 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
         var summaryGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12, RowSpacing = 8 };
         TextBlock sumFile = SummaryRow(summaryGrid, "File", 0);
         TextBlock sumFormat = SummaryRow(summaryGrid, "Format", 1);
-        TextBlock sumPicture = SummaryRow(summaryGrid, "Picture", 2);
+        TextBlock sumPicture = SummaryRow(summaryGrid, "Picture", 2, out TextBlock sumPictureKey);
         TextBlock sumLength = SummaryRow(summaryGrid, "Length", 3);
         TextBlock sumAudio = SummaryRow(summaryGrid, "Audio", 4);
-        TextBlock sumEncoder = SummaryRow(summaryGrid, "Encoder", 5);
-        TextBlock sumSubtitles = SummaryRow(summaryGrid, "Subtitles", 6);
+        TextBlock sumEncoder = SummaryRow(summaryGrid, "Encoder", 5, out TextBlock sumEncoderKey);
+        TextBlock sumSubtitles = SummaryRow(summaryGrid, "Subtitles", 6, out TextBlock sumSubtitlesKey);
         var sumSize = new TextBlock { FontSize = 26, FontWeight = FontWeight.SemiBold, Foreground = ThemeColors.Primary[10] };
         var sumSizeNote = Muted("Estimated size. Busy footage makes files bigger, simple footage smaller.");
         var sumWarning = new TextBlock { FontSize = 13, Foreground = ThemeColors.Warning[8], TextWrapping = TextWrapping.Wrap, IsVisible = false };
+
+        // ---- audio range (single mixed audio file) ----
+        var audioFormatDescription = Muted(string.Empty);
+        Control audioRangeBitratePill = default!;
+        var audioRangeBitrateSetting = default(StackPanel)!;
+        string audioFolder = _p.AudioFolder is { Length: > 0 } af && Directory.Exists(af) ? af : SparkyPaths.DefaultAudioExportRoot;
+        var audioRangePathBox = Field(new TextBox { Text = FreeAudioName(WithAudioFormat(Path.Combine(audioFolder, baseName), _p.AudioFormat), _p.AudioFormat) });
+        var audioRangeBrowse = new Button { Content = "Browse...", FontSize = 14, Padding = new Thickness(16, 8) };
+        var audioRevealBox = new ToggleRow("Show the file in its folder when finished") { IsChecked = _p.RevealWhenDone };
 
         // ---- audio clips (batch export) ----
         List<Clip> allAudio = AudioBatchExport.OnlyAudio(timeline, TimelineEditor.Clips.GetAll(timeline));
@@ -207,9 +229,6 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
 
         var audioInfo = Muted(string.Empty);
         var audioNameBox = Field(new TextBox { Width = 260, Text = _audioBase, PlaceholderText = AudioBatchExport.DefaultBaseName });
-        string audioFolder = _p.AudioFolder is { Length: > 0 } af && Directory.Exists(af) ? af : Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
-        if (string.IsNullOrEmpty(audioFolder))
-            audioFolder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var audioFolderBox = Field(new TextBox { Text = audioFolder });
         var audioBrowse = new Button { Content = "Browse...", FontSize = 14, Padding = new Thickness(16, 8) };
 
@@ -219,6 +238,7 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
         var progressCard = new StackPanel { Spacing = 8, IsVisible = false, Children = { progress, status } };
         var exportButton = new Button { Content = "Export", FontSize = 14, Padding = new Thickness(28, 8), HorizontalAlignment = HorizontalAlignment.Right };
         exportButton.Classes.Add("accent");
+        var addQueueButton = new Button { Content = "Add to Queue", FontSize = 14, Padding = new Thickness(20, 8), HorizontalAlignment = HorizontalAlignment.Right };
         var closeButton = new Button { Content = "Close", FontSize = 14, Padding = new Thickness(20, 8), HorizontalAlignment = HorizontalAlignment.Right };
         var showButton = new Button { Content = "Show in folder", FontSize = 14, Padding = new Thickness(16, 8), IsVisible = false, HorizontalAlignment = HorizontalAlignment.Left };
         var openButton = new Button { Content = "Open file", FontSize = 14, Padding = new Thickness(16, 8), IsVisible = false, HorizontalAlignment = HorizontalAlignment.Left };
@@ -254,11 +274,14 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             IncludeAudio = _p.IncludeAudio && ExportFormats.HasAudio(_p.Codec),
             UseHardware = _p.UseHardware,
             UseProxies = _p.UseProxies,
+            CustomCrf = ExportFormats.HasQuality(_p.Codec) && _p.CustomCrf is >= 0 and <= 51 ? _p.CustomCrf : null,
             CustomBitrateKbps = TargetBitrateKbps(),
+            AudioCodec = _p.AudioCodec,
             AudioBitrateKbps = _p.AudioBitrateKbps,
             ColorDepth = _p.TenBit && ExportFormats.HasTenBit(_p.Codec) ? ExportColorDepth.Bit10 : ExportColorDepth.Bit8,
             OutputShortSide = _p.ShortSide > 0 ? _p.ShortSide : null,
             Subtitles = hasText ? _p.Subtitles : ExportSubtitles.None,
+            PreserveAlpha = _p.PreserveAlpha && _p.Codec == ExportCodec.VP9,
         };
 
         bool TryRange(out int start, out int end)
@@ -277,6 +300,41 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
                 s = startFrame;
                 e = endFrame;
             }
+            bool audioRange = _mode == ExportMode.Audio;
+            sumPicture.IsVisible = !audioRange;
+            sumPictureKey.IsVisible = !audioRange;
+            sumEncoder.IsVisible = !audioRange;
+            sumEncoderKey.IsVisible = !audioRange;
+
+            if (audioRange)
+            {
+                string audioPath = (audioRangePathBox.Text ?? string.Empty).Trim().Trim('"');
+                ExportAudioFormat afmt = _p.AudioFormat;
+                sumFile.Text = audioPath.Length == 0 ? "-" : Path.GetFileName(Path.TrimEndingDirectorySeparator(audioPath));
+                sumFormat.Text = ExportAudioFormats.Label(afmt);
+                sumLength.Text = ok ? $"{Clock((e - s) / fps)}  ({e - s:N0} frames)" : "-";
+                sumAudio.Text = ExportAudioFormats.SummaryDetail(afmt, _p.AudioBitrateKbps);
+                sumSubtitles.IsVisible = false;
+                sumSubtitlesKey.IsVisible = false;
+
+                long audioBytes = ok ? ExportAudioFormats.EstimateBytes(afmt, e - s, fps, _p.AudioBitrateKbps) : 0;
+                sumSize.Text = ok ? "about " + ExportFormats.FormatBytes(audioBytes) : "-";
+                sumSizeNote.Text = "48 kHz stereo mix of all enabled audio tracks in the selected range.";
+
+                sumWarning.IsVisible = false;
+                if (ok && audioPath.Length > 0 && FreeSpace(audioPath) is { } audioFree && audioBytes > audioFree * 0.95)
+                {
+                    sumWarning.Text = $"Only {ExportFormats.FormatBytes(audioFree)} is free on that drive, the export needs about {ExportFormats.FormatBytes(audioBytes)}.";
+                    sumWarning.IsVisible = true;
+                }
+                else if (e > duration + 1)
+                {
+                    sumWarning.Text = "The Out point is after the last clip: the extra time is exported as silence.";
+                    sumWarning.IsVisible = true;
+                }
+                return;
+            }
+
             string path = (pathBox.Text ?? string.Empty).Trim().Trim('"');
             ExportSettings settings = MakeSettings(path, s, e);
             ExportCodec codec = settings.Codec;
@@ -325,10 +383,12 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
                 _ => "None",
             };
             sumSubtitles.IsVisible = hasText;
+            sumSubtitlesKey.IsVisible = hasText;
             Grid.SetRow(sumSubtitles, 6);
 
             long bytes = ok ? ExportFormats.EstimateBytes(settings, canvasW, canvasH, fps) : 0;
             sumSize.Text = ok ? "about " + ExportFormats.FormatBytes(bytes) : "-";
+            sumSizeNote.Text = "Estimated size. Busy footage makes files bigger, simple footage smaller.";
 
             sumWarning.IsVisible = false;
             if (ok && path.Length > 0 && FreeSpace(path) is { } free && bytes > free * 0.95)
@@ -362,6 +422,7 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             double total = Math.Max(1, Math.Max(duration, valid ? e : 0));
             rangeBar.Set(total, s, e, valid);
             exportButton.IsEnabled = !busy && (_mode == ExportMode.AudioClips || valid);
+            addQueueButton.IsEnabled = !busy && _mode == ExportMode.Video && valid;
             RefreshSummary();
         }
 
@@ -396,8 +457,12 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
                 _ => "Smallest file. Compression can be visible in busy scenes.",
             };
             audioSection.IsVisible = ExportFormats.HasAudio(codec);
-            audioBitrateRow.IsVisible = _p.IncludeAudio && ExportFormats.HasAudioBitrate(codec);
+            audioCodecRow.IsVisible = _p.IncludeAudio && ExportFormats.HasAudio(codec);
+            ExportAudioCodec effAudio = ExportFormats.EffectiveAudio(MakeSettings(string.Empty, startFrame, endFrame));
+            audioBitrateRow.IsVisible = _p.IncludeAudio && ExportFormats.HasAudio(codec) && effAudio is ExportAudioCodec.Aac or ExportAudioCodec.Opus;
             tenBitSetting.IsVisible = ExportFormats.HasTenBit(codec);
+            preserveAlphaSetting.IsVisible = codec == ExportCodec.VP9;
+            crfSetting.IsVisible = ExportFormats.HasQuality(codec);
             pathLabel.Text = Sequence() ? "Save into the folder" : "Save as";
             browse.Content = Sequence() ? "Choose folder..." : "Browse...";
 
@@ -594,7 +659,43 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             SyncSlider();
             RefreshSummary();
         };
-        revealBox.IsCheckedChanged += (_, _) => Remember(p => p with { RevealWhenDone = revealBox.IsChecked == true });
+        preserveAlphaBox.IsCheckedChanged += (_, _) =>
+        {
+            Remember(p => p with { PreserveAlpha = preserveAlphaBox.IsChecked == true });
+            RefreshSummary();
+        };
+        crfBox.TextChanged += (_, _) =>
+        {
+            string raw = (crfBox.Text ?? string.Empty).Trim();
+            int? parsed = null;
+            if (raw.Length > 0 && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v is >= 0 and <= 51)
+                parsed = v;
+            else if (raw.Length > 0)
+                return;
+            Remember(p => p with { CustomCrf = parsed });
+            RefreshSummary();
+        };
+        bool syncingReveal = false;
+        revealBox.IsCheckedChanged += (_, _) =>
+        {
+            if (syncingReveal)
+                return;
+            bool val = revealBox.IsChecked == true;
+            syncingReveal = true;
+            audioRevealBox.IsChecked = val;
+            syncingReveal = false;
+            Remember(p => p with { RevealWhenDone = val });
+        };
+        audioRevealBox.IsCheckedChanged += (_, _) =>
+        {
+            if (syncingReveal)
+                return;
+            bool val = audioRevealBox.IsChecked == true;
+            syncingReveal = true;
+            revealBox.IsChecked = val;
+            syncingReveal = false;
+            Remember(p => p with { RevealWhenDone = val });
+        };
 
         // ---- wiring: audio ----
         audioBox.IsCheckedChanged += (_, _) =>
@@ -602,18 +703,37 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             Remember(p => p with { IncludeAudio = audioBox.IsChecked == true });
             RefreshFormat();
         };
+        audioCodecPill = Pill<ExportAudioCodec>(
+            [
+                (ExportAudioCodec.Default, "Auto"),
+                (ExportAudioCodec.Aac, "AAC"),
+                (ExportAudioCodec.Pcm24, "PCM 24"),
+                (ExportAudioCodec.Flac, "FLAC"),
+                (ExportAudioCodec.Opus, "Opus"),
+            ],
+            () => _p.AudioCodec,
+            value =>
+            {
+                Remember(p => p with { AudioCodec = value });
+                RefreshFormat();
+            },
+            minWidth: 68);
+        audioCodecRow.Children.Add(Label("Audio codec"));
+        audioCodecRow.Children.Add(audioCodecPill);
         audioBitratePill = Pill<int>(
             [(128, "128 kbps"), (192, "192 kbps"), (256, "256 kbps"), (320, "320 kbps")],
             () => _p.AudioBitrateKbps,
             value =>
             {
                 Remember(p => p with { AudioBitrateKbps = value });
+                if (audioRangeBitratePill?.Tag is Action repaintAudio)
+                    repaintAudio();
                 RefreshSummary();
             },
             minWidth: 84);
         audioBitrateRow.Children.Add(Label("Audio quality"));
         audioBitrateRow.Children.Add(audioBitratePill);
-        audioSection = Setting("Audio", "Keep the sound of the timeline in the file.", new StackPanel { Spacing = 10, Children = { audioBox, audioBitrateRow } });
+        audioSection = Setting("Audio", "Keep the sound of the timeline in the file.", new StackPanel { Spacing = 10, Children = { audioBox, audioCodecRow, audioBitrateRow } });
 
         // ---- wiring: subtitles ----
         subtitlePill = Pill<ExportSubtitles>(
@@ -650,6 +770,81 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             });
             if (file?.TryGetLocalPath() is { } picked)
                 pathBox.Text = WithFormat(picked, _p.Codec);
+        };
+
+        // ---- wiring: audio range mode (single mixed audio file) ----
+        void RefreshAudioRangeFormat()
+        {
+            ExportAudioFormat afmt = _p.AudioFormat;
+            audioFormatDescription.Text = ExportAudioFormats.Describe(afmt);
+            audioRangeBitrateSetting.IsVisible = ExportAudioFormats.HasBitrate(afmt);
+            string current = audioRangePathBox.Text ?? string.Empty;
+            if (current.Length > 0)
+                audioRangePathBox.Text = WithAudioFormat(current, afmt);
+            RefreshSummary();
+        }
+
+        Control audioFormatCards = CardChoice<ExportAudioFormat>(
+            [
+                (ExportAudioFormat.Wav, "WAV", "16-bit PCM, uncompressed"),
+                (ExportAudioFormat.Wav24, "WAV 24-bit", "24-bit PCM, uncompressed"),
+                (ExportAudioFormat.Mp3, "MP3", "Small, plays everywhere"),
+                (ExportAudioFormat.Flac, "FLAC", "Lossless compressed"),
+                (ExportAudioFormat.Aac, "AAC", "M4A, compact"),
+            ],
+            () => _p.AudioFormat,
+            value =>
+            {
+                Remember(p => p with { AudioFormat = value });
+                RefreshAudioRangeFormat();
+            });
+
+        audioRangeBitratePill = Pill<int>(
+            [(128, "128 kbps"), (192, "192 kbps"), (256, "256 kbps"), (320, "320 kbps")],
+            () => _p.AudioBitrateKbps,
+            value =>
+            {
+                Remember(p => p with { AudioBitrateKbps = value });
+                if (audioBitratePill.Tag is Action repaintVideo)
+                    repaintVideo();
+                RefreshSummary();
+            },
+            minWidth: 84);
+        audioRangeBitrateSetting = Setting("Audio quality", "Higher bitrate gives cleaner audio and a bigger file.", audioRangeBitratePill);
+
+        audioRangePathBox.TextChanged += (_, _) => RefreshSummary();
+        audioRangeBrowse.Click += async (_, _) =>
+        {
+            string ext = ExportAudioFormats.Extension(_p.AudioFormat);
+            IStorageFile? file = await window.StorageProvider.SaveFilePickerSafeAsync(new FilePickerSaveOptions
+            {
+                Title = "Export audio",
+                SuggestedFileName = Path.GetFileName(audioRangePathBox.Text ?? baseName + ext),
+                DefaultExtension = ext.TrimStart('.'),
+                FileTypeChoices = [new FilePickerFileType(ExportAudioFormats.Label(_p.AudioFormat) + " (" + ext + ")") { Patterns = ["*" + ext] }],
+                ShowOverwritePrompt = true,
+            });
+            if (file?.TryGetLocalPath() is { } picked)
+                audioRangePathBox.Text = WithAudioFormat(picked, _p.AudioFormat);
+        };
+
+        var audioRangePathRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+        AddCell(audioRangePathRow, audioRangePathBox, 0, 0);
+        AddCell(audioRangePathRow, audioRangeBrowse, 1, 0);
+
+        StackPanel audioRangePanel = new()
+        {
+            Spacing = 30,
+            Children =
+            {
+                Setting(
+                    "Format",
+                    "Exports the mixed audio of the selected range as one 48 kHz stereo file (speed, reverse, fades and enabled tracks applied).",
+                    new StackPanel { Spacing = 4, Children = { audioFormatCards, audioFormatDescription } }),
+                audioRangeBitrateSetting,
+                Setting("Save as", string.Empty, audioRangePathRow),
+                Setting("When it is finished", string.Empty, audioRevealBox),
+            },
         };
 
         // ---- wiring: audio clips mode ----
@@ -726,6 +921,8 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
         hardwareSetting = Setting("GPU encoder", "Encoding on the graphics card is much faster than on the CPU.", hardwareBox);
         StackPanel proxySetting = Setting("Proxies", "Decode proxy files instead of the originals when available. Much faster when video decoding is the bottleneck; clips without a proxy still use their original.", proxyBox);
         tenBitSetting = Setting("10-bit colour", "Less banding in gradients. Needs a player that supports 10-bit video.", tenBitBox);
+        preserveAlphaSetting = Setting("Transparency", "Preserve alpha channel in VP9 WebM exports.", preserveAlphaBox);
+        crfSetting = Setting("Constant quality (CRF)", "Optional 0-51 override (lower = higher quality). Leave blank to use the Quality preset.", crfBox);
         StackPanel revealSetting = Setting("When it is finished", string.Empty, revealBox);
 
         StackPanel videoPanel = new()
@@ -736,13 +933,14 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
                 formatSetting,
                 qualityRow,
                 resolutionRow,
-                rangeSetting,
                 audioSection,
                 pathSetting,
                 new TextBlock { Text = "Advanced", FontSize = 21, FontWeight = FontWeight.SemiBold, Foreground = ThemeColors.Neutral[15], Margin = new Thickness(0, 10, 0, 0) },
                 hardwareSetting,
                 proxySetting,
                 tenBitSetting,
+                preserveAlphaSetting,
+                crfSetting,
                 subtitleSetting,
                 revealSetting,
             },
@@ -774,20 +972,31 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
 
         var scroller = new ScrollViewer();
 
-        // ---- mode: one window, two kinds of export ----
+        // ---- mode: one window, three kinds of export ----
         void RefreshMode()
         {
             bool video = _mode == ExportMode.Video;
+            bool audioRange = _mode == ExportMode.Audio;
+            bool audioClips = _mode == ExportMode.AudioClips;
             videoPanel.IsVisible = video;
-            audioPanel.IsVisible = !video;
-            summaryPanel.IsVisible = video;
-            if (!video)
+            audioRangePanel.IsVisible = audioRange;
+            audioPanel.IsVisible = audioClips;
+            rangeSetting.IsVisible = video || audioRange;
+            summaryPanel.IsVisible = video || audioRange;
+            addQueueButton.IsVisible = video;
+            syncingReveal = true;
+            revealBox.IsChecked = _p.RevealWhenDone;
+            audioRevealBox.IsChecked = _p.RevealWhenDone;
+            syncingReveal = false;
+            if (audioRange)
+                RefreshAudioRangeFormat();
+            else if (audioClips)
                 RefreshAudio();
             RefreshRange();
         }
 
         Control modeChoice = Pill<ExportMode>(
-            [(ExportMode.Video, "Video"), (ExportMode.AudioClips, "Audio clips")],
+            [(ExportMode.Video, "Video"), (ExportMode.Audio, "Audio"), (ExportMode.AudioClips, "Audio clips")],
             () => _mode,
             value =>
             {
@@ -797,8 +1006,10 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
 
         var inputs = new List<Control>
         {
-            inBox, outBox, rangeBar, workAreaButton, wholeButton, playheadButton, formatCards, qualityChoice, bitrateSlider, resolutionChoice, hardwareBox, tenBitBox, revealBox,
-            audioBox, audioBitratePill, subtitlePill, pathBox, browse, modeChoice, audioSourceChoice, audioNameBox, audioFolderBox, audioBrowse,
+            inBox, outBox, rangeBar, workAreaButton, wholeButton, playheadButton, formatCards, qualityChoice, bitrateSlider, resolutionChoice, hardwareBox, tenBitBox, preserveAlphaBox, crfBox, revealBox,
+            audioBox, audioCodecPill, audioBitratePill, subtitlePill, pathBox, browse, modeChoice,
+            audioFormatCards, audioRangeBitratePill, audioRangePathBox, audioRangeBrowse, audioRevealBox,
+            audioSourceChoice, audioNameBox, audioFolderBox, audioBrowse,
         };
 
         void SetBusy(bool value)
@@ -909,23 +1120,23 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             Finished(result, result.Outcome == ExportOutcome.Done ? Path.Combine(dir, jobs[0].FileName) : null, isFolder: false);
         }
 
-        async Task ExportVideoAsync()
+        async Task<(ExportSettings Settings, string Path)?> TryPrepareVideoExportAsync()
         {
             if (!TryRange(out int s, out int e) || e <= s)
             {
                 ShowStatus(status, "Fix the In and Out points first.", error: true);
                 progressCard.IsVisible = true;
-                return;
+                return null;
             }
             if (e > duration + 1 && !await Confirm(window, "The Out point is after the last clip", "Frames after the last clip are exported as black. Export anyway?", "Export"))
-                return;
+                return null;
 
             string path = (pathBox.Text ?? string.Empty).Trim().Trim('"');
             if (path.Length == 0 || Path.GetFileName(Path.TrimEndingDirectorySeparator(path)).Length == 0)
             {
                 ShowStatus(status, Sequence() ? "Choose the folder for the images." : "Choose where to save the video.", error: true);
                 progressCard.IsVisible = true;
-                return;
+                return null;
             }
             try
             {
@@ -935,29 +1146,37 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             {
                 ShowStatus(status, "That is not a valid file name.", error: true);
                 progressCard.IsVisible = true;
-                return;
+                return null;
             }
             pathBox.Text = path;
 
             if (Sequence())
             {
                 if (Directory.Exists(path) && !await Confirm(window, "Replace the folder?", path + " already exists. Its content is deleted and replaced by the new images.", "Replace"))
-                    return;
+                    return null;
             }
             else if (File.Exists(path) && !await Confirm(window, "Replace the file?", path + " already exists.", "Replace"))
             {
-                return;
+                return null;
             }
 
             ExportSettings settings = MakeSettings(path, s, e);
             long bytes = ExportFormats.EstimateBytes(settings, canvasW, canvasH, fps);
             if (FreeSpace(path) is { } free && bytes > free * 0.95
                 && !await Confirm(window, "Not much space left", $"Only {ExportFormats.FormatBytes(free)} is free on that drive and the export needs about {ExportFormats.FormatBytes(bytes)}. Export anyway?", "Export"))
-                return;
+                return null;
 
             string? parent = Path.GetDirectoryName(path);
             if (parent != null)
                 Remember(p => p with { VideoFolder = parent });
+
+            return (settings, path);
+        }
+
+        async Task ExportVideoAsync()
+        {
+            if (await TryPrepareVideoExportAsync() is not { } prepared)
+                return;
 
             _cts = new CancellationTokenSource();
             SetBusy(true);
@@ -965,7 +1184,7 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             ExportResult result;
             try
             {
-                result = await ExportJob.RunAsync(settings, p => ShowProgress(progress, status, p), _cts.Token);
+                result = await ExportJob.RunAsync(prepared.Settings, p => ShowProgress(progress, status, p), _cts.Token);
             }
             finally
             {
@@ -978,17 +1197,93 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             Finished(result, result.Outcome == ExportOutcome.Done ? result.Path : null, Sequence());
         }
 
+        async Task ExportAudioRangeAsync()
+        {
+            if (!TryRange(out int s, out int e) || e <= s)
+            {
+                ShowStatus(status, "Fix the In and Out points first.", error: true);
+                progressCard.IsVisible = true;
+                return;
+            }
+
+            string path = (audioRangePathBox.Text ?? string.Empty).Trim().Trim('"');
+            if (path.Length == 0 || Path.GetFileName(Path.TrimEndingDirectorySeparator(path)).Length == 0)
+            {
+                ShowStatus(status, "Choose where to save the audio file.", error: true);
+                progressCard.IsVisible = true;
+                return;
+            }
+            try
+            {
+                path = Path.GetFullPath(WithAudioFormat(path, _p.AudioFormat));
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                ShowStatus(status, "That is not a valid file name.", error: true);
+                progressCard.IsVisible = true;
+                return;
+            }
+            audioRangePathBox.Text = path;
+
+            if (File.Exists(path) && !await Confirm(window, "Replace the file?", path + " already exists.", "Replace"))
+                return;
+
+            long bytes = ExportAudioFormats.EstimateBytes(_p.AudioFormat, e - s, fps, _p.AudioBitrateKbps);
+            if (FreeSpace(path) is { } free && bytes > free * 0.95
+                && !await Confirm(window, "Not much space left", $"Only {ExportFormats.FormatBytes(free)} is free on that drive and the export needs about {ExportFormats.FormatBytes(bytes)}. Export anyway?", "Export"))
+                return;
+
+            string? parent = Path.GetDirectoryName(path);
+            if (parent != null)
+                Remember(p => p with { AudioFolder = parent });
+
+            _cts = new CancellationTokenSource();
+            SetBusy(true);
+            ShowStatus(status, "Starting...", error: false);
+            ExportResult result;
+            try
+            {
+                result = await AudioRangeExport.RunAsync(timeline, s, e, _p.AudioFormat, _p.AudioBitrateKbps, path, (fraction, phase) =>
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                    {
+                        progress.Value = fraction;
+                        ShowStatus(status, phase + "...", error: false);
+                    }), _cts.Token);
+            }
+            finally
+            {
+                _cts?.Dispose();
+                _cts = null;
+            }
+
+            if (result.Outcome == ExportOutcome.Done && result.Path != null)
+                Toast(NotificationType.Information, "Exported " + Path.GetFileName(result.Path));
+            Finished(result, result.Outcome == ExportOutcome.Done ? result.Path : null, isFolder: false);
+        }
+
         async Task RunAsync()
         {
             if (busy)
                 return;
             if (_mode == ExportMode.AudioClips)
                 await ExportAudioClipsAsync();
+            else if (_mode == ExportMode.Audio)
+                await ExportAudioRangeAsync();
             else
                 await ExportVideoAsync();
         }
 
         exportButton.Click += async (_, _) => await RunAsync();
+        addQueueButton.Click += async (_, _) =>
+        {
+            if (busy || _mode != ExportMode.Video)
+                return;
+            if (await TryPrepareVideoExportAsync() is not { } prepared)
+                return;
+            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(prepared.Path));
+            ExportQueue.Instance.Enqueue(name, prepared.Settings);
+            Toast(NotificationType.Information, $"Added {name} to Export Queue");
+        };
 
         showButton.Click += (_, _) =>
         {
@@ -1026,18 +1321,20 @@ public sealed partial class ExportWindow : ISingleton<ExportWindow>
             }
         };
 
-        var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto"), ColumnSpacing = 10 };
+        var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto"), ColumnSpacing = 10 };
         AddCell(buttons, showButton, 0, 0);
         AddCell(buttons, openButton, 1, 0);
         AddCell(buttons, closeButton, 3, 0);
-        AddCell(buttons, exportButton, 4, 0);
+        AddCell(buttons, addQueueButton, 4, 0);
+        AddCell(buttons, exportButton, 5, 0);
         ToolTip.SetTip(exportButton, "Ctrl+Enter");
+        ToolTip.SetTip(addQueueButton, "Queue this export to run in the background (Export Queue panel)");
 
         scroller.Content = new StackPanel
         {
             Margin = new Thickness(36, 30, 36, 30),
             Spacing = 30,
-            Children = { PageTitle("Export"), modeChoice, videoPanel, audioPanel },
+            Children = { PageTitle("Export"), modeChoice, rangeSetting, videoPanel, audioRangePanel, audioPanel },
         };
 
         var footer = new Border

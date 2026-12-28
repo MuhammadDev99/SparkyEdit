@@ -42,7 +42,7 @@ public static class SpeedLink
             EffectInstance item = effects.Items[i];
             if (item.Enabled
                 && string.Equals(item.Ref.DefId, ClipEffects.LinkDefId, StringComparison.Ordinal)
-                && (int)Math.Round(ClipEffects.Get(effects, item.Ref, LinkResolver.TargetKey, 0).X) == code)
+                && LinkResolver.TargetsCode(effects, item.Ref, code, 0))
                 return true;
         }
         return false;

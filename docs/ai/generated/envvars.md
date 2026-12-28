@@ -8,8 +8,8 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKYEDIT_CAM_PRESENT_TEARING` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more) - SPARKYEDIT_CAM_MAX_LATENCY=n IDXGISwapChain2::SetMaximumFrameLatency(n) (the chain was created FRAME_LATENCY_WAITABLE, flags 0x40)
 - `SPARKYEDIT_CANVAS_VSYNC` - `Dev/DevPanel/DevBenchmark.cs:390` (+1 more) - They only draw on demand, so there is nothing to tear while idle.
 - `SPARKYEDIT_CRASHLOG` - `Native/SceneRenderer/Diagnostics/CrashLog.cpp:628`
-- `SPARKYEDIT_CRASH_REPORTS` - `Features/Shared/Services/CrashReportService/CrashReportService.cs:58`
-- `SPARKYEDIT_CRASH_REPORT_URL` - `Features/Shared/Services/CrashReportService/CrashReportService.cs:68`
+- `SPARKYEDIT_CRASH_REPORTS` - `Features/Shared/Services/CrashReportService/CrashReportService.cs:104`
+- `SPARKYEDIT_CRASH_REPORT_URL` - `Features/Shared/Services/CrashReportService/CrashReportService.cs:114`
 - `SPARKYEDIT_CUDA_DEVICE` - `Features/Shared/Services/GpuService/Gpu.Catalog.cs:517` (+1 more) - other card (VAAPI, e.g.
 - `SPARKYEDIT_DEV` - `Dev/DevPanel/DevPanel.cs:29` (+2 more) - SPARKYEDIT_DEV=1 shows the dev panel (Dev/DevPanel) in the top bar.
 - `SPARKYEDIT_DEV_AUTORUN` - `Dev/DevPanel/DevPanel.cs:82` (+1 more)
@@ -45,7 +45,7 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKYEDIT_FX_TEMPORAL` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:82` (+2 more)
 - `SPARKYEDIT_FX_TEMPORAL_CAP_MB` - `Native/SceneRenderer/Shaders/SparkyStdUse.h:92` (+3 more)
 - `SPARKYEDIT_FX_TEX` - `Features/Panels/EffectsPanel/EffectImageSets.cs:109` (+1 more)
-- `SPARKYEDIT_FX_TEX_MB` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:1960`
+- `SPARKYEDIT_FX_TEX_MB` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:1961`
 - `SPARKYEDIT_FX_WARMUP` - `Native/SceneRenderer/Pipelines/EffectPipeline.cpp:577`
 - `SPARKYEDIT_GPU_TIMING` - `Features/Panels/ViewerPanel/Surface/ScrubTrace.cs:651` (+1 more)
 - `SPARKYEDIT_GPU_WAIT` - `Features/Panels/SceneViewerPanel/SceneViewerPanelControl.NavDebug.cs:211` (+2 more) - endif
@@ -57,11 +57,11 @@ Switches the code reads (`SPARKYEDIT_*` mostly renderer / diagnostics, `SPARKY_*
 - `SPARKYEDIT_NVDEC_DIRECT` - `Native/VideoDecoder/VideoDecoder_Linux.cpp:904` - =0 keeps FFmpeg's hwaccel as the only decoder
 - `SPARKYEDIT_OVERSIZE_SURFACES` - `Features/Shared/Services/Platform/LinuxRenderChild.cs:28` - False when SPARKYEDIT_OVERSIZE_SURFACES=0 (or not Linux): canvases then present into the Avalonia window at its exact size, as before.
 - `SPARKYEDIT_PASS_LOG` - `Native/SceneRenderer/Frame/RenderCanvas.cpp:76` - Requires >= 2 so a leftover SPARKYEDIT_PASS_LOG=1 in the environment does not stall the GPU 5 times per frame and write SceneRenderer_lastpass.txt 10 times per frame.
-- `SPARKYEDIT_PERF_LOG` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:480` - the once per second performance reports (shadow tree, shadow cost, effect performance)
+- `SPARKYEDIT_PERF_LOG` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:481` - the once per second performance reports (shadow tree, shadow cost, effect performance)
 - `SPARKYEDIT_PRESENT_INTERVAL` - `Dev/DevPanel/DevBenchmark.cs:390` (+5 more) - ifdef _WIN32
 - `SPARKYEDIT_RENDERER` - `PlaybackPipeline/GpuRendering/RenderBackend.cs:35`
 - `SPARKYEDIT_RT_BANDS` - `Native/SceneRenderer/Shadows/MaskPass.cpp:293` - SPARKYEDIT_RT_BANDS=n (1..16) forces the count for testing.
-- `SPARKYEDIT_RT_BENCH` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:219` - The benchmark is armed (F8 in the Scene Viewer, or SPARKYEDIT_RT_BENCH=1) and has not finished: the caller must keep redrawing so the GPU timing keeps coming.
+- `SPARKYEDIT_RT_BENCH` - `PlaybackPipeline/GpuRendering/DiligentRenderer.cs:220` - The benchmark is armed (F8 in the Scene Viewer, or SPARKYEDIT_RT_BENCH=1) and has not finished: the caller must keep redrawing so the GPU timing keeps coming.
 - `SPARKYEDIT_RT_BUDGET_MS` - `Native/SceneRenderer/Shadows/MaskPass.cpp:252`
 - `SPARKYEDIT_RT_BULBS` - `Native/SceneRenderer/Internal/Globals.cpp:23` - 1 = bulbs that cast shadows are ray traced (0: bulbs cast no shadow)
 - `SPARKYEDIT_RT_BULB_CUTOUTS` - `Native/SceneRenderer/Internal/Globals.cpp:26` - 1 = leaves and grass cast bulb shadows

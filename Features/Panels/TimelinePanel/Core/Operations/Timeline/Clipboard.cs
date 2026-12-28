@@ -231,6 +231,158 @@ public partial class TimelineOperations
         return ClipEffects.Create(kept);
     }
 
+    /// <summary>True when the clip carries any effect or non-default look attribute that can be removed.</summary>
+    public static bool HasRemovableAttributes(Clip clip) =>
+        (clip.Effects != null && clip.Effects.Items.Count > 0)
+        || clip.SharedTransform != null
+        || clip.TemplateClipId != null
+        || clip.Color != null
+        || !clip.FxEnabled
+        || !clip.IsEnabled
+        || clip.IsViewLocked;
+
+    /// <summary>True when at least one selected unlocked clip has a removable attribute.</summary>
+    public bool CanRemoveAttributes()
+    {
+        IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
+        for (int i = 0; i < selected.Count; i++)
+        {
+            Clip clip = selected[i];
+            if (clip.Track is { IsLocked: false } && HasRemovableAttributes(clip))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// "Remove Attributes": removes the chosen effects and resets the chosen look switches on every selected unlocked clip.
+    /// Position, length, track, source media, speed, links and groups are left untouched. One undo step.
+    /// </summary>
+    public void RemoveAttributes(RemoveAttributesOptions? options = null)
+    {
+        options ??= RemoveAttributesOptions.All;
+
+        IReadOnlyList<Clip> selected = TimelineEditor.Clips.GetSelected();
+        if (selected.Count == 0)
+            return;
+
+        List<Clip> editable = new(selected.Count);
+        for (int i = 0; i < selected.Count; i++)
+        {
+            if (selected[i].Track is { IsLocked: false })
+                editable.Add(selected[i]);
+        }
+        if (editable.Count == 0)
+            return;
+
+        bool anyChange = false;
+        for (int i = 0; i < editable.Count && !anyChange; i++)
+        {
+            Clip clip = editable[i];
+            if (clip.Effects is { Items.Count: > 0 } effects)
+            {
+                if (options.EffectDefIds == null)
+                {
+                    anyChange = true;
+                }
+                else if (options.EffectDefIds.Count > 0)
+                {
+                    foreach (EffectInstance inst in effects.Items)
+                    {
+                        if (options.EffectDefIds.Contains(inst.Ref.DefId))
+                        {
+                            anyChange = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!anyChange && (
+                (options.RemoveSharedTransform && clip.SharedTransform != null)
+                || (options.RemoveTemplate && clip.TemplateClipId != null)
+                || (options.ResetColor && clip.Color != null)
+                || (options.ResetFxEnabled && !clip.FxEnabled)
+                || (options.ResetEnabled && !clip.IsEnabled)
+                || (options.ResetViewLock && clip.IsViewLocked)))
+            {
+                anyChange = true;
+            }
+        }
+        if (!anyChange)
+            return;
+
+        using var _ = ChangeTracker.Track(label: "Remove Attributes");
+        var rampSpans = SpeedRampTimeline.CaptureSpans(editable);
+        EffectRef? removedRamp = null;
+        EffectRef? removedReverse = null;
+        bool touchedTransform = false;
+
+        for (int i = 0; i < editable.Count; i++)
+        {
+            Clip clip = editable[i];
+            if (clip.Effects is { Items.Count: > 0 } effects)
+            {
+                if (options.EffectDefIds == null)
+                {
+                    foreach (EffectInstance inst in effects.Items)
+                    {
+                        if (inst.Ref.DefId == SpeedRamp.DefId)
+                            removedRamp = inst.Ref;
+                        if (inst.Ref.DefId == ReverseEffect.DefId)
+                            removedReverse = inst.Ref;
+                        if (inst.Ref.DefId == EffectRegistry.Transform.Id)
+                            touchedTransform = true;
+                    }
+                    clip.Effects = null;
+                }
+                else if (options.EffectDefIds.Count > 0)
+                {
+                    List<EffectInstance> kept = new(effects.Items.Count);
+                    foreach (EffectInstance inst in effects.Items)
+                    {
+                        if (options.EffectDefIds.Contains(inst.Ref.DefId))
+                        {
+                            if (inst.Ref.DefId == SpeedRamp.DefId)
+                                removedRamp = inst.Ref;
+                            if (inst.Ref.DefId == ReverseEffect.DefId)
+                                removedReverse = inst.Ref;
+                            if (inst.Ref.DefId == EffectRegistry.Transform.Id)
+                                touchedTransform = true;
+                        }
+                        else
+                        {
+                            kept.Add(inst);
+                        }
+                    }
+                    if (kept.Count != effects.Items.Count)
+                        clip.Effects = kept.Count == 0 ? null : ClipEffects.Create(kept);
+                }
+            }
+
+            if (options.RemoveSharedTransform && clip.SharedTransform != null)
+                clip.SharedTransform = null;
+            if (options.RemoveTemplate && clip.TemplateClipId != null)
+                clip.TemplateClipId = null;
+            if (options.ResetColor && clip.Color != null)
+                clip.Color = null;
+            if (options.ResetFxEnabled && !clip.FxEnabled)
+                clip.FxEnabled = true;
+            if (options.ResetEnabled && !clip.IsEnabled)
+                clip.IsEnabled = true;
+            if (options.ResetViewLock && clip.IsViewLocked)
+                clip.IsViewLocked = false;
+        }
+
+        if (removedRamp is { } rampFx)
+            SpeedRampTimeline.OnRemoved(editable, rampSpans, rampFx);
+        else if (rampSpans != null)
+            SpeedRampTimeline.MirrorAndSync(editable, rampSpans);
+        if (removedReverse is { } revFx)
+            ReverseEffect.Sync(editable, revFx, mirror: true);
+        if (touchedTransform)
+            TransitionOperations.RemoveBetweenOn3D(editable);
+    }
+
     private void PasteSnapshot(
         TimelineClipboard.Snapshot snapshot,
         int origin,

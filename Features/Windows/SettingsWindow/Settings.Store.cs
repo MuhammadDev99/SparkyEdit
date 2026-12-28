@@ -94,6 +94,7 @@ public sealed class SettingsStore : ISettingsOperations, ISingleton<SettingsStor
         catch (Exception ex)
         {
             // Missing / unreadable / hand-edited-wrong file: keep the defaults, not an error for the user.
+            CrashReportService.Instance.ReportNonFatalException(ex, "settings_error");
             Debug.WriteLine($"[Settings] Could not load '{FilePath}': {ex.Message}");
         }
     }
@@ -118,6 +119,7 @@ public sealed class SettingsStore : ISettingsOperations, ISingleton<SettingsStor
         }
         catch (Exception ex)
         {
+            CrashReportService.Instance.ReportNonFatalException(ex, "settings_error");
             Debug.WriteLine($"[Settings] Could not read installer defaults: {ex.Message}");
         }
 #endif
@@ -179,6 +181,7 @@ public sealed class SettingsStore : ISettingsOperations, ISingleton<SettingsStor
         }
         catch (Exception ex)
         {
+            CrashReportService.Instance.ReportNonFatalException(ex, "settings_error");
             Debug.WriteLine($"[Settings] Could not save '{FilePath}': {ex.Message}");
         }
     }

@@ -49,6 +49,16 @@ internal static class TrackIcons
         g.DrawEllipse(c, null, new Point(19, 7), 2.4, 2.4);
     }
 
+    /// <summary>A vertical bar with a right arrow: track forward from the current frame.</summary>
+    public static void Forward(DrawingContext g, IBrush c)
+    {
+        Pen p = P(c);
+        g.DrawLine(p, new Point(5, 6), new Point(5, 18));
+        g.DrawLine(p, new Point(9, 12), new Point(19, 12));
+        g.DrawLine(p, new Point(14.5, 7.5), new Point(19, 12));
+        g.DrawLine(p, new Point(14.5, 16.5), new Point(19, 12));
+    }
+
     /// <summary>A pin.</summary>
     public static void Pin(DrawingContext g, IBrush c)
     {
@@ -101,6 +111,7 @@ public sealed class TrackPanelControl : Grid, IPanelShortcutHandler
     private readonly ActionButton _tuningReset = new(null, "Reset to defaults", ButtonKind.Ghost);
     private readonly List<Action> _tuningSync = [];
     private readonly ActionButton _trackButton = new(TrackIcons.Path, "Track", ButtonKind.Accent);
+    private readonly ActionButton _trackForwardButton = new(TrackIcons.Forward, "Retrack forward from here", ButtonKind.Normal, "Track forward from the current frame, keeping earlier tracked frames intact");
     private readonly ActionButton _cancelButton = new(null, "Cancel", ButtonKind.Normal);
     private readonly ProgressBar _progress = new() { Minimum = 0, Maximum = 1, Height = 3, IsVisible = false, Foreground = ThemeColors.Primary[8], Background = ThemeColors.Neutral[4], CornerRadius = new CornerRadius(2) };
     private readonly TextBlock _result = new() { FontSize = 12, Foreground = ThemeColors.Neutral[11], TextWrapping = TextWrapping.Wrap };
@@ -222,6 +233,10 @@ public sealed class TrackPanelControl : Grid, IPanelShortcutHandler
         trackRow.Children.Add(_trackButton);
         trackRow.Children.Add(_cancelButton);
         content.Children.Add(trackRow);
+        _trackForwardButton.Height = 32;
+        _trackForwardButton.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _trackForwardButton.Margin = new Thickness(0, 6, 0, 0);
+        content.Children.Add(_trackForwardButton);
         _progress.Margin = new Thickness(0, 10, 0, 0);
         content.Children.Add(_progress);
         _result.Margin = new Thickness(0, 10, 0, 0);
@@ -279,7 +294,33 @@ public sealed class TrackPanelControl : Grid, IPanelShortcutHandler
         _trackButton.Click += () =>
         {
             _localError = null;
-            _session.Start();
+            TlClip? primary = _session.Active?.Source ?? SelectedVideo();
+            if (primary == null)
+                return;
+            _session.Start(TrackMarkerCommands.SelectedVideosOfSameSource(primary));
+        };
+        _trackForwardButton.Click += () =>
+        {
+            _localError = null;
+            TlClip? primary = _session.Active?.Source ?? SelectedVideo();
+            if (primary == null)
+                return;
+            IReadOnlyList<TlClip> spanClips = TrackMarkerCommands.SelectedVideosOfSameSource(primary);
+            int playhead = EffectCommands.Instance.PlayheadFrame;
+            TlClip? atPlayhead = null;
+            foreach (TlClip c in spanClips)
+            {
+                if (playhead >= c.Start && playhead < c.Start + c.Duration)
+                {
+                    atPlayhead = c;
+                    break;
+                }
+            }
+            if (atPlayhead == null && playhead >= primary.Start && playhead < primary.Start + primary.Duration)
+                atPlayhead = primary;
+            if (atPlayhead != null)
+                _session.RebaseActiveToFrame(atPlayhead, playhead - atPlayhead.Start);
+            _session.Start(spanClips, forwardOnly: true);
         };
         _cancelButton.Click += () => _session.Cancel();
         _tuningButton.Click += () =>
@@ -308,13 +349,24 @@ public sealed class TrackPanelControl : Grid, IPanelShortcutHandler
 
     bool IPanelShortcutHandler.TryHandle(KeyEventArgs e) => TrackMarkerCommands.TryHandleKey(e);
 
+    private void SyncPanelOpen(bool open)
+    {
+        _session.PanelOpen = open;
+        _session.SetPicking(open);
+        _session.RedrawOverlay();
+        if (open)
+            QueueRefresh();
+    }
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         PanelShortcuts.Register(this);
         SyncManager.Instance.StateChangeApplied += OnStateChange;
         TrackLibrary.Changed += OnLibraryChanged;
-        QueueRefresh();
+        SyncPanelOpen(IsVisible);
+        if (!IsVisible)
+            QueueRefresh();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -322,6 +374,7 @@ public sealed class TrackPanelControl : Grid, IPanelShortcutHandler
         PanelShortcuts.Unregister(this);
         SyncManager.Instance.StateChangeApplied -= OnStateChange;
         TrackLibrary.Changed -= OnLibraryChanged;
+        SyncPanelOpen(false);
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -332,11 +385,7 @@ public sealed class TrackPanelControl : Grid, IPanelShortcutHandler
             return;
 
         // The viewer draws the points and the path only while this tab is on screen, and clicking the picture adds points for as long as it is
-        _session.PanelOpen = IsVisible;
-        _session.SetPicking(IsVisible);
-        _session.RedrawOverlay();
-        if (IsVisible)
-            QueueRefresh();
+        SyncPanelOpen(IsVisible && VisualRoot != null);
     }
 
     // ---- model -> view --------------------------------------------------------------------------------------------------------------
@@ -417,7 +466,10 @@ public sealed class TrackPanelControl : Grid, IPanelShortcutHandler
         {
             bool running = _session.IsRunning;
 
-            _clipName.Text = shown != null ? NameOf(shown) : "Select a video clip";
+            int sameSourceCount = shown != null ? TrackMarkerCommands.SelectedVideosOfSameSource(shown).Count : 0;
+            _clipName.Text = shown == null ? "Select a video clip"
+                : sameSourceCount > 1 ? $"{NameOf(shown)} ({sameSourceCount} clips)"
+                : NameOf(shown);
 
             // ---- the points
             _shownPoints.Clear();
@@ -470,10 +522,17 @@ public sealed class TrackPanelControl : Grid, IPanelShortcutHandler
             _afterBox.SelectedIndex = NearestSpan(_session.AfterSeconds);
             _trackButton.IsEnabled = _session.HasPick && !running;
             double shownProgress = _session.Progress;
+            string clipSuffix = sameSourceCount > 1 ? $" ({sameSourceCount} clips)" : string.Empty;
             _trackButton.Text = running ? $"Tracking {Math.Round(shownProgress * 100)} %"
                 : selectedCount > 1 ? $"Track {selectedCount} markers"
-                : _session.Partner != null ? (_session.Result != null ? "Track both again" : "Track both points")
-                : _session.Result != null ? "Track again" : "Track";
+                : _session.ActiveNeedsRetrack || _session.Result != null
+                    ? (_session.Partner != null ? $"Retrack both points{clipSuffix}" : $"Retrack{clipSuffix}")
+                    : (_session.Partner != null ? $"Track both points{clipSuffix}" : $"Track{clipSuffix}");
+            _trackForwardButton.IsEnabled = _session.HasPick && !running;
+            _trackForwardButton.IsVisible = !running;
+            _trackForwardButton.Text = (_session.ActiveNeedsRetrack || _session.Result != null)
+                ? $"Retrack forward from here{clipSuffix}"
+                : $"Track forward from here{clipSuffix}";
             _cancelButton.IsVisible = running;
             _progress.IsVisible = running;
             _progress.Value = shownProgress;
@@ -481,12 +540,15 @@ public sealed class TrackPanelControl : Grid, IPanelShortcutHandler
             _result.Text = result;
             _result.IsVisible = result.Length > 0;
 
-            // ---- one button: save the result as a track, or delete the saved one
+            // ---- one button: save / update the result as a track, or delete the saved one
             bool many = selectedCount > 1;
             bool saved = !many && _session.IsSaved;
+            bool updating = !many && !saved && _session.HasExistingSavedAsset;
             int savable = many ? _session.SelectedSavableCount : 0;
             _saveButton.Text = many ? (savable == 1 ? "Save 1 track" : $"Save {savable} tracks")
-                : saved ? "Delete track" : _session.Partner != null ? "Save 2-point track" : "Save 1-point track";
+                : saved ? "Delete track"
+                : updating ? (_session.Partner != null ? "Update 2-point track" : "Update 1-point track")
+                : _session.Partner != null ? "Save 2-point track" : "Save 1-point track";
             _saveButton.Icon = saved ? RecordIcons.Trash : TrackIcons.Pin;
             _saveButton.IsEnabled = !running && (many ? savable > 0 : saved || _session.CanSaveTrack);
 

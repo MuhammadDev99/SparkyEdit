@@ -63,6 +63,24 @@ public class ContextMenuPortal : IContextMenuOperations, ISingleton<ContextMenuP
         {
             if (option.IsSeparator && (result.Count == 0 || result[^1].IsSeparator))
                 continue;
+            if (option.HasSubmenu)
+            {
+                IReadOnlyList<ContextMenuOption> children = Normalize(option.Children!);
+                if (children.Count == 0)
+                    continue;
+                result.Add(new ContextMenuOption
+                {
+                    Text = option.Text,
+                    OnSelected = option.OnSelected,
+                    Shortcut = option.Shortcut,
+                    IsEnabled = option.IsEnabled,
+                    Icon = option.Icon,
+                    IconDraw = option.IconDraw,
+                    IsDestructive = option.IsDestructive,
+                    Children = children,
+                });
+                continue;
+            }
             result.Add(option);
         }
 
@@ -74,7 +92,7 @@ public class ContextMenuPortal : IContextMenuOperations, ISingleton<ContextMenuP
 
     internal void Select(ContextMenuOption option)
     {
-        if (option.IsSeparator || !option.IsEnabled)
+        if (option.IsSeparator || !option.IsEnabled || option.HasSubmenu)
             return;
 
         Close();

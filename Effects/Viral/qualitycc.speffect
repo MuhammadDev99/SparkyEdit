@@ -1,0 +1,23 @@
+{
+  "id": "qualitycc",
+  "name": "4K Quality CC",
+  "description": "Viral Topaz/CapCut/AE 4K Quality CC look: edge-preserving bilateral denoise, 2-scale denoised unsharp sharpening, glossy S-curve deep blacks, soft linear highlight bloom, and skin-safe vibrance. Drop on a clip or Adjustment Layer.",
+  "category": "Viral",
+  "shader": "qualitycc.hlsl",
+  "passes": [
+    { "name": "smooth_h", "entry": "SmoothH", "scale": 1.0,  "input": "source" },
+    { "name": "smooth_v", "entry": "SmoothV", "scale": 1.0,  "input": "smooth_h" },
+    { "name": "bloom_d1", "entry": "BloomD1", "scale": 0.5,  "input": "smooth_v", "format": "r11g11b10f" },
+    { "name": "bloom_d2", "entry": "Down",    "scale": 0.25, "input": "bloom_d1", "format": "r11g11b10f" },
+    { "name": "bloom_up", "entry": "Up",      "scale": 0.5,  "input": "bloom_d2", "extra": ["bloom_d1"], "format": "r11g11b10f" },
+    { "name": "final",    "entry": "Final",   "scale": 1.0,  "input": "source",   "extra": ["smooth_v", "bloom_up"] }
+  ],
+  "params": [
+    { "name": "Sharpen",      "default": 65, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Denoise",      "default": 55, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",     "default": 38, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Gloss Bloom",  "default": 30, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Vibrance",     "default": 28, "min": -50, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Shadow Depth", "default": 25, "min": 0,   "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

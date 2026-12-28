@@ -28,7 +28,10 @@ public sealed class EffectCommands : IEffectCommands, ISingleton<EffectCommands>
         return TimelineEditor.Clips.GetSelected();
     }
 
-    public int PlayheadFrame => TimelineContext.Instance.ActiveTimeline?.PlayheadPosition ?? 0;
+    public int PlayheadFrame =>
+        TimelineContext.Instance.ActiveState is { IsScrubbing: true } state
+            ? state.PlayheadFramePreview
+            : TimelineContext.Instance.ActiveTimeline?.PlayheadPosition ?? 0;
 
     public int LocalPlayhead(IReadOnlyList<Clip> targets) => KeyAggregation.LocalTime(targets, PlayheadFrame);
 

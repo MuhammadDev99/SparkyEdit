@@ -242,6 +242,11 @@ internal static class SimpleMcpTools
             McpRoto.ToolSchema,
             McpRoto.RunAsync);
 
+        add("track",
+            McpTrack.ToolDescription,
+            McpTrack.ToolSchema,
+            McpTrack.RunAsync);
+
         add("undo",
             "Undo or redo timeline edits (1 call = 1 step). Experiment freely.",
             """

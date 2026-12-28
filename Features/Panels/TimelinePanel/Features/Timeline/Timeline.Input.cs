@@ -357,9 +357,13 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
         if (!_scrubActive)
             return;
 
+        int startFrame = _scrubStartFrame;
+
         ClearScrubVisuals();
         SessionManager.Instance.Cancel();
         ResetScrubState();
+        if (TimelineContext.Instance.SelectionFollowsPlayhead)
+            ApplyFollowPlayheadDuringScrub(startFrame);
         TimelineContext.Instance.ActiveCanvas?.Invalidate();
     }
 
@@ -400,6 +404,20 @@ public class TimelineInput : IInputListener, ISingleton<TimelineInput>
 
         if (_scrubTimeline != null)
             SessionManager.Instance.Update(new TimelineScrubSession(_scrubTimeline, _scrubStartFrame, frame));
+
+        if (TimelineContext.Instance.SelectionFollowsPlayhead)
+            ApplyFollowPlayheadDuringScrub(frame);
+    }
+
+    private static void ApplyFollowPlayheadDuringScrub(int frame)
+    {
+        if (TimelineEditor.Clips.SelectAtPlayhead(frame))
+        {
+            if (TimelineEditor.Transitions.GetSelected().Count > 0)
+                TimelineEditor.Transitions.Deselect();
+            if (TimelineEditor.Markers.GetSelected().Count > 0)
+                TimelineEditor.Markers.Deselect();
+        }
     }
 
     private static void ClearScrubVisuals()

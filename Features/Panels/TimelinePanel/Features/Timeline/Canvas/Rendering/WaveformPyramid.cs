@@ -250,6 +250,29 @@ public sealed class WaveformPyramid
             dst[k] = new Vector2(Math.Min(1.0f, aL * Scale), Math.Min(1.0f, aR * Scale));
         }
     }
+
+    /// <summary>Returns the maximum linear peak amplitude (0..1) across all channels within [<paramref name="startSec"/>, <paramref name="endSec"/>].</summary>
+    public float MaxPeakInRange(double startSec, double endSec)
+    {
+        double lo = Math.Max(0.0, Math.Min(startSec, endSec));
+        double hi = Math.Min(DurationSeconds, Math.Max(startSec, endSec));
+        if (hi <= lo || _levels.Length == 0 || _lengths[0] == 0)
+            return 0f;
+
+        ushort[] data = _levels[0];
+        int len = _lengths[0];
+        int ch = Channels;
+        int a = Math.Clamp((int)Math.Floor(lo / Level0BucketSeconds), 0, len - 1);
+        int b = Math.Clamp((int)Math.Ceiling(hi / Level0BucketSeconds) - 1, a, len - 1);
+        ushort maxVal = 0;
+        for (int i = a; i <= b; i++)
+        {
+            int idx = i * ch;
+            if (data[idx] > maxVal) maxVal = data[idx];
+            if (ch == 2 && data[idx + 1] > maxVal) maxVal = data[idx + 1];
+        }
+        return Math.Min(1.0f, maxVal / 32768.0f);
+    }
 }
 
 /// <summary>

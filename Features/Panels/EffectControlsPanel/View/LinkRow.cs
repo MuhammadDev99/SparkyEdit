@@ -39,6 +39,12 @@ internal sealed class LinkRow : StackPanel
     private readonly EffectRef _fx;
     private readonly IParamEditor _editor;
     private readonly PickerField _target = new("Choose the parameter this link drives");
+    private readonly Button _addTarget;
+    private readonly ScrubNumberField _targetScale;
+    private readonly Grid _targetScaleRow;
+    private readonly StackPanel _extraTargetsPanel = new() { Spacing = 4 };
+    private readonly List<(int Slot, PickerField Field, ScrubNumberField Scale, Grid ScaleRow, StackPanel Container)> _extraTargets = [];
+    private bool _addingTarget;
     private readonly ClipSourceField _sourceClip = new();
     private readonly PickerField _sourceProp = new("Choose the parameter of the source clip that the target follows");
     private readonly TextBlock _status;
@@ -62,11 +68,35 @@ internal sealed class LinkRow : StackPanel
         Spacing = 4;
         Margin = new Thickness(0, 2, 0, 6);
 
-        _target.Picked += i => OnTargetPicked(i);
+        _target.Picked += i => OnTargetPicked(0, i);
         _sourceProp.Picked += i => OnPropertyPicked(i);
         _sourceClip.ResetRequested += OnClipReset;
         _sourceClip.BeginDrag = MakeDragRequest;
-        Children.Add(Labeled("Target Property", _target));
+        _addTarget = new Button { Content = "+", FontSize = 12, Width = 24, Height = 22, Padding = new Thickness(0), Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(_addTarget, "Add another target property driven by this link");
+        _addTarget.Click += (_, _) => OnAddTargetClicked();
+        var targetRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        targetRow.Children.Add(_target);
+        Grid.SetColumn(_addTarget, 1);
+        targetRow.Children.Add(_addTarget);
+        Children.Add(Labeled("Target Property", targetRow));
+
+        string primaryScaleKey = LinkResolver.TargetScaleKeys[0];
+        ParamDef primaryScaleDef = EffectRegistry.FindParam(ClipEffects.LinkDefId, primaryScaleKey)
+            ?? new ParamDef(primaryScaleKey, "Intensity", ParamKind.Number, new ParamValue(100), Min: 1, Max: 200, Step: 1, Unit: "%", Decimals: 0);
+        _targetScale = new ScrubNumberField(primaryScaleDef);
+        _targetScale.ScrubStarted += () => _editor.BeginScrub(_fx, primaryScaleKey);
+        _targetScale.Scrubbed += v => _editor.Scrub(new ParamValue(v), Components.X);
+        _targetScale.ScrubEnded += commit => _editor.EndScrub(commit);
+        _targetScale.Committed += v => _editor.Commit(_fx, primaryScaleKey, new ParamValue(v), Components.X);
+        _targetScaleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("118,*"), Margin = new Thickness(0, 0, 0, 2) };
+        var primaryScaleLabel = new TextBlock { Text = "Intensity", FontSize = 11, Foreground = ThemeColors.Neutral[10], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(32, 0, 0, 0) };
+        Grid.SetColumn(_targetScale, 1);
+        _targetScaleRow.Children.Add(primaryScaleLabel);
+        _targetScaleRow.Children.Add(_targetScale);
+        Children.Add(_targetScaleRow);
+
+        Children.Add(_extraTargetsPanel);
         Children.Add(Labeled("Clip Source", _sourceClip));
         Children.Add(Labeled("Property Source", _sourceProp));
 
@@ -189,7 +219,8 @@ internal sealed class LinkRow : StackPanel
             return legend;
         double outMin = SceneBuilder.ParamCore(clip, link.Ref, LinkResolver.OutMinKey, local, scrub).X;
         double outMax = SceneBuilder.ParamCore(clip, link.Ref, LinkResolver.OutMaxKey, local, scrub).X;
-        return string.Format(CultureInfo.InvariantCulture, "{0}\nNow: source {1:0}%  \u2192  value {2:0.##}", legend, raw * 100.0, outMin + ((outMax - outMin) * shaped));
+        double scale = Math.Clamp(SceneBuilder.ParamCore(clip, link.Ref, LinkResolver.TargetScaleKeys[0], local, scrub).X, 1.0, 200.0) / 100.0;
+        return string.Format(CultureInfo.InvariantCulture, "{0}\nNow: source {1:0}%  \u2192  value {2:0.##}", legend, raw * 100.0, outMin + ((outMax - outMin) * shaped * scale));
     }
 
     private static Grid Labeled(string label, Control field)
@@ -235,7 +266,20 @@ internal sealed class LinkRow : StackPanel
         }
 
         ClipEffects? effects = clip.Effects;
-        int targetCode = IntOf(effects, TargetKey);
+        Span<int> targetCodes = stackalloc int[LinkResolver.MaxTargets];
+        int validTargetCount = 0;
+        int setTargetCount = 0;
+        for (int s = 0; s < LinkResolver.MaxTargets; s++)
+        {
+            targetCodes[s] = LinkResolver.TargetAt(effects, _fx, s);
+            if (targetCodes[s] != 0)
+            {
+                setTargetCount++;
+                if (LinkResolver.TryFind(clip, targetCodes[s], out _))
+                    validTargetCount++;
+            }
+        }
+        int targetCode = targetCodes[0];
         int kind = IntOf(effects, SourceKindKey);
         int sourceClipId = IntOf(effects, SourceClipKey);
         int sourceCode = IntOf(effects, SourceKey);
@@ -257,6 +301,11 @@ internal sealed class LinkRow : StackPanel
         bool targetOk = targetCode != 0 && LinkResolver.TryFind(clip, targetCode, out _);
         _target.Text = targetCode == 0 ? "Choose a parameter..." : targetOk ? LabelOf(_targets, 0, targetCode) : "(this parameter is gone)";
         _target.Dim = targetCode == 0 || !targetOk;
+        _targetScale.SetValue(LinkResolver.TargetScaleAt(effects, _fx, 0), false);
+        _targetScaleRow.IsVisible = targetCode != 0;
+
+        SyncExtraTargetRows(clip, targetCodes);
+        _addTarget.IsEnabled = !_addingTarget && setTargetCount < LinkResolver.MaxTargets;
 
         // The Clip Source: the clip the Property Source is read from (nothing for the wobble: it is not a clip's value)
         string clipText = wobble ? kind == LinkResolver.SourceMarker ? "This timeline" : "None (generated)" : audio && sourceClip == null ? "Auto (timeline audio)" : sourceClip == null ? "(this clip is gone)" : ReferenceEquals(sourceClip, clip) ? "This clip" : NameOf(sourceClip);
@@ -294,14 +343,16 @@ internal sealed class LinkRow : StackPanel
         else
         {
             _status.Foreground = ThemeColors.Neutral[10];
-            if (targetCode == 0 || (!wobble && sourceCode == 0))
+            if (setTargetCount == 0 || (!wobble && sourceCode == 0))
                 _status.Text = "Choose a Target Property and a Property Source: the target then follows it, live. To follow another clip, drag the Clip Source handle onto that clip in the timeline.";
-            else if (!targetOk)
+            else if (validTargetCount == 0)
                 _status.Text = "The target parameter is not on this clip any more (its effect was removed). The link does nothing.";
             else if (!sourceOk)
                 _status.Text = "The source is gone (its clip or effect was removed). Drop a clip on Clip Source and choose a property again. The link does nothing until then.";
             else if (!link.Enabled)
                 _status.Text = "This Link is switched off.";
+            else if (validTargetCount > 1)
+                _status.Text = $"Live: driving {validTargetCount} targets (their own values and keys are replaced while this link is on).";
             else
                 _status.Text = "Live: the target's own value and keys are replaced while this link is on.";
         }
@@ -344,7 +395,141 @@ internal sealed class LinkRow : StackPanel
         _targets.Add(new Entry(0, 0, "(none)"));
         foreach (LinkParam p in LinkResolver.ParamsOf(clip))
             _targets.Add(new Entry(0, p.Code, p.Label));
-        _target.SetItems(_targets.ConvertAll(e => e.Label));
+        List<string> labels = _targets.ConvertAll(e => e.Label);
+        _target.SetItems(labels);
+        foreach (var extra in _extraTargets)
+            extra.Field.SetItems(labels);
+    }
+
+    private void SyncExtraTargetRows(TlClip clip, ReadOnlySpan<int> targetCodes)
+    {
+        var desired = new List<(int Slot, int Code)>();
+        int firstFree = -1;
+        for (int s = 1; s < LinkResolver.MaxTargets; s++)
+        {
+            if (targetCodes[s] != 0)
+                desired.Add((s, targetCodes[s]));
+            else if (firstFree < 0)
+                firstFree = s;
+        }
+        if (_addingTarget && firstFree > 0)
+            desired.Add((firstFree, 0));
+        else if (_addingTarget && firstFree < 0)
+            _addingTarget = false;
+
+        bool structureChanged = desired.Count != _extraTargets.Count;
+        if (!structureChanged)
+        {
+            for (int i = 0; i < desired.Count; i++)
+            {
+                if (_extraTargets[i].Slot != desired[i].Slot)
+                {
+                    structureChanged = true;
+                    break;
+                }
+            }
+        }
+
+        if (structureChanged)
+        {
+            _extraTargets.Clear();
+            _extraTargetsPanel.Children.Clear();
+            List<string> labels = _targets.ConvertAll(e => e.Label);
+            for (int i = 0; i < desired.Count; i++)
+            {
+                int slot = desired[i].Slot;
+                var field = new PickerField("Choose another parameter this link drives");
+                field.SetItems(labels);
+                field.Picked += idx => OnTargetPicked(slot, idx);
+                var remove = new Button { Content = "\u00d7", FontSize = 12, Width = 24, Height = 22, Padding = new Thickness(0), Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
+                ToolTip.SetTip(remove, "Remove this target");
+                remove.Click += (_, _) => OnRemoveExtraTarget(slot);
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+                row.Children.Add(field);
+                Grid.SetColumn(remove, 1);
+                row.Children.Add(remove);
+                Grid labeled = Labeled($"Target {slot + 1}", row);
+
+                string scaleKey = LinkResolver.TargetScaleKeys[slot];
+                ParamDef scaleDef = EffectRegistry.FindParam(ClipEffects.LinkDefId, scaleKey)
+                    ?? new ParamDef(scaleKey, "Intensity", ParamKind.Number, new ParamValue(100), Min: 1, Max: 200, Step: 1, Unit: "%", Decimals: 0);
+                var scaleField = new ScrubNumberField(scaleDef);
+                scaleField.ScrubStarted += () => _editor.BeginScrub(_fx, scaleKey);
+                scaleField.Scrubbed += v => _editor.Scrub(new ParamValue(v), Components.X);
+                scaleField.ScrubEnded += commit => _editor.EndScrub(commit);
+                scaleField.Committed += v => _editor.Commit(_fx, scaleKey, new ParamValue(v), Components.X);
+
+                var scaleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("118,*"), Margin = new Thickness(0, 0, 0, 2) };
+                var scaleLabel = new TextBlock { Text = "Intensity", FontSize = 11, Foreground = ThemeColors.Neutral[10], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(32, 0, 0, 0) };
+                Grid.SetColumn(scaleField, 1);
+                scaleRow.Children.Add(scaleLabel);
+                scaleRow.Children.Add(scaleField);
+
+                var container = new StackPanel { Spacing = 2 };
+                container.Children.Add(labeled);
+                container.Children.Add(scaleRow);
+
+                _extraTargets.Add((slot, field, scaleField, scaleRow, container));
+                _extraTargetsPanel.Children.Add(container);
+            }
+        }
+
+        for (int i = 0; i < desired.Count; i++)
+        {
+            int code = desired[i].Code;
+            bool ok = code != 0 && LinkResolver.TryFind(clip, code, out _);
+            _extraTargets[i].Field.Text = code == 0 ? "Choose a parameter..." : ok ? LabelOf(_targets, 0, code) : "(this parameter is gone)";
+            _extraTargets[i].Field.Dim = code == 0 || !ok;
+            _extraTargets[i].Scale.SetValue(LinkResolver.TargetScaleAt(clip.Effects, _fx, _extraTargets[i].Slot), false);
+            _extraTargets[i].ScaleRow.IsVisible = code != 0;
+        }
+    }
+
+    private void OnAddTargetClicked()
+    {
+        if (_addingTarget)
+            return;
+        _addingTarget = true;
+        _message = string.Empty;
+        Refresh();
+    }
+
+    private void OnRemoveExtraTarget(int slot)
+    {
+        TlClip? clip = ClipOf();
+        if (clip == null)
+            return;
+        _message = string.Empty;
+        if (LinkResolver.TargetAt(clip.Effects, _fx, slot) == 0)
+        {
+            _addingTarget = false;
+            Refresh();
+            return;
+        }
+        RemoveExtraTargetCommitted(clip, slot);
+    }
+
+    private void RemoveExtraTargetCommitted(TlClip clip, int removeSlot)
+    {
+        var kept = new List<(int Code, double Scale)>(LinkResolver.MaxTargets - 1);
+        for (int s = 1; s < LinkResolver.MaxTargets; s++)
+        {
+            if (s == removeSlot)
+                continue;
+            int code = LinkResolver.TargetAt(clip.Effects, _fx, s);
+            if (code != 0)
+                kept.Add((code, LinkResolver.TargetScaleAt(clip.Effects, _fx, s)));
+        }
+        var updates = new List<(string Key, ParamValue Value, Components Mask)>((LinkResolver.MaxTargets - 1) * 2);
+        for (int s = 1; s < LinkResolver.MaxTargets; s++)
+        {
+            int code = s - 1 < kept.Count ? kept[s - 1].Code : 0;
+            double scale = s - 1 < kept.Count ? kept[s - 1].Scale : 100.0;
+            updates.Add((LinkResolver.TargetKeys[s], new ParamValue(code), Components.X));
+            updates.Add((LinkResolver.TargetScaleKeys[s], new ParamValue(scale), Components.X));
+        }
+        _addingTarget = false;
+        _editor.CommitMany(_fx, updates, "Link: remove target");
     }
 
     /// <summary>The Property Source list: the wobble, then only the parameters of the Clip Source (a short list, not every parameter of the timeline).</summary>
@@ -400,7 +585,7 @@ internal sealed class LinkRow : StackPanel
 
     // ------------------------------------------------------------------------------------------------------ picks
 
-    private void OnTargetPicked(int index)
+    private void OnTargetPicked(int slot, int index)
     {
         TlClip? clip = ClipOf();
         if (clip == null || index < 0 || index >= _targets.Count)
@@ -410,14 +595,39 @@ internal sealed class LinkRow : StackPanel
 
         if (code == 0)
         {
-            _editor.CommitMany(_fx, [(LinkResolver.TargetKey, new ParamValue(0), Components.X)], "Link: clear target");
+            if (slot == 0)
+                _editor.CommitMany(_fx, [(LinkResolver.TargetKey, new ParamValue(0), Components.X)], "Link: clear target");
+            else if (LinkResolver.TargetAt(clip.Effects, _fx, slot) != 0)
+                RemoveExtraTargetCommitted(clip, slot);
+            else
+            {
+                _addingTarget = false;
+                Refresh();
+            }
             return;
+        }
+
+        // Prevent duplicate target on the same Link
+        for (int s = 0; s < LinkResolver.MaxTargets; s++)
+        {
+            if (s != slot && LinkResolver.TargetAt(clip.Effects, _fx, s) == code)
+            {
+                Refuse("That property is already targeted by this link.");
+                return;
+            }
         }
 
         // The source may not depend on the target
         if (SourceOf(clip) is { } src && LinkResolver.WouldLoop(clip, code, src.Clip, src.Code))
         {
             Refuse("That would make a loop: the source already depends on this target.");
+            return;
+        }
+
+        if (slot > 0)
+        {
+            _addingTarget = false;
+            _editor.CommitMany(_fx, [(LinkResolver.TargetKeys[slot], new ParamValue(code), Components.X)], "Link: add target");
             return;
         }
 
@@ -476,17 +686,20 @@ internal sealed class LinkRow : StackPanel
             return;
         }
 
-        int targetCode = IntOf(clip.Effects, TargetKey);
         TlClip? sourceClip = LinkResolver.ResolveSource(clip, IntOf(clip.Effects, SourceClipKey));
         if (sourceClip == null)
         {
             Refuse("Drop a clip on Clip Source first: that clip is gone.");
             return;
         }
-        if (targetCode != 0 && LinkResolver.WouldLoop(clip, targetCode, sourceClip, pick.Code))
+        for (int s = 0; s < LinkResolver.MaxTargets; s++)
         {
-            Refuse("That would make a loop: that property already depends on this target.");
-            return;
+            int targetCode = LinkResolver.TargetAt(clip.Effects, _fx, s);
+            if (targetCode != 0 && LinkResolver.WouldLoop(clip, targetCode, sourceClip, pick.Code))
+            {
+                Refuse("That would make a loop: that property already depends on one of this link's targets.");
+                return;
+            }
         }
 
         _editor.CommitMany(_fx,
@@ -515,10 +728,16 @@ internal sealed class LinkRow : StackPanel
             return null;
         if (!LinkResolver.ParamsOf(dropped).Any())
             return "That clip has no parameter to follow.";
-        int targetCode = IntOf(owner.Effects, TargetKey);
         int keep = KeptSourceCode(owner, dropped);
-        if (targetCode != 0 && keep != 0 && LinkResolver.WouldLoop(owner, targetCode, dropped, keep))
-            return "That would make a loop.";
+        if (keep != 0)
+        {
+            for (int s = 0; s < LinkResolver.MaxTargets; s++)
+            {
+                int targetCode = LinkResolver.TargetAt(owner.Effects, _fx, s);
+                if (targetCode != 0 && LinkResolver.WouldLoop(owner, targetCode, dropped, keep))
+                    return "That would make a loop.";
+            }
+        }
         return null;
     }
 
@@ -1176,14 +1395,18 @@ internal sealed class LinkGraph : Control
         _default = 0.0;
         _hasDefault = false;
         _unit = string.Empty;
-        int code = (int)Math.Round(ClipEffects.Get(clip.Effects, inst.Ref, LinkResolver.TargetKey, 0).X);
-        if (code != 0 && LinkResolver.TryFind(clip, code, out LinkParam p))
+        for (int s = 0; s < LinkResolver.MaxTargets; s++)
         {
-            _defMin = p.Def.Min;
-            _defMax = p.Def.Max;
-            _unit = p.Def.Unit ?? string.Empty;
-            _default = p.Def.Default.X;
-            _hasDefault = true;
+            int code = LinkResolver.TargetAt(clip.Effects, inst.Ref, s);
+            if (code != 0 && LinkResolver.TryFind(clip, code, out LinkParam p))
+            {
+                _defMin = p.Def.Min;
+                _defMax = p.Def.Max;
+                _unit = p.Def.Unit ?? string.Empty;
+                _default = p.Def.Default.X;
+                _hasDefault = true;
+                break;
+            }
         }
     }
 
@@ -1197,9 +1420,10 @@ internal sealed class LinkGraph : Control
             return false;
         double outMin = SceneBuilder.ParamCore(clip, inst.Ref, LinkResolver.OutMinKey, frame, scrub).X;
         double outMax = SceneBuilder.ParamCore(clip, inst.Ref, LinkResolver.OutMaxKey, frame, scrub).X;
+        double scale = Math.Clamp(SceneBuilder.ParamCore(clip, inst.Ref, LinkResolver.TargetScaleKeys[0], frame, scrub).X, 1.0, 200.0) / 100.0;
         a = Math.Clamp(outMin, _defMin, _defMax);
         b = Math.Clamp(outMax, _defMin, _defMax);
-        value = Math.Clamp(outMin + ((outMax - outMin) * shaped), _defMin, _defMax); // the same formula and clamp as LinkResolver
+        value = Math.Clamp(outMin + ((outMax - outMin) * shaped * scale), _defMin, _defMax); // the same formula and clamp as LinkResolver
         return true;
     }
 

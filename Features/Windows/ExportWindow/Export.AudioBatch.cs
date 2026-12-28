@@ -17,6 +17,9 @@ public enum ExportMode
 
     /// <summary>Every chosen audio clip as its own WAV file: Audio1.wav, Audio2.wav, ...</summary>
     AudioClips,
+
+    /// <summary>The timeline's mixed audio (or its work area) as one audio file.</summary>
+    Audio,
 }
 
 /// <summary>

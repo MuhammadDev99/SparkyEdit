@@ -39,6 +39,7 @@ public static class LinkSelfTest
             TestShapingParametersReachTheLink(f);
             TestBandAnalysis();
             TestLoopsAreRefused(f);
+            TestMultiTarget(f);
             TestSignatureSeesSourceEdits(f);
             TestLinkedReadoutAndRange(f);
             TestRemoveGivesOwnValueBack(f);
@@ -449,6 +450,43 @@ public static class LinkSelfTest
         Check("a loop in the data does not hang the frame signature", LinkResolver.SignatureOf(f.Target) == LinkResolver.SignatureOf(f.Target));
         TimelineEditor.Effects.RemoveEffect([f.Source], LinkRef);
         Check("the loop is gone with its Link", !(f.Source.Effects is { HasLinks: true }));
+    }
+
+    private static void TestMultiTarget(Fixture f)
+    {
+        ResetLink(f);
+        int scaleX = LinkResolver.CodeOf(EffectRegistry.Transform.Ref, "scale", 0);
+        int scaleY = LinkResolver.CodeOf(EffectRegistry.Transform.Ref, "scale", 1);
+        SetLink(f.Target, LinkResolver.TargetKeys[1], scaleX);
+        SetLink(f.Target, LinkResolver.TargetKeys[2], scaleY);
+        SetLink(f.Target, LinkResolver.OutMinKey, 50);
+        SetLink(f.Target, LinkResolver.OutMaxKey, 150);
+        SetSourceX(f, 0); // midpoint -> 100
+
+        Check("multi-target drives Opacity", Near(Opacity(f.Target), 100.0));
+        ParamValue sc = SceneBuilder.Param(f.Target, EffectRegistry.Transform.Ref, "scale", 30, null);
+        Check("multi-target drives Scale X", Near(sc.X, 100.0));
+        Check("multi-target drives Scale Y", Near(sc.Y, 100.0));
+        Check("LinkedComponents reports both Scale X and Y", LinkResolver.LinkedComponents(f.Target, EffectRegistry.Transform.Ref, "scale", 30, null) == (Components.X | Components.Y));
+        Check("LinkedComponents reports Opacity", LinkResolver.LinkedComponents(f.Target, EffectRegistry.Opacity.Ref, "opacity", 30, null) == Components.X);
+        Check("WouldLoop detects cycle through target2", LinkResolver.WouldLoop(f.Source, PosXCode, f.Target, scaleX));
+
+        // Per-target intensity scaling (50% = half excursion, 200% = double excursion from outMin)
+        SetLink(f.Target, LinkResolver.TargetScaleKeys[1], 50);
+        SetLink(f.Target, LinkResolver.TargetScaleKeys[2], 200);
+        ParamValue scScaled = SceneBuilder.Param(f.Target, EffectRegistry.Transform.Ref, "scale", 30, null);
+        Check("target2 at 50% scales excursion from outMin (50 + 50 * 0.5 = 75)", Near(scScaled.X, 75.0));
+        Check("target3 at 200% scales excursion from outMin (50 + 50 * 2.0 = 150)", Near(scScaled.Y, 150.0));
+        Check("primary target remains unscaled (100%)", Near(Opacity(f.Target), 100.0));
+
+        SetLink(f.Target, LinkResolver.TargetScaleKeys[0], 50);
+        Check("primary target at 50% scales excursion from outMin (50 + 50 * 0.5 = 75)", Near(Opacity(f.Target), 75.0));
+
+        SetLink(f.Target, LinkResolver.TargetScaleKeys[0], 100);
+        SetLink(f.Target, LinkResolver.TargetScaleKeys[1], 100);
+        SetLink(f.Target, LinkResolver.TargetScaleKeys[2], 100);
+        SetLink(f.Target, LinkResolver.TargetKeys[1], 0);
+        SetLink(f.Target, LinkResolver.TargetKeys[2], 0);
     }
 
     private static void TestSignatureSeesSourceEdits(Fixture f)

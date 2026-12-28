@@ -1,0 +1,81 @@
+{
+  "id": "viralcomic",
+  "name": "Viral Comic HDR",
+  "description": "Viral HDR comic and airbrushed cartoon look for Shorts and edits: double edge-preserving painterly smoothing, 2-level local HDR clarity sculpting, glossy S-curve contrast with vivid colors, and crisp dark comic ink contours derived from the smoothed image so fine noise never turns into speckles. Drop on a clip or Adjustment Layer.",
+  "category": "Stylize",
+  "shader": "viralcomic.hlsl",
+  "passes": [
+    { "name": "smooth_h",  "entry": "SmoothH",  "scale": 1.0,  "input": "source" },
+    { "name": "smooth_v",  "entry": "SmoothV",  "scale": 1.0,  "input": "smooth_h" },
+    { "name": "smooth2_h", "entry": "Smooth2H", "scale": 1.0,  "input": "smooth_v" },
+    { "name": "smooth2_v", "entry": "Smooth2V", "scale": 1.0,  "input": "smooth2_h" },
+    { "name": "blur_d1",   "entry": "BlurWide", "scale": 0.5,  "input": "smooth2_v", "format": "r11g11b10f" },
+    { "name": "blur_d2",   "entry": "BlurWide", "scale": 0.25, "input": "blur_d1",   "format": "r11g11b10f" },
+    { "name": "final",     "entry": "Final",    "scale": 1.0,  "input": "source",    "extra": ["smooth2_v", "blur_d1", "blur_d2"] }
+  ],
+  "params": [
+    {
+      "name": "Smoothness",
+      "default": 75,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Ink Outline",
+      "default": 70,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Outline Width",
+      "default": 1.8,
+      "min": 0.5,
+      "max": 5.0,
+      "step": 0.1,
+      "unit": "px",
+      "decimals": 1
+    },
+    {
+      "name": "Outline Detail",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "HDR Clarity",
+      "default": 65,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Contrast",
+      "default": 45,
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "name": "Saturation",
+      "default": 130,
+      "min": 0,
+      "max": 200,
+      "step": 1,
+      "unit": "%",
+      "decimals": 0
+    }
+  ]
+}

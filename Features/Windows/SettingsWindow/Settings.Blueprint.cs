@@ -14,6 +14,16 @@ public enum ClipAudioWaveformLookPrefrence
     SingleLane
 }
 
+/// <summary>Whether timeline audio waveforms reflect clip/track loudness with a draggable volume line.</summary>
+public enum AudioLoudnessLookPreference
+{
+    /// <summary>Raw source peaks with the original waveform shading.</summary>
+    Classic,
+
+    /// <summary>Gain-accurate height and single-color loudness shading with a draggable volume line.</summary>
+    Loudness
+}
+
 /// <summary>How a video clip draws its picture on the timeline.</summary>
 public enum ClipVideoFilmstripLookPrefrence
 {
@@ -174,8 +184,14 @@ public sealed record AppSettings
     /// <summary>Drives <c>TimelineViewState.CombineWaveformChannels</c> (SingleLane = true).</summary>
     public ClipAudioWaveformLookPrefrence ClipAudioWaveformLook { get; init; } = ClipAudioWaveformLookPrefrence.DoubleLanes;
 
+    /// <summary>Reflect clip/track volume in waveform height and brightness, with a draggable volume line.</summary>
+    public AudioLoudnessLookPreference AudioLoudnessLook { get; init; } = AudioLoudnessLookPreference.Loudness;
+
     /// <summary>Drives <c>ClipView.FilmstripMode</c> (Poster = HeadFrameOnly, Filmstrip = Continuous).</summary>
     public ClipVideoFilmstripLookPrefrence ClipVideoFilmstripLook { get; init; } = ClipVideoFilmstripLookPrefrence.Filmstrip;
+
+    /// <summary>Automatically select the clip under the playhead as you scrub, step, or pause playback.</summary>
+    public bool SelectionFollowsPlayhead { get; init; } = false;
 
     // ---- Viewer ----
 

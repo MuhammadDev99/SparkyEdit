@@ -5,10 +5,13 @@
 | Text to speech (IndexTTS, voice design) | `Features/Panels/TtsPanel` (`IndexTtsClient` in `IndexTtsClient.cs`; also defines `PythonJsonWorker`) | `tts_worker.py` |
 | Depth (Depth Pro 2) | `Features/Panels/DepthPanel` (`DepthPro2Client`) | `depth_worker.py` |
 | Smart roto (SAM-MT) | `Features/Panels/RotoPanel` (`SamMtClient`) | `sam_mt_worker.py` |
+| Soft alpha video matting (MatAnyone-E, `roto` package) | `Features/Panels/RotoPanel` (`MatAnyoneEClient`) | `matanyone_e_worker.py` |
 | Transcription (ASR + alignment) | `Features/Panels/TranscribePanel` (`SpeechTranscribeClient.cs`) | `transcribe_worker.py` |
+| Verbatim transcription (CrisperWhisper, `verbatim` package) | `Features/Panels/TranscribePanel` (`SpeechTranscribeClient.cs`) | `crisper_worker.py` |
 | Image generation | `Features/Panels/ImageGenPanel` (`Krea2Client`) | `image_gen_worker.py` |
 | Vocal isolation (Inworld Voice Isolator) | `Features/Panels/VocalIsolatorPanel` (`VocalIsolatorClient`) | `vocal_isolator_worker.py` |
 | AI Slow-Mo (RIFE v4.6) | `Features/Panels/SlowMoPanel` (`RifeClient`) | `rife_worker.py` |
+| Voice activity detection (Silero VAD, CPU-only, zero VRAM) | `Features/Panels/SilencePanel` (`SileroVadClient`) | `silero_vad_runner.py` |
 
 **Protocol:** `PythonJsonWorker` (in `TtsPanel/IndexTtsClient.cs`) starts the worker process; it prints a 4 byte ASCII handshake on stdout, then length prefixed UTF-8 JSON packets both ways. The worker being up = the checkpoint is loaded; ending the process ejects it.
 **Residency:** `AiModelManager` (`Features/Panels/AiModels/`) keeps at most one model up (VRAM). Workers implement `IAiModel`; UI: `AiModelBar`. Lock order: `SwitchGate` then the worker's gate.

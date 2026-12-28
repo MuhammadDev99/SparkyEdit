@@ -1,6 +1,6 @@
 # Timeline model, edit operations, undo
 
-**Where:** `Features/Panels/TimelinePanel/` (149 files, 42k lines, the largest module).
+**Where:** `Features/Panels/TimelinePanel/` (161 files, 47.7k lines, the largest module).
 - `Blueprint/` (UI contracts): `Command.cs` (`IClipCommands`, `ITrackCommands`, ...), `Session.cs` (drag / resize / scrub sessions), `Hover.cs`, `TimelineTool.cs`.
 - `Core/Blueprint/` (model contracts): `Timeline.cs`, `Clip.cs`, `Track.cs`, `Transition.cs`, `Marker.cs`, `Effects.cs` (2.4k lines: `ParamDef`, `EffectDef`, `EffectRegistry`, `ClipEffects`), `History.cs`, `KeyAggregation.cs`.
 - `Core/`: `Engine.cs` (`TimelineEditor`, `Track(...)` scope), `ChangeTracker.cs`, `History.cs`, `Operations/{Clip,Timeline,...}/` (`ClipOperations` is one partial class split into Add, Move, Resize, Split, RippleEdit, Rolling, Slide, Slip, Nesting, ...).

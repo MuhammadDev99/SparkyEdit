@@ -8,7 +8,7 @@
 - `DiligentRenderer.Readback.cs` (303) DiligentRenderer - CPU readback of the finished canvas (SR_ReadCanvas in SceneRenderer.dll): the picture at the project's resolution, before it is letterboxed into the window, without the viewer's on-screen controls.
 - `DiligentRenderer.SceneTransition.cs` (461) DiligentRenderer
 - `DiligentRenderer.ShadowCost.cs` (400) DiligentRenderer - How the numbers are made (all GPU numbers are timestamp queries of the native renderer, see ShadowPerf.h): * Every measured frame is filed under the shadow state it was recorded in: Off (nothing shadow related runs), Pre
-- `DiligentRenderer.cs` (4487) DiligentRenderer : IPreviewRenderer - Zero copy, Direct3D 12: the decoder stays on D3D11VA and shares its RGB pictures through NT handles.
+- `DiligentRenderer.cs` (4516) DiligentRenderer : IPreviewRenderer - Zero copy, Direct3D 12: the decoder stays on D3D11VA and shares its RGB pictures through NT handles.
 - `IPreviewRenderer.cs` (91) LayerPicture, DevNv12, RenderItem, TemporalFrames, IPreviewRenderer : IDisposable - One layer's decoded picture, still on the GPU: the RGB texture the VideoDecoder.dll produced ( GpuVideoFrame.RgbTexture , an ID3D11Texture2D* on the decoder's device).
 - `OverlayQuad.cs` (25) OverlayQuad - One solid quad of the viewer overlay, in WINDOW PIXELS (origin top left): four corners in perimeter order, then a straight-alpha colour.
 - `RenderBackend.cs` (226) RenderBackend - Falls back to Direct3D 11 (the renderer attaches to the decoder's device, as before) when D3D12 cannot be used: an older SceneRenderer.dll / VideoDecoder.dll without the D3D12 entry points, Windows older than 10 1703, no

@@ -350,10 +350,10 @@ public sealed class ShaderEffectDefinition
     private string? _gpuShaderPlain;
 
     /// <summary>
-    /// True when the effect has a MASK (see <see cref="EffectMask"/>): every picture effect does, except the Gaussian Blur (the renderer blurs its picture BEFORE the chain, so there is no
-    /// original picture left to mix the blur with) and the renderer's own internal effects.
+    /// True when the effect has a MASK (see <see cref="EffectMask"/>): every picture effect does (including Gaussian Blur, which composites the blurred result against its pre-blur source in the renderer),
+    /// except the renderer's own internal effects.
     /// </summary>
-    public bool HasMask => HasStrength && !IsAudio && !Shader.Contains("sparky:gpu-gaussian", StringComparison.Ordinal);
+    public bool HasMask => HasStrength && !IsAudio;
 
     /// <summary>What the renderer compiles: the effect's HLSL with the master strength mixed in (the original picture and the result of <c>Effect</c>, mixed by values4.w times the mask's coverage).</summary>
     public string GpuShader => _gpuShader ??= HasStrength && !IsAudio && !IsMultiPass ? WithStrength(Shader, HasMask) : Shader; // a multi pass effect's strength / mask mix is in the renderer's generated final pass
@@ -633,7 +633,42 @@ public static class EffectLibrary
         PaperDebug.LogLibraryResult(FindById(PaperDebug.EffectId), Folders()); // Logger group "PaperDebug"
     }
 
-    private static ShaderEffectDefinition? _objectFrame, _objectUnframe;
+    private static ShaderEffectDefinition? _objectFrame, _objectUnframe, _boundsScale;
+
+    /// <summary>Internal pass: zooms and offsets the picture inside its unscaled quad bounds (Transform &gt; Scale Within Bounds).</summary>
+    public static ShaderEffectDefinition BoundsScale
+    {
+        get
+        {
+            lock (Gate)
+                return _boundsScale ??= new ShaderEffectDefinition { Id = "builtin.boundsscale", Name = "Bounds scale", Category = "Internal", IsInternal = true, Shader = BoundsScaleHlsl, HasStrength = false, ShaderIndex = _nextShaderIndex++ };
+        }
+    }
+
+    private const string BoundsScaleHlsl = @"
+// sparky:cuts
+// Bounds scale: zooms and offsets the picture inside its unscaled quad bounds.
+// values.xy = scale factor (1 = 100%), values.zw = offset fraction (+x right, +y down), values2.x = blank fill mode (0 Transparent, 1 Repeat Edges, 2 Mirror, 3 Tile).
+float4 Effect(EffectInput e)
+{
+    float2 s = e.values.xy;
+    if (s.x <= 0.0001 || s.y <= 0.0001)
+        return float4(0.0, 0.0, 0.0, 0.0);
+
+    float2 uv = (e.uv - 0.5 - e.values.zw) / s + 0.5;
+    float mode = e.values2.x;
+    if (mode < 0.5)
+    {
+        bool inside = all(uv >= 0.0) && all(uv <= 1.0);
+        return inside ? Fetch(saturate(uv)) : float4(0.0, 0.0, 0.0, 0.0);
+    }
+    if (mode < 1.5)
+        return Fetch(saturate(uv));
+    if (mode < 2.5)
+        return Fetch(1.0 - abs(frac(uv * 0.5) * 2.0 - 1.0));
+    return Fetch(frac(uv));
+}
+";
 
     /// <summary>Internal pass: the canvas picture of a 3D object -> the object's bounding rectangle stretched over 0..1. values[0..3] = x0, y0, x1, y1 of the rectangle in canvas uv (y down). See <see cref="ShaderEffectDefinition.FrameMarker"/>.</summary>
     public static ShaderEffectDefinition ObjectFrame

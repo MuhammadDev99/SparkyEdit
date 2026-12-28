@@ -1101,7 +1101,8 @@ void SRRenderer::PrepareChainPasses()
             if (pass.IsHost)
             {
                 HostBlurResult hb;
-                if (!RunHostBlurPass(d, pass.Fx.empty() ? -1 : pass.Fx[0], inSrb, s.Cb.RawPtr(), inLayout, inHd, d.Alpha, curW, curH, inRoomX, hb))
+                ITexture*      inT = (inLayout < -0.5f && inPool >= 0) ? TexPool[(size_t)inPool].Tex.RawPtr() : nullptr;
+                if (!RunHostBlurPass(d, pass.Fx.empty() ? -1 : pass.Fx[0], inSrb, inT, s.Cb.RawPtr(), inLayout, inHd, d.Alpha, curW, curH, inRoomX, inRoomY, hb))
                 {
                     failed  = true;
                     failWhy = hb.Why && hb.Why[0] ? hb.Why : "the Gaussian Blur could not run";

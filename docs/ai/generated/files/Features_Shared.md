@@ -5,14 +5,14 @@
 - `ToggleRow.cs` (181) ToggleRow : Border - An on / off switch with its label on the right.
 
 ## Features/Shared/ContextMenu/
-- `ContextMenu.Blueprint.cs` (55) ContextMenuOption, MenuIcon, IContextMenuOperations
+- `ContextMenu.Blueprint.cs` (61) ContextMenuOption, MenuIcon, IContextMenuOperations
 - `ContextMenu.Input.cs` (60) ContextMenuInput : IInputListener, ISingleton<ContextMenuInput>
-- `ContextMenu.Portal.cs` (84) ContextMenuPortal : IContextMenuOperations, ISingleton<ContextMenuPortal>
-- `ContextMenu.View.cs` (310) ContextMenuView : Canvas, MenuIconView : Control - Input needs no extra wiring: InputDispatcher hooks every TopLevel (a popup root is one), so presses on the items reach ContextMenuInput with the items' Tag-ed option in the hit-test snapshot, exactly as before.
+- `ContextMenu.Portal.cs` (102) ContextMenuPortal : IContextMenuOperations, ISingleton<ContextMenuPortal>
+- `ContextMenu.View.cs` (393) ContextMenuView : Canvas, MenuIconView : Control - Input needs no extra wiring: InputDispatcher hooks every TopLevel (a popup root is one), so presses on the items reach ContextMenuInput with the items' Tag-ed option in the hit-test snapshot, exactly as before.
 
 ## Features/Shared/Docking/
-- `Dock.Blueprint.cs` (626) DockSplitOrientation, DockDropZone, DockPanelDescriptor, DockNode, FloatingDockDto, WorkspaceLayout, +3 more
-- `Dock.Host.cs` (1444) DockHost : Panel, DockWindow : Window, DockWorkspaceManager - Shows a DockNode split / tab-group tree.
+- `Dock.Blueprint.cs` (645) DockSplitOrientation, DockDropZone, DockPanelDescriptor, DockNode, FloatingDockDto, WorkspaceLayout, +3 more
+- `Dock.Host.cs` (1735) DockHost : Panel, DockWindow : Window, DockWorkspaceManager - Shows a DockNode split / tab-group tree.
 - `Dock.Overlay.cs` (143) DockDropOverlay : IDisposable - Borderless, click-through transparent top-level window used during tab drags so Premiere-style drop-zone highlights render cleanly on top of native GPU surfaces (Diligent / Veldrid).
 - `Dock.Splitter.cs` (85) DockSplitter : Control - The strip between two docked panels (see DockHost).
 
@@ -69,7 +69,7 @@
 - `Cache.Video.cs` (223) CacheJob - Video proxy (HEVC NVENC, falling back to x264) and image proxy.
 
 ## Features/Shared/Services/CrashReportService/
-- `CrashReportService.cs` (501) CrashReportService : ISingleton<CrashReportService> - Captures unhandled crashes and application errors, sanitizes local paths, and sends anonymous diagnostic reports to DefaultEndpoint when SendCrashReports is enabled.
+- `CrashReportService.cs` (823) CrashReportService : ISingleton<CrashReportService> - Captures unhandled crashes and application errors, sanitizes local paths, and sends anonymous diagnostic reports to DefaultEndpoint when SendCrashReports is enabled.
 
 ## Features/Shared/Services/CursorService/
 - `Cursor.cs` (43) Cursor : Avalonia.Input.Cursor
@@ -108,7 +108,7 @@
 - `Save.Io.cs` (339) SparkyIo - Reading and writing the file.
 - `Save.Library.cs` (465) LibraryIds, LibraryImport, SparkyMapper - Where new ids come from when assets / timelines are copied (the library has counters of its own, a project uses the live generators).
 - `Save.Mapper.cs` (1701) SparkyMapper, LinkedWrite - Live model <-> DTOs: the only place that knows both sides.
-- `Save.Paths.cs` (327) SparkyPaths - See "DEFAULT LOCATION" and "CACHE PATHS" in Save.Blueprint.cs.
+- `Save.Paths.cs` (333) SparkyPaths - See "DEFAULT LOCATION" and "CACHE PATHS" in Save.Blueprint.cs.
 - `Save.Recovery.cs` (128) CrashRecovery - Manages per-project session lock ( .sparky.lock ) and autosave sidecar ( .sparky.autosave ) so an unclean exit leaves an identifiable recovery candidate on next open.
 - `Save.Relink.cs` (287) CollectResult, MediaRelinker, ProjectCollector
 - `Save.Service.cs` (647) SaveService : ISaveOperations, ISingleton<SaveService> - Saves and loads a project (.sparky).

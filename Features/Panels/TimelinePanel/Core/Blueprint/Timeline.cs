@@ -190,5 +190,21 @@ public interface ITimelineOperations
     void Paste();
     bool CanPasteAttributes();
     void PasteAttributes();
+    bool CanRemoveAttributes();
+    void RemoveAttributes(RemoveAttributesOptions? options = null);
     void DuplicateClips(IReadOnlyList<Clip> clips, int trackDelta, int frameDelta);
+}
+
+/// <summary>Which attributes <see cref="ITimelineOperations.RemoveAttributes"/> clears on selected clips. A null <see cref="EffectDefIds"/> clears every effect.</summary>
+public sealed record RemoveAttributesOptions(
+    IReadOnlySet<string>? EffectDefIds = null,
+    bool RemoveSharedTransform = true,
+    bool RemoveTemplate = true,
+    bool ResetColor = true,
+    bool ResetFxEnabled = true,
+    bool ResetEnabled = true,
+    bool ResetViewLock = true
+)
+{
+    public static RemoveAttributesOptions All { get; } = new();
 }

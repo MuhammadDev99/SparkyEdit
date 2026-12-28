@@ -24,43 +24,50 @@ namespace SparkyEdit.Features;
 /// </summary>
 public class ContextMenuView : Canvas
 {
-    private const double MenuMinWidth = 230;
-    private const double ItemHeight = 28;
+    private const double MenuMinWidth = 210;
+    private const double ItemHeight = 24;
 
-    private Popup? _popup;
+    private readonly record struct OpenLevel(Popup Popup, Border Content, Border? OwnerRow);
 
-    // The menu's content, so ContextMenuInput can tell whether a pointer event came from the menu's window
-    private static Control? s_menuContent;
+    private readonly List<OpenLevel> _levels = [];
+
+    // Open menu contents (root at index 0, submenus after it), so ContextMenuInput can tell whether a pointer event came from any menu window
+    private static readonly List<Control> s_menuContents = [];
 
     /// <summary>
-    /// Hit-tests a screen-pixel position against the open menu. Returns true when the position is anywhere on the menu;
+    /// Hit-tests a screen-pixel position against the open menus (topmost submenu first). Returns true when the position is anywhere on a menu;
     /// <paramref name="option"/> is the option row under it, if any. Used by the timeline's native window, which receives
     /// raw Win32 mouse messages and must know when they land on the menu.
     /// </summary>
     internal static bool TryHitTestScreen(PixelPoint screen, out ContextMenuOption? option)
     {
         option = null;
-        if (s_menuContent is not Border menu || !ContainsScreen(menu, screen))
-            return false;
-
-        if (menu.Child is Panel rows)
+        for (int i = s_menuContents.Count - 1; i >= 0; i--)
         {
-            foreach (Control row in rows.Children)
+            if (s_menuContents[i] is not Border menu || !ContainsScreen(menu, screen))
+                continue;
+
+            if (menu.Child is Panel rows)
             {
-                if (row is Border { Tag: ContextMenuOption o } && ContainsScreen(row, screen))
+                foreach (Control row in rows.Children)
                 {
-                    option = o;
-                    break;
+                    if (row is Border { Tag: ContextMenuOption o } && ContainsScreen(row, screen))
+                    {
+                        option = o;
+                        break;
+                    }
                 }
             }
+
+            return true;
         }
 
-        return true;
+        return false;
     }
 
     internal static string DescribeScreenBounds()
     {
-        if (s_menuContent is not Control menu || TopLevel.GetTopLevel(menu) is not { } top)
+        if (s_menuContents.Count == 0 || s_menuContents[0] is not Control menu || TopLevel.GetTopLevel(menu) is not { } top)
             return "<no menu>";
 
         PixelPoint o = menu.PointToScreen(new Point(0, 0));
@@ -79,9 +86,18 @@ public class ContextMenuView : Canvas
             && screen.Y >= origin.Y && screen.Y < origin.Y + control.Bounds.Height * scale;
     }
 
-    /// <summary>True when <paramref name="top"/> is the popup window that currently hosts the menu.</summary>
-    internal static bool IsMenuWindow(TopLevel? top) =>
-        top != null && s_menuContent != null && ReferenceEquals(TopLevel.GetTopLevel(s_menuContent), top);
+    /// <summary>True when <paramref name="top"/> is one of the popup windows that currently hosts a menu or submenu.</summary>
+    internal static bool IsMenuWindow(TopLevel? top)
+    {
+        if (top == null)
+            return false;
+        for (int i = 0; i < s_menuContents.Count; i++)
+        {
+            if (ReferenceEquals(TopLevel.GetTopLevel(s_menuContents[i]), top))
+                return true;
+        }
+        return false;
+    }
 
     public ContextMenuView()
     {
@@ -103,7 +119,8 @@ public class ContextMenuView : Canvas
         Point at = TopLevel.GetTopLevel(this)?.TranslatePoint(new Point(position.X, position.Y), this)
                    ?? new Point(position.X, position.Y);
 
-        _popup = new Popup
+        Border content = BuildMenu(options, depth: 0);
+        var popup = new Popup
         {
             PlacementTarget = this,
             // Top-left corner of the menu at the pointer; the popup flips/slides itself when it would leave the screen
@@ -111,13 +128,46 @@ public class ContextMenuView : Canvas
             PlacementRect = new Rect(at, new Size(1, 1)),
             IsLightDismissEnabled = false, // ContextMenuInput dismisses on the next press (also presses on the HWND)
             WindowManagerAddShadowHint = false, // the rounded border would sit inside a square OS shadow
-            Child = BuildMenu(options),
+            Child = content,
         };
 
-        s_menuContent = _popup.Child;
-        Children.Add(_popup);
-        _popup.IsOpen = true;
+        _levels.Add(new OpenLevel(popup, content, OwnerRow: null));
+        s_menuContents.Add(content);
+        Children.Add(popup);
+        popup.IsOpen = true;
+    }
 
+    private void OpenSubmenu(int depth, Border ownerRow, IReadOnlyList<ContextMenuOption> children)
+    {
+        if (_levels.Count > depth + 1 && ReferenceEquals(_levels[depth + 1].OwnerRow, ownerRow))
+            return;
+
+        CloseFromLevel(depth + 1);
+
+        PixelPoint rowTopLeftScreen = ownerRow.PointToScreen(new Point(0, 0));
+        PixelPoint rowBottomRightScreen = ownerRow.PointToScreen(new Point(ownerRow.Bounds.Width, ownerRow.Bounds.Height));
+        Point topLeft = this.PointToClient(rowTopLeftScreen);
+        Point bottomRight = this.PointToClient(rowBottomRightScreen);
+        var placementRect = new Rect(topLeft, new Size(Math.Max(1, bottomRight.X - topLeft.X), Math.Max(1, bottomRight.Y - topLeft.Y)));
+
+        Border content = BuildMenu(children, depth + 1);
+        var popup = new Popup
+        {
+            PlacementTarget = this,
+            Placement = PlacementMode.RightEdgeAlignedTop,
+            PlacementRect = placementRect,
+            HorizontalOffset = -2,
+            VerticalOffset = -1,
+            IsLightDismissEnabled = false,
+            WindowManagerAddShadowHint = false,
+            Child = content,
+        };
+
+        ownerRow.Background = ThemeColors.Neutral[4];
+        _levels.Add(new OpenLevel(popup, content, ownerRow));
+        s_menuContents.Add(content);
+        Children.Add(popup);
+        popup.IsOpen = true;
     }
 
     private void OnClosed()
@@ -131,25 +181,30 @@ public class ContextMenuView : Canvas
         RemoveMenu();
     }
 
-    private void RemoveMenu()
-    {
-        if (_popup == null)
-            return;
+    private void RemoveMenu() => CloseFromLevel(0);
 
-        _popup.IsOpen = false;
-        Children.Remove(_popup);
-        _popup = null;
-        s_menuContent = null;
+    private void CloseFromLevel(int fromDepth)
+    {
+        for (int i = _levels.Count - 1; i >= fromDepth; i--)
+        {
+            OpenLevel level = _levels[i];
+            _levels.RemoveAt(i);
+            level.Popup.IsOpen = false;
+            Children.Remove(level.Popup);
+            s_menuContents.Remove(level.Content);
+            if (level.OwnerRow != null)
+                level.OwnerRow.Background = Brushes.Transparent;
+        }
     }
 
-    private static Border BuildMenu(IReadOnlyList<ContextMenuOption> options)
+    private Border BuildMenu(IReadOnlyList<ContextMenuOption> options, int depth)
     {
         var stack = new StackPanel { MinWidth = MenuMinWidth };
         bool anyIcon = false;
         foreach (ContextMenuOption option in options)
             anyIcon |= option.Icon != MenuIcon.None || option.IconDraw != null;
         foreach (ContextMenuOption option in options)
-            stack.Children.Add(BuildItem(option, anyIcon));
+            stack.Children.Add(BuildItem(option, anyIcon, depth));
 
         return new Border
         {
@@ -162,13 +217,13 @@ public class ContextMenuView : Canvas
         };
     }
 
-    private static Border BuildItem(ContextMenuOption option, bool anyIcon)
+    private Border BuildItem(ContextMenuOption option, bool anyIcon, int depth)
     {
         if (option.IsSeparator)
         {
             return new Border
             {
-                Height = 9,
+                Height = 7,
                 Background = Brushes.Transparent,
                 Child = new Border
                 {
@@ -202,7 +257,20 @@ public class ContextMenuView : Canvas
         }
         Grid.SetColumn(label, 1);
         row.Children.Add(label);
-        if (!string.IsNullOrEmpty(option.Shortcut))
+        if (option.HasSubmenu)
+        {
+            var chevron = new TextBlock
+            {
+                Text = "▸",
+                Foreground = !enabled ? ThemeColors.Neutral[7] : ThemeColors.Neutral[9],
+                FontSize = 11,
+                Margin = new Thickness(18, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(chevron, 2);
+            row.Children.Add(chevron);
+        }
+        else if (!string.IsNullOrEmpty(option.Shortcut))
         {
             var hint = new TextBlock
             {
@@ -221,7 +289,7 @@ public class ContextMenuView : Canvas
             Tag = option, // ContextMenuInput finds the option again through the hit test
             Height = ItemHeight,
             Background = Brushes.Transparent, // transparent but not null, so the whole row is hit-testable
-            Padding = new Thickness(12, 0),
+            Padding = new Thickness(10, 0),
             Child = row,
         };
 
@@ -229,8 +297,17 @@ public class ContextMenuView : Canvas
         {
             if (enabled)
                 item.Background = hover;
+            if (enabled && option.HasSubmenu)
+                OpenSubmenu(depth, item, option.Children!);
+            else
+                CloseFromLevel(depth + 1);
         };
-        item.PointerExited += (_, _) => item.Background = Brushes.Transparent;
+        item.PointerExited += (_, _) =>
+        {
+            if (_levels.Count > depth + 1 && ReferenceEquals(_levels[depth + 1].OwnerRow, item))
+                return;
+            item.Background = Brushes.Transparent;
+        };
 
         // The option is picked here, on the item's own pointer event, rather than through the dispatcher's hit-test
         // snapshot: the popup is its own window, and this is the one path that cannot miss the item that was released.
@@ -250,6 +327,12 @@ public class ContextMenuView : Canvas
                 return; // released outside the row: not a selection
 
             e.Handled = true;
+            if (option.HasSubmenu)
+            {
+                OpenSubmenu(depth, item, option.Children!);
+                return;
+            }
+
             ContextMenuPortal.Instance.Select(option);
         };
         return item;

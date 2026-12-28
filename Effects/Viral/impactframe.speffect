@@ -1,0 +1,15 @@
+{
+  "id": "impactframe",
+  "name": "Manga Impact Frame",
+  "description": "Viral anime (One Piece / JJK) impact frame: high-contrast black-and-white ink conversion with local edge accent, dynamic animated radial speed lines converging on center, and an Invert Flash control for the iconic negative hit frame.",
+  "category": "Viral",
+  "shader": "impactframe.hlsl",
+  "params": [
+    { "name": "Ink Contrast", "default": 75, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Threshold",    "default": 50, "min": 10, "max": 90,  "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Speed Lines",  "default": 70, "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Line Speed",   "default": 12, "min": 0,  "max": 30,  "step": 1, "decimals": 0 },
+    { "name": "Invert Flash", "default": 0,  "min": 0,  "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Line Density", "default": 60, "min": 10, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

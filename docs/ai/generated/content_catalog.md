@@ -2,7 +2,7 @@
 
 Effects, transitions and particle presets are DATA FILES, not code: drop a file in `Effects/`, `Transitions/` or `Particles/` and it appears in the app (see `EffectLibrary`, `TransitionLibrary`, `ParticleLibrary`). Ids below are what scripts and the MCP `get_catalog` use.
 
-## Effects (`.speffect` + `.hlsl`) - 360 files
+## Effects (`.speffect` + `.hlsl`) - 373 files
 
 ### Backdrop
 - `flutedglass` (Fluted & Prism Glass) `Effects/Backdrop/flutedglass.speffect` - shader `flutedglass.hlsl` [sparky:backdrop sparky:backdrop-reach] - params: Tint, Style, Rib Count, Angle, Refraction, Dispersion, Frost Blur, Specular, Tint Amount
@@ -251,6 +251,7 @@ Effects, transitions and particle presets are DATA FILES, not code: drop a file 
 - `anaglyph` (3D Anaglyph Stereoscopic) `Effects/Stylize/anaglyph.speffect` - shader `anaglyph.hlsl` [sparky:frame] - params: Mode, Separation, Vertical Shift, Desaturate, Contrast, Mix
 - `ascii` (ASCII / Matrix) `Effects/Stylize/ascii.speffect` - shader `ascii.hlsl` [sparky:frame] - params: Tint, Mode, Cell Size, Contrast, Rain Speed, Background, Mix
 - `asciiart` (ASCII Matrix) `Effects/asciiart.speffect` - shader `asciiart.hlsl` [sparky:linear] - params: Cell Size, Color Mix, Contrast, Terminal Color
+- `auraglow` (Aura Edge Glow) `Effects/Stylize/auraglow.speffect` - shader `auraglow.hlsl` [sparky:multipass] - params: Aura Strength, Aura Bloom, Aura Radius, Vignette, Aura Color, Saturation, Misty Haze, Soften
 - `beadart` (Bead Mosaic) `Effects/beadart.speffect` - shader `beadart.hlsl` [sparky:linear] - params: Bead Size, Hole Size, Gloss Sheen
 - `bevelalpha` (Bevel Alpha) `Effects/Stylize/bevelalpha.speffect` - shader `bevelalpha.hlsl` - params: Thickness, Light Angle, Intensity, Softness, Specular
 - `blueprintgrid` (CAD Technical Blueprint) `Effects/Stylize/blueprintgrid.speffect` - shader `blueprintgrid.hlsl` [sparky:frame] - params: Paper Color, Line Strength, Grid, Mix
@@ -346,6 +347,7 @@ Effects, transitions and particle presets are DATA FILES, not code: drop a file 
 - `vhsstatic` (VHS Tracking) `Effects/vhsstatic.speffect` - shader `vhsstatic.hlsl` [sparky:frame] - params: Tracking Tear, Static Snow, Drift Speed
 - `vhstape` (VHS Tape) `Effects/Stylize/vhstape.speffect` - shader `vhstape.hlsl` [sparky:frame] - params: Chroma Bleed, Tracking Noise, Tape Wear, Head Switch, Scanlines, Sharpness, Speed
 - `vignette` (Vignette) `Effects/Stylize/vignette.speffect` - shader `vignette.hlsl` [sparky:frame] - params: Amount, Softness
+- `viralcomic` (Viral Comic HDR) `Effects/Stylize/viralcomic.speffect` - shader `viralcomic.hlsl` [sparky:multipass] - params: Smoothness, Ink Outline, Outline Width, Outline Detail, HDR Clarity, Contrast, Saturation
 - `watercolor` (Wet Watercolor) `Effects/Multipass/watercolor.speffect` - shader `watercolor.hlsl` [sparky:multipass] - params: Bleed, Edge Darken, Paper Grain, Warp, Saturation, Mix
 - `wireframe` (Neon Wireframe Relief) `Effects/Stylize/wireframe.speffect` - shader `wireframe.hlsl` [sparky:frame] - params: Color 1, Color 2, Line Count, Height, Thickness, Glow, Background, Mix
 - `woodcut` (Woodcut Engraving) `Effects/Stylize/woodcut.speffect` - shader `woodcut.hlsl` [sparky:frame] - params: Ink Color, Paper Color, Line Count, Angle, Wave, Contrast, Paper Grain, Mix
@@ -378,11 +380,23 @@ Effects, transitions and particle presets are DATA FILES, not code: drop a file 
 - `letterboxtilt` (Dutch Letterbox) `Effects/letterboxtilt.speffect` - shader `letterboxtilt.hlsl` [sparky:linear] - params: Dutch Angle, Letterbox Bars, Zoom
 - `polaroid` (Polaroid Instant Frame) `Effects/Transform/polaroid.speffect` - shader `polaroid.hlsl` [sparky:frame] - params: Frame Color, Border Size, Vintage Grade, Inner Shadow, Paper Grain, Tilt
 - `roundcorners` (Round Corners) `Effects/Transform/roundcorners.speffect` - shader `roundcorners.hlsl` [sparky:cuts sparky:frame] - params: Border color, Radius, Feather, Border
+- `zoom` (Zoom) `Effects/Transform/zoom.speffect` - shader `zoom.hlsl` [sparky:cuts sparky:frame] - params: Zoom, Offset X, Offset Y, Edge Mode
 ### Utility
 - `clipmask` (Mask) `Effects/Utility/clipmask.speffect` - shader `clipmask.hlsl` [sparky:cuts]
-- `link` (Link) `Effects/Utility/link.speffect` - params: Target, Source type, Source clip, Source, Delay, Smooth, Curve, Source min, Source max, Output min, Output max, Invert, Wobble speed, Attack, Release, Threshold, Quantize steps, Source speed (motion), Noise seed, Marker decay, Response 0%, Response 25%, Response 50%, Response 75%, Response 100%
+- `link` (Link) `Effects/Utility/link.speffect` - params: Target, Target 2, Target 3, Target 4, Target 5, Target 6, Target 7, Target 8, Target 1 Intensity, Target 2 Intensity, Target 3 Intensity, Target 4 Intensity, Target 5 Intensity, Target 6 Intensity, Target 7 Intensity, Target 8 Intensity, Source type, Source clip, Source, Delay, Smooth, Curve, Source min, Source max, Output min, Output max, Invert, Wobble speed, Attack, Release, Threshold, Quantize steps, Source speed (motion), Noise seed, Marker decay, Response 0%, Response 25%, Response 50%, Response 75%, Response 100%
 - `smoothframes` (Smooth Frames) `Effects/Utility/smoothframes.speffect` - params: Use Interpolated Frames
 - `speedramp` (Speed Ramp) `Effects/Utility/speedramp.speffect` - params: Speed, Source Span, Linked: fit length, Rejoin real time, Affect audio
+### Viral
+- `angelglow` (Angel Soft Glow) `Effects/Viral/angelglow.speffect` - shader `angelglow.hlsl` [sparky:multipass] - params: Angel Glow, Glow Radius, Soft Focus, Airy Lift, Tint Color, Warmth
+- `astralsoul` (Astral Soul Out) `Effects/Viral/astralsoul.speffect` - shader `astralsoul.hlsl` [sparky:multipass] - params: Ghost Opacity, Ghost Scale, Rise Amount, Wave Speed, Aura Color, Ghost Glow
+- `cyberpunkcc` (Neon Cyberpunk CC) `Effects/Viral/cyberpunkcc.speffect` - shader `cyberpunkcc.hlsl` [sparky:multipass] - params: Neon Glow, Glow Radius, Cyan Shadows, Pink Highlights, Contrast, Saturation
+- `darksigmacc` (Dark Sigma CC) `Effects/Viral/darksigmacc.speffect` - shader `darksigmacc.hlsl` [sparky:multipass] - params: Darkness, Clarity, Cold Tone, Desaturate, Vignette, Contrast
+- `glitchbeat` (Glitch Beat Strobe) `Effects/Viral/glitchbeat.speffect` - shader `glitchbeat.hlsl` - params: Glitch Amount, Glow Blocks, RGB Split, Block Size, Speed, Invert Blocks
+- `impactframe` (Manga Impact Frame) `Effects/Viral/impactframe.speffect` - shader `impactframe.hlsl` - params: Ink Contrast, Threshold, Speed Lines, Line Speed, Invert Flash, Line Density
+- `phonkimpact` (Phonk Bass Impact) `Effects/Viral/phonkimpact.speffect` - shader `phonkimpact.hlsl` - params: Impact, RGB Split, Zoom Blur, Flash, Shake, Auto BPM
+- `qualitycc` (4K Quality CC) `Effects/Viral/qualitycc.speffect` - shader `qualitycc.hlsl` [sparky:multipass] - params: Sharpen, Denoise, Contrast, Gloss Bloom, Vibrance, Shadow Depth
+- `velocityflash` (Velocity Glow Flash) `Effects/Viral/velocityflash.speffect` - shader `velocityflash.hlsl` [sparky:multipass] - params: Flash Exposure, Glow Intensity, Glow Radius, RGB Kick, Threshold, Contrast
+- `vhsdreamcore` (VHS Dreamcore) `Effects/Viral/vhsdreamcore.speffect` - shader `vhsdreamcore.hlsl` [sparky:multipass] - params: Dream Glow, Chroma Bleed, Tape Wobble, Scanlines, Grain, Warmth
 
 ## Transitions (`.sptrans` + `.hlsl`) - 30 files
 

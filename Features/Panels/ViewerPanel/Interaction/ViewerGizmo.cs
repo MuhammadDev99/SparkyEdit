@@ -248,6 +248,7 @@ public sealed class ViewerGizmo
         List<GizmoMember> deep = [];
 
         // Scene layers are in draw order (first = bottom): walk from the top
+        HashSet<int> seenIds = [];
         for (int i = scene.Layers.Count - 1; i >= 0; i--)
         {
             RenderLayer layer = scene.Layers[i];
@@ -255,6 +256,8 @@ public sealed class ViewerGizmo
 
             if (layer.Source.Parents is { Count: > 0 })
                 continue;
+
+            seenIds.Add(clip.Id);
 
             if (clip.IsViewLocked)
                 continue; // locked in the viewers: no controls, even when it is selected in the timeline
@@ -282,22 +285,33 @@ public sealed class ViewerGizmo
                 (RenderMode.IsThreeD(clip) ? deep : flat).Add(member);
         }
 
-        // Selected Template clips never appear in scene.Layers, so add a guide quad here so the user can position/scale/rotate them on screen
+        // Selected 2D clips not currently in scene.Layers (off-playhead clips and Template clips) still get a guide box
+        // so the user can move, scale, or rotate them directly in the viewer.
         if (TimelineContext.Instance.ActiveTimeline is { } activeTl)
         {
-            IReadOnlyList<Clip> templates = ClipTemplates.AllIn(activeTl);
-            for (int i = 0; i < templates.Count; i++)
+            for (int t = activeTl.Tracks.Count - 1; t >= 0; t--)
             {
-                Clip clip = templates[i];
-                if (clip.IsViewLocked || clip.Asset == null)
-                    continue;
-                if (onlyClipIds != null ? !onlyClipIds.Contains(clip.Id) : clip.SelectType == ClipSelectType.None)
-                    continue;
-                if (!ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), EffectRegistry.Transform.Ref))
-                    continue;
-                RenderLayer guide = SceneBuilder.TemplateGuideLayer(clip, scene, scrub);
-                if (TryBox(guide, scene, left, top, width, height, halfW, halfH, scrub, true) is { } member)
-                    flat.Add(member);
+                var clips = activeTl.Tracks[t].Clips;
+                for (int i = 0; i < clips.Count; i++)
+                {
+                    Clip clip = clips[i];
+                    if (seenIds.Contains(clip.Id) || clip.IsViewLocked || clip.Asset == null)
+                        continue;
+                    if (clip.Type == ClipType.Audio || clip.Asset is AdjustmentAsset || clip.Type == ClipType.ThreeD || RenderMode.IsThreeD(clip))
+                        continue;
+                    if (onlyClipIds != null ? !onlyClipIds.Contains(clip.Id) : clip.SelectType == ClipSelectType.None)
+                        continue;
+                    if (!ClipEffects.IsEnabled(ClipTemplates.EffectiveEffects(clip), EffectRegistry.Transform.Ref))
+                        continue;
+                    RenderLayer guide = clip.Type == ClipType.Template
+                        ? SceneBuilder.TemplateGuideLayer(clip, scene, scrub)
+                        : SceneBuilder.GuideLayer(clip, scene, scrub);
+                    if (TryBox(guide, scene, left, top, width, height, halfW, halfH, scrub, true) is { } member)
+                    {
+                        flat.Add(member);
+                        seenIds.Add(clip.Id);
+                    }
+                }
             }
         }
 
@@ -431,7 +445,7 @@ public sealed class ViewerGizmo
         }
 
         Clip clip = layer.Source.Clip;
-        int local = frame - clip.Start;
+        int local = Math.Clamp(frame - clip.Start, 0, Math.Max(0, clip.Duration - 1));
         MemberSpace? info = BuildInfo(layer, scene, clip, local, left, top, width, height, halfW, halfH, scrub, detail);
         if (info?.Box is { } box)
         {
@@ -1503,6 +1517,38 @@ public sealed class ViewerGizmo
             Vector2 b = g.Vertical ? new Vector2(g.Position, g.To) : new Vector2(g.To, g.Position);
             AppendLine(into, a, b, 1.5f * scale, GuideColor);
         }
+    }
+
+    private static readonly Vector4 ActionSafeColor = new(1.0f, 1.0f, 1.0f, 0.55f);
+    private static readonly Vector4 TitleSafeColor = new(1.0f, 1.0f, 1.0f, 0.40f);
+    private static readonly Vector4 CrosshairColor = new(1.0f, 1.0f, 1.0f, 0.65f);
+
+    /// <summary>Viewport safe margins: Action Safe (90% = 5% inset), Title Safe (80% = 10% inset), and a small centre crosshair.</summary>
+    public static void AppendSafeGuides(List<OverlayQuad> into, float left, float top, float width, float height, float scale)
+    {
+        if (width <= 1f || height <= 1f)
+            return;
+        if (scale <= 0f)
+            scale = 1f;
+
+        float t = 1.0f * scale;
+        AppendRect(into, left + width * 0.05f, top + height * 0.05f, width * 0.90f, height * 0.90f, t, ActionSafeColor);
+        AppendRect(into, left + width * 0.10f, top + height * 0.10f, width * 0.80f, height * 0.80f, t, TitleSafeColor);
+
+        float cx = left + width * 0.5f;
+        float cy = top + height * 0.5f;
+        float arm = MathF.Max(6f * scale, MathF.Min(width, height) * 0.02f);
+        AppendLine(into, new Vector2(cx - arm, cy), new Vector2(cx + arm, cy), t, CrosshairColor);
+        AppendLine(into, new Vector2(cx, cy - arm), new Vector2(cx, cy + arm), t, CrosshairColor);
+    }
+
+    private static void AppendRect(List<OverlayQuad> into, float x, float y, float w, float h, float thickness, Vector4 color)
+    {
+        Vector2 tl = new(x, y), tr = new(x + w, y), br = new(x + w, y + h), bl = new(x, y + h);
+        AppendLine(into, tl, tr, thickness, color);
+        AppendLine(into, tr, br, thickness, color);
+        AppendLine(into, br, bl, thickness, color);
+        AppendLine(into, bl, tl, thickness, color);
     }
 
     private void AppendOutline(List<OverlayQuad> into, float thickness, Vector4 color)

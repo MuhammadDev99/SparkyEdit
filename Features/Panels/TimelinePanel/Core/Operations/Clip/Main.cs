@@ -245,6 +245,85 @@ public partial class ClipOperations : IClipOperations
         }
     }
 
+    /// <summary>
+    /// Selects the topmost clip on targeted, unlocked tracks covering the given frame (or the playhead when null),
+    /// expanded to linked and grouped clips (skipping locked tracks), and deselects everything else.
+    /// Returns false without opening a ChangeTracker scope if the selection already matches.
+    /// </summary>
+    public bool SelectAtPlayhead(int? frame = null)
+    {
+        Timeline timeline = TimelineOperations.ActiveTimeline;
+        int targetFrame = frame ?? timeline.PlayheadPosition;
+        ReadOnlySpan<Track> tracks = CollectionsMarshal.AsSpan(timeline.Tracks);
+
+        Clip? hit = null;
+        for (int t = tracks.Length - 1; t >= 0 && hit == null; t--)
+        {
+            Track track = tracks[t];
+            if (track.IsLocked || !track.IsTargeted)
+                continue;
+
+            ReadOnlySpan<Clip> clips = CollectionsMarshal.AsSpan(track.Clips);
+            for (int i = 0; i < clips.Length; i++)
+            {
+                Clip clip = clips[i];
+                if (clip.Start > targetFrame)
+                    break;
+                if (clip.End > targetFrame)
+                {
+                    hit = clip;
+                    break;
+                }
+            }
+        }
+
+        HashSet<Clip> desired = [];
+        if (hit != null)
+        {
+            var expanded = ExpandToLinkedAndGrouped([new SelectClip(hit, ClipSelectType.Full)]);
+            for (int i = 0; i < expanded.Count; i++)
+            {
+                Clip c = expanded[i].Clip;
+                if (!c.Track.IsLocked)
+                    desired.Add(c);
+            }
+        }
+
+        bool needsChange = false;
+        for (int t = 0; t < tracks.Length && !needsChange; t++)
+        {
+            ReadOnlySpan<Clip> clips = CollectionsMarshal.AsSpan(tracks[t].Clips);
+            for (int i = 0; i < clips.Length; i++)
+            {
+                Clip c = clips[i];
+                ClipSelectType targetType = desired.Contains(c) ? ClipSelectType.Full : ClipSelectType.None;
+                if (c.SelectType != targetType)
+                {
+                    needsChange = true;
+                    break;
+                }
+            }
+        }
+
+        if (!needsChange)
+            return false;
+
+        using var _ = ChangeTracker.Track(label: "Select Clips");
+        for (int t = 0; t < tracks.Length; t++)
+        {
+            ReadOnlySpan<Clip> clips = CollectionsMarshal.AsSpan(tracks[t].Clips);
+            for (int i = 0; i < clips.Length; i++)
+            {
+                Clip c = clips[i];
+                ClipSelectType targetType = desired.Contains(c) ? ClipSelectType.Full : ClipSelectType.None;
+                if (c.SelectType != targetType)
+                    c.SelectType = targetType;
+            }
+        }
+
+        return true;
+    }
+
     public IReadOnlyList<Clip> GetSelected()
     {
         // Walks the tracks directly (same order as GetAll) instead of copying every clip into a temporary list

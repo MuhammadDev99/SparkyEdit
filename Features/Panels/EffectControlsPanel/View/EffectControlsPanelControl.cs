@@ -434,12 +434,22 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
     /// </summary>
     private void OnSessionUpdated(ISession session)
     {
-        if (session is not (EffectScrubSession or MarqueeDragSession))
+        if (session is not (EffectScrubSession or MarqueeDragSession or TimelineScrubSession))
             return;
         if (!IsVisible || VisualRoot == null)
         {
             _dirtyWhileHidden = true; // nothing to show, nothing to allocate: it catches up when the tab is shown again
             return;
+        }
+
+        if (session is TimelineScrubSession scrubSession
+            && _model is { Mode: PanelMode.Ready }
+            && WithTargets() is { } targets
+            && KeyAggregation.Reference(targets, scrubSession.NewFrame) is { } reference)
+        {
+            int t = scrubSession.NewFrame - reference.Start;
+            int laneT = _followRampLength ? t : SpeedRamp.ResolvedBaseFrameAt(reference, t);
+            _lanes.SetPlayhead(laneT);
         }
 
         double sinceMs = System.Diagnostics.Stopwatch.GetElapsedTime(_lastRefreshAt).TotalMilliseconds;
@@ -466,15 +476,15 @@ public sealed class EffectControlsPanelControl : Border, IParamEditor, IEffectLa
     private void OnSessionChanged(ISession session)
     {
         // A marquee drag on the timeline: the panel follows the clips under the band live (see EffectCommands.GetTargets)
-        if (session is EffectScrubSession or MarqueeDragSession)
+        if (session is EffectScrubSession or MarqueeDragSession or TimelineScrubSession)
             QueueRefresh();
     }
 
     private void OnSessionCancelled(ISession session)
     {
-        if (session is MarqueeDragSession)
+        if (session is MarqueeDragSession or TimelineScrubSession)
         {
-            QueueRefresh(); // Esc: back to the committed selection
+            QueueRefresh(); // Esc: back to the committed selection / playhead
             return;
         }
         if (session is not EffectScrubSession)

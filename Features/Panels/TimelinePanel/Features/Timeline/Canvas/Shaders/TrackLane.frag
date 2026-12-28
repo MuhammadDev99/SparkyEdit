@@ -316,8 +316,11 @@ void main() {
     bool hasWaveform   = (flags & 256) != 0;
     bool isContinuous  = (flags & 512) != 0;
     bool is8x8Grid     = (flags & 1024) != 0;
-    bool isViewLocked  = (flags & (1 << 22)) != 0;
+    bool isViewLocked    = (flags & (1 << 22)) != 0;
     bool isTimeWarp    = (flags & (1 << 23)) != 0;
+    bool hasVolumeLine      = (flags & (1 << 17)) != 0;
+    bool isVolumeLineHot    = (flags & (1 << 18)) != 0;
+    bool useLoudnessShading = (flags & (1 << 19)) != 0;
     int baseTile       = (flags >> 11) & 63;
     // Layer of the thumbnail array holding this clip's sheet. It is a float of its own (Media.y, only read by the thumbnail branch: a clip is a
     // waveform OR a thumbnail, never both), so the number of layers is not limited by the flag bits (bits 17..21 are free).
@@ -565,7 +568,9 @@ void main() {
                 }
 
                 float fromBottom = laneH - laneY;                                  // px above the lane baseline
-                float db = 20.0 * log(max(a, 1e-5)) * 0.4342944819;                // 20*log10(a)
+                float gainDb = f_bodyColor.a;                                      // static clip + track dB (0 when baked per column)
+                float rawDb = 20.0 * log(max(a, 1e-5)) * 0.4342944819;             // 20*log10(a)
+                float db = (a > 1e-5) ? (rawDb + gainDb) : -120.0;
                 float level = clamp((db - WAVE_DB_FLOOR) / (-WAVE_DB_FLOOR), 0.0, 1.0);
                 float basePx = max(1.0, floor(1.0 * u_dpiScale));                  // baseline / silence line thickness
                 float peakPx = level * laneH;
@@ -573,16 +578,41 @@ void main() {
                 float peakMask = inLane ? clamp(peakPx - fromBottom + 0.5, 0.0, 1.0) : 0.0;
                 float baseMask = inLane ? clamp(basePx - fromBottom + 0.5, 0.0, 1.0) : 0.0;
 
-                float frac = clamp(fromBottom / laneH, 0.0, 1.0);
-                // Accent = the clip's label color (header color); louder peaks get lighter, near 0 dBFS flags red.
                 vec3 accent = f_headerColor.rgb;
-                vec3 waveRgb = mix(accent, mix(accent, vec3(1.0), 0.40), frac);
-                waveRgb = mix(waveRgb, vec3(0.96, 0.30, 0.28), smoothstep(0.96, 0.99, frac));  // near 0 dBFS
+                vec3 waveRgb;
+                if (useLoudnessShading) {
+                    // Single-color loudness shading derived from the clip's own label color:
+                    // darker when quiet, full accent in the middle, brighter/whiter when loud, crisp peak crest.
+                    float colLoud = clamp((db + 48.0) / 48.0, 0.0, 1.0);
+                    vec3 quietRgb = mix(f_bodyColor.rgb, accent, 0.42 + 0.58 * clamp(colLoud / 0.55, 0.0, 1.0));
+                    float hot = clamp((colLoud - 0.55) / 0.45, 0.0, 1.0);
+                    waveRgb = mix(quietRgb, vec3(1.0), 0.72 * pow(hot, 1.35));
+                    float crest = (peakPx > basePx + 0.5) ? smoothstep(peakPx - 1.75 * u_dpiScale, peakPx, fromBottom) * peakMask : 0.0;
+                    vec3 crestRgb = mix(accent, vec3(1.0), 0.35 + 0.55 * colLoud);
+                    waveRgb = mix(waveRgb, crestRgb, 0.65 * crest);
+                    if (db >= -0.5) {
+                        waveRgb = mix(waveRgb, vec3(1.0), 0.55);
+                    }
+                } else {
+                    float frac = clamp(fromBottom / laneH, 0.0, 1.0);
+                    waveRgb = mix(accent, mix(accent, vec3(1.0), 0.40), frac);
+                    waveRgb = mix(waveRgb, vec3(0.96, 0.30, 0.28), smoothstep(0.96, 0.99, frac));  // near 0 dBFS
+                }
 
                 vec3 baseRgb = accent;
                 float waveMask = max(peakMask, baseMask * 0.45);                   // silence = dim flat line
                 vec3 outRgb = (peakMask >= baseMask * 0.45) ? waveRgb : baseRgb;
                 finalColor = vec4(mix(f_bodyColor.rgb, outRgb, waveMask), 1.0);
+
+                if (hasVolumeLine && bodyH >= 14.0 * u_dpiScale) {
+                    float lineNorm = (gainDb >= 0.0)
+                        ? (0.25 * (1.0 - clamp(gainDb / 15.0, 0.0, 1.0)))
+                        : (0.25 + 0.75 * clamp(-gainDb / 60.0, 0.0, 1.0));
+                    float lineY = pad + lineNorm * areaH;
+                    float lineHalf = (isVolumeLineHot ? 1.0 : 0.55) * u_dpiScale;
+                    float lineMask = clamp(lineHalf - abs(bodyY - lineY) + 0.5, 0.0, 1.0);
+                    finalColor.rgb = mix(finalColor.rgb, vec3(1.0), lineMask * (isVolumeLineHot ? 0.95 : 0.38));
+                }
             } else if (hasThumbnail) {
                 // Match the 240:135 (16:9) aspect ratio of the 8x8 sheet tiles
                 // Per-clip tile aspect (w/h) from the CPU; 16:9 only as a fallback when unknown

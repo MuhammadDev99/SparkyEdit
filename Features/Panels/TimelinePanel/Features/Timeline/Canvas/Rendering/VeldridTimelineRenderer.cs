@@ -81,7 +81,7 @@ public sealed class VeldridTimelineRenderer : IDisposable
     private long _thumbBudgetStart;
     private int _thumbUploads;
     private bool _thumbDeferred;
-    private readonly record struct WaveformRowKey(string Path, double SrcStartSec, double SrcSecPerPixel, int FirstColumn, int ColumnCount, object Pyramid);
+    private readonly record struct WaveformRowKey(string Path, double SrcStartSec, double SrcSecPerPixel, int FirstColumn, int ColumnCount, object Pyramid, int GainHash);
 
     private WaveformStore? _waveStore;
     private readonly Vector2[] _waveScratch = new Vector2[WaveformAtlasWidth];
@@ -510,7 +510,7 @@ public sealed class VeldridTimelineRenderer : IDisposable
     /// Produces one (left,right) peak pair per visible screen-pixel column for an audio clip and uploads it to a row of the
     /// waveform texture. Returns the row, or -1 if the peaks are not loaded yet (they load on a background thread).
     /// </summary>
-    private int ResolveWaveformRow(string path, double srcStartSec, double srcSecPerPixel, int firstColumn, int columnCount, out int channels)
+    private int ResolveWaveformRow(string path, double srcStartSec, double srcSecPerPixel, int firstColumn, int columnCount, out int channels, Func<int, float>? columnLinearGain = null, int gainHash = 0)
     {
         channels = 1;
         if (_gd == null || _peaksTex == null || _waveStore == null || columnCount <= 0)
@@ -525,15 +525,23 @@ public sealed class VeldridTimelineRenderer : IDisposable
         channels = pyramid.Channels;
         int count = Math.Min(columnCount, WaveformAtlasWidth);
         int row = _waveRowCursor++;
-        var key = new WaveformRowKey(path, srcStartSec, srcSecPerPixel, firstColumn, count, pyramid);
+        var key = new WaveformRowKey(path, srcStartSec, srcSecPerPixel, firstColumn, count, pyramid, gainHash);
         if (_waveRowCache[row] == key)
             return row;
 
         pyramid.FillColumns(_waveScratch.AsSpan(0, count), srcStartSec, srcSecPerPixel, firstColumn);
         for (int i = 0; i < count; i++)
         {
-            uint l = (uint)Math.Clamp((int)MathF.Round(_waveScratch[i].X * 65535f), 0, 65535);
-            uint r = (uint)Math.Clamp((int)MathF.Round(_waveScratch[i].Y * 65535f), 0, 65535);
+            float xl = _waveScratch[i].X;
+            float xr = _waveScratch[i].Y;
+            if (columnLinearGain != null)
+            {
+                float g = columnLinearGain(firstColumn + i);
+                xl *= g;
+                xr *= g;
+            }
+            uint l = (uint)Math.Clamp((int)MathF.Round(xl * 65535f), 0, 65535);
+            uint r = (uint)Math.Clamp((int)MathF.Round(xr * 65535f), 0, 65535);
             _waveUpload[i] = l | (r << 16);
         }
 

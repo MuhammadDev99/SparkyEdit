@@ -469,7 +469,7 @@ def head_comment(text: str, comment_prefix=("//", "#", "/*", "*")) -> str:
     return clean_comment(" ".join(x for x in out if x))
 
 
-EXPORT_RE = re.compile(r"\b(SR_API|ART_API|TK_API|VD_API|[A-Z]{2,4}_API)\s+([\w\s\*&:<>,]+?)\s*\b(\w+)\s*\(([^)]*)\)\s*;")
+EXPORT_RE = re.compile(r"\b(SR_API|ART_API|TK_API|VD_API|[A-Z]{2,4}_API)\s+([\w\s\*&:<>,]+?)\s*\b(\w+)\s*\(([^)]*)\)\s*[;{]")
 CPP_TYPE_RE = re.compile(r"^\s*(?:class|struct)\s+(?:\w+_API\s+)?([A-Za-z_]\w*)\s*(?::[^;{]+)?\{", re.M)
 CPP_FUNC_RE = re.compile(r"^(?:static\s+|inline\s+)*[\w:<>,\*&\s]+?\s+\**&?((?:\w+::)?[A-Za-z_]\w*)\s*\([^;{}]*\)\s*(?:const\s*)?(?:noexcept\s*)?\{", re.M)
 
@@ -753,23 +753,62 @@ def out_pinvoke(repo: Repo) -> str:
 
 
 def out_mcp(repo: Repo) -> str:
+    str_consts: dict[tuple[str, str], str] = {}
+    str_consts_by_name: dict[str, str] = {}
+    def decode_lits(expr: str) -> str:
+        val = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', expr))
+        val = val.replace("\\n", " ").replace('\\"', '"').replace("\\\\", "\\")
+        return clean_comment(val)
+
+    for path, t in repo.texts.items():
+        if not path.startswith("Features/Mcp/") or not path.endswith(".cs"):
+            continue
+        for m in re.finditer(r'\bconst\s+string\s+(\w+)\s*=\s*((?:@?\$?"(?:[^"\\]|\\.)*"\s*\+?\s*)+)\s*;', t):
+            val = decode_lits(m.group(2))
+            str_consts[(path, m.group(1))] = val
+            str_consts_by_name.setdefault(m.group(1), val)
+
+    def resolve_const(path: str, ref: str) -> str:
+        name = ref.split(".")[-1]
+        return str_consts.get((path, name)) or str_consts_by_name.get(name, "")
+
     rows = []
+    simple_rows = []
     for path, t in repo.texts.items():
         if not path.startswith("Features/Mcp/") or not path.endswith(".cs"):
             continue
         for m in re.finditer(r'(?<![\w\.])(?:\w+\.)?(AddExternal|Add)\(\s*"([a-z][a-z0-9_]+)"\s*,\s*((?:@?\$?"(?:[^"\\]|\\.)*"\s*\+?\s*)+)', t):
             line = t.count("\n", 0, m.start()) + 1
-            desc = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(3)))
-            desc = desc.replace("\\n", " ").replace('\\"', '"').replace("\\\\", "\\")
-            desc = clean_comment(desc)
+            desc = decode_lits(m.group(3))
             if len(desc) < 25 and m.group(1) == "Add":
                 continue  # a plain collection .Add("a", "b"), not a tool registration
             rows.append((m.group(2), path, line, m.group(1), desc))
+        for m in re.finditer(r'(?<![\w\.])(?:\w+\.)?(AddExternal)\(\s*"([a-z][a-z0-9_]+)"\s*,\s*([A-Za-z_][\w\.]*)', t):
+            line = t.count("\n", 0, m.start()) + 1
+            desc = resolve_const(path, m.group(3))
+            if desc:
+                rows.append((m.group(2), path, line, m.group(1), desc))
+        if path == "Features/Mcp/Simple/SimpleMcpTools.cs":
+            for m in re.finditer(r'\badd\(\s*"([a-z][a-z0-9_]+)"\s*,\s*((?:@?\$?"(?:[^"\\]|\\.)*"\s*\+?\s*)+)', t):
+                line = t.count("\n", 0, m.start()) + 1
+                simple_rows.append((m.group(1), path, line, decode_lits(m.group(2))))
+            for m in re.finditer(r'\badd\(\s*"([a-z][a-z0-9_]+)"\s*,\s*([A-Za-z_][\w\.]*)', t):
+                line = t.count("\n", 0, m.start()) + 1
+                desc = resolve_const(path, m.group(2))
+                if desc:
+                    simple_rows.append((m.group(1), path, line, desc))
     rows.sort()
+    simple_rows.sort()
     o = ["# MCP tools (generated)", "",
-         "Every tool the editor's MCP server (`Features/Mcp/`, http://127.0.0.1:47600/mcp) registers. All are equally visible to the AI client: `Add` is called inside `McpTools.cs`, `AddExternal` is the internal wrapper the other `Mcp*.cs` files use to register into the same table. "
-         "Full schemas are in the `Add*` calls themselves; the AI-facing manuals are `McpGuide.cs`, `Creator/CreatorGuide.cs` and `Features/Panels/ScriptPanel/Docs/ScriptGuide.md`.", "",
-         f"{len(rows)} tools found.", "", "| tool | registered at | via | description (first sentence) |", "|---|---|---|---|"]
+         "Every tool the editor's MCP server (`Features/Mcp/`, http://127.0.0.1:47600/mcp) registers. "
+         "Default `--mcp-mode=simple` registers the generic tools from `SimpleMcpTools.cs`; `--mcp-mode=full` registers the legacy tools (`Add` is called inside `McpTools.cs`, `AddExternal` is the internal wrapper the other `Mcp*.cs` files use to register into the same table). "
+         "Full schemas are in the registration calls themselves; the AI-facing manuals are `McpGuide.cs`, `Creator/CreatorGuide.cs` and `Features/Panels/ScriptPanel/Docs/ScriptGuide.md`.", "",
+         f"## Simple-mode tools (`--mcp-mode=simple`, default) — {len(simple_rows)} tools", "",
+         "| tool | registered at | description (first sentence) |", "|---|---|---|"]
+    for name, path, line, desc in simple_rows:
+        o.append(f"| `{name}` | `{path}:{line}` | {md_escape(desc)} |")
+    o += ["", f"## Full-mode tools (`--mcp-mode=full`) — {len(rows)} tools found", "",
+          "| tool | registered at | via | description (first sentence) |", "|---|---|---|---|"]
     for name, path, line, kind, desc in rows:
         o.append(f"| `{name}` | `{path}:{line}` | {kind} | {md_escape(desc)} |")
     return "\n".join(o) + "\n"

@@ -38,8 +38,13 @@ public partial class TimelinePanelControl : UserControl
     private (float ScrollY, float ViewportH, int TrackCount) _lastVNavKey;
     private long _lastTimecodeUpdateTicks;
     private TimelineChip? _snapBtn;
+    private TimelineChip? _followPlayheadBtn;
     private TimelineChip? _selectTypeBtn;
     private TimelineChip? _toolBtn;
+    private bool _lastFollowPlayheadEnabled;
+    private Timeline? _lastFollowTimeline;
+    private int _lastFollowPlayheadPos;
+    private bool _applyingFollowPlayhead;
 
     public TimelinePanelControl()
     {
@@ -86,6 +91,10 @@ public partial class TimelinePanelControl : UserControl
         // 4. Engine -> UI sync. Must be initialised BEFORE the first engine change.
         SyncManager.Instance.Initialize();
         SyncManager.Instance.StateChangeApplied += OnStateChangeApplied;
+        PlaybackManager.Instance.PlaybackStateChanged += OnPlaybackStateChanged;
+        TimelineContext.Instance.ActiveTimelineChanged += OnActiveTimelineChangedForFollow;
+        _lastFollowTimeline = timeline;
+        _lastFollowPlayheadPos = timeline.PlayheadPosition;
         TimelineEditor.Gaps.SelectionChanged += OnGapSelectionChanged;
         TimelineEditor.Cuts.SelectionChanged += OnCutSelectionChanged;
         // Assets selected in the asset panel: the clips that use them get a yellow outline, so redraw when the selection changes
@@ -140,36 +149,51 @@ public partial class TimelinePanelControl : UserControl
         playheadSlot.Child = _playheadTime;
         UpdatePlayheadTime();
 
-        // --- Sidebar ruler slot (the 50px block under the timecode): snapping + tool + select type in one roomy row ---
+        // --- Sidebar ruler slot (the 50px block under the timecode): snapping + follow playhead + tool + select type in one roomy row ---
         // Snapping toggle: the same chip as the two dropdowns below, without the caret. Lit (accent) = snapping on.
         _snapBtn = new TimelineChip
         {
             ShowCaret = false,
+            Width = 30,
+            Padding = new Avalonia.Thickness(2, 0, 2, 0),
             Clicked = () => TimelineContext.Instance.IsSnapping = !TimelineContext.Instance.IsSnapping,
         };
         RefreshSnapButton();
+
+        // Selection follows playhead toggle: compact chip without the caret. Lit (accent) = enabled.
+        _followPlayheadBtn = new TimelineChip
+        {
+            ShowCaret = false,
+            Width = 30,
+            Padding = new Avalonia.Thickness(2, 0, 2, 0),
+            Clicked = () => TimelineContext.Instance.SelectionFollowsPlayhead = !TimelineContext.Instance.SelectionFollowsPlayhead,
+        };
+        _lastFollowPlayheadEnabled = TimelineContext.Instance.SelectionFollowsPlayhead;
+        RefreshFollowPlayheadButton();
 
         // Tool + select type: flat dropdown chips (menu lists every option with its shortcut)
         _toolBtn = new TimelineChip { MenuFactory = TimelineToolbarItems.BuildToolMenu };
         _selectTypeBtn = new TimelineChip { MenuFactory = TimelineToolbarItems.BuildSelectTypeMenu };
         TimelineContext.Instance.Changed += OnContextChanged;
         global::SparkyEdit.Features.ShortcutRegistry.Timeline.Changed += RefreshSelectTypeButton; // the tooltip shows the key as it is bound now
+        global::SparkyEdit.Features.ShortcutRegistry.Timeline.Changed += RefreshFollowPlayheadButton;
         RefreshToolButton();
         RefreshSelectTypeButton();
 
-        // One row, vertically centred in the 50px block: snap | tool | select type. The two chips share the width that is left.
-        // Three identical chips (same height, same width, same icon style).
+        // One row, vertically centred in the 50px block: snap | follow playhead | tool | select type.
         var cornerGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*,*"),
-            ColumnSpacing = 4,
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,*"),
+            ColumnSpacing = 3,
             Margin = new Avalonia.Thickness(6, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
         Grid.SetColumn(_snapBtn, 0);
-        Grid.SetColumn(_toolBtn, 1);
-        Grid.SetColumn(_selectTypeBtn, 2);
+        Grid.SetColumn(_followPlayheadBtn, 1);
+        Grid.SetColumn(_toolBtn, 2);
+        Grid.SetColumn(_selectTypeBtn, 3);
         cornerGrid.Children.Add(_snapBtn);
+        cornerGrid.Children.Add(_followPlayheadBtn);
         cornerGrid.Children.Add(_toolBtn);
         cornerGrid.Children.Add(_selectTypeBtn);
 
@@ -199,6 +223,7 @@ public partial class TimelinePanelControl : UserControl
         TimelineCommands.OnVerticalScrollChanged = offsetY =>
         {
             _headersStack.RenderTransform = new TranslateTransform(0, -offsetY);
+            _previewHeadersStack.RenderTransform = new TranslateTransform(0, -offsetY);
         };
 
         TimelineCommands.OnPreviewTracksChanged = ShowPreviewHeaders;
@@ -351,6 +376,7 @@ public partial class TimelinePanelControl : UserControl
         SparkyEdit.EffectControlsPanel.LinkSourceDrag.Ended += ClearEffectDropFeedback;
         TextEffectDrag.Ended += ClearTransitionGhosts;
         SparkyEdit.TrackPanel.TrackDrag.Ended += ClearTransitionGhosts;
+        SparkyEdit.TrackPanel.TrackDrag.Ended += ClearEffectDropFeedback;
         SparkyEdit.RotoPanel.RotoDrag.Ended += ClearTransitionGhosts;
     }
 
@@ -365,10 +391,18 @@ public partial class TimelinePanelControl : UserControl
 
         frame = Math.Max(0, (int)Math.Round(_canvas.LocalXToFrame((float)p.X)));
 
-        // Same pointer-to-track mapping the clip drag uses (scroll-aware, the ruler counts as the top track)
+        // Same pointer-to-track mapping the clip drag uses (scroll-aware). Hovering in the empty strip above the
+        // top track (or on the ruler while at the top) targets a new track above the current top track; below
+        // trackAreaTop, LocalYToTrackIndex compensates for PreviewHeight so there is no layout feedback loop.
         float minY = TimelineLayout.RulerHeightLogical + 0.5f;
         float maxY = Math.Max(minY, _canvas.ViewportHeight - 0.5f);
         float contentY = Math.Clamp((float)p.Y, minY, maxY) + _viewState.ScrollOffsetY;
+        if (contentY < TimelineLayout.RulerHeightLogical + TimelineLayout.TopPaddingLogical)
+        {
+            track = Math.Min(_viewState.Timeline.Tracks.Count, Core.Limits.TrackCount - 1);
+            return true;
+        }
+
         track = Math.Max(0, _canvas.LocalYToTrackIndex(contentY));
         return true;
     }
@@ -1207,14 +1241,35 @@ public partial class TimelinePanelControl : UserControl
     /// <summary>A track card over the timeline: only a picture clip (video, image, text, particles ...) can follow it, anything else gets the "not allowed" cursor.</summary>
     private void OnTrackDragOver(DragEventArgs e)
     {
-        bool ok = TryGetClipUnderPointer(e, out TlClip clip, out _) && SparkyEdit.Tracking.TrackLinks.CanApply(clip);
-        e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
+        if (SparkyEdit.TrackPanel.TrackDrag.Current is not { } track || !TryGetClipUnderPointer(e, out TlClip clip, out _))
+        {
+            e.DragEffects = DragDropEffects.None;
+            ClearEffectDropFeedback();
+            return;
+        }
+
+        IReadOnlyList<TlClip> selected = TimelineEditor.Clips.GetSelected();
+        IEnumerable<TlClip> targets = clip.SelectType != ClipSelectType.None && selected.Count > 1 ? selected : [clip];
+        var will = new HashSet<TlClip>();
+        foreach (TlClip target in targets)
+        {
+            if (target.Track is { IsLocked: false } && SparkyEdit.Tracking.TrackLinks.CanApply(target) && target.Duration >= 1 && !(target.Id == track.SourceClipId && track.IsCamera))
+                will.Add(target);
+        }
+
+        bool ok = will.Count > 0;
+        e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        _viewState.EffectDropTargets = ok ? will : null;
+        _viewState.EffectDropBlocked = ok ? null : clip;
+        _effectDropClip = null;
+        _canvas.Invalidate();
     }
 
     private void OnTrackDrop(DragEventArgs e, SparkyEdit.Tracking.TrackAsset track)
     {
         e.Handled = true;
+        ClearEffectDropFeedback();
         if (TryGetClipUnderPointer(e, out TlClip clip, out _))
             SparkyEdit.Tracking.TrackLinkCommands.ApplyToClip(track, clip);
     }
@@ -1317,7 +1372,71 @@ public partial class TimelinePanelControl : UserControl
         // Clips may have moved / been trimmed / deleted under a stationary pointer
         TimelineHoverState.Instance.Refresh();
 
+        if (TimelineContext.Instance.ActiveTimeline is { } active)
+        {
+            if (_lastFollowTimeline != active)
+            {
+                _lastFollowTimeline = active;
+                _lastFollowPlayheadPos = active.PlayheadPosition;
+            }
+            else if (active.PlayheadPosition != _lastFollowPlayheadPos)
+            {
+                bool noClipEdits = change.AddedClips.Count == 0 && change.DeletedClips.Count == 0 && change.UpdatedClips.Count == 0;
+                int prevPos = _lastFollowPlayheadPos;
+                int currPos = active.PlayheadPosition;
+                _lastFollowPlayheadPos = currPos;
+                if (PlaybackManager.Instance.IsPlaying && !Session.IsActive && !_viewState.IsScrubbing)
+                    TimelineCommands.Instance.PageScrollPlayhead(prevPos, currPos, onlyOnEdgeCross: true);
+                else if (noClipEdits && TimelineContext.Instance.SelectionFollowsPlayhead && !PlaybackManager.Instance.IsPlaying && !Session.IsActive)
+                    ApplySelectionFollowsPlayhead();
+            }
+        }
+
         _canvas.Invalidate();
+    }
+
+    private void OnPlaybackStateChanged(bool isPlaying)
+    {
+        if (isPlaying)
+        {
+            if (!_viewState.IsScrubbing && !Session.IsActive && TimelineContext.Instance.ActiveTimeline is { } active)
+                TimelineCommands.Instance.PageScrollPlayhead(active.PlayheadPosition, active.PlayheadPosition, onlyOnEdgeCross: false);
+            return;
+        }
+
+        if (TimelineContext.Instance.SelectionFollowsPlayhead && !Session.IsActive)
+            ApplySelectionFollowsPlayhead();
+    }
+
+    private void OnActiveTimelineChangedForFollow()
+    {
+        _lastFollowTimeline = TimelineContext.Instance.ActiveTimeline;
+        _lastFollowPlayheadPos = _lastFollowTimeline?.PlayheadPosition ?? 0;
+    }
+
+    private void ApplySelectionFollowsPlayhead()
+    {
+        if (_applyingFollowPlayhead || TimelineContext.Instance.ActiveTimeline is not { } active)
+            return;
+
+        _applyingFollowPlayhead = true;
+        try
+        {
+            _lastFollowTimeline = active;
+            _lastFollowPlayheadPos = active.PlayheadPosition;
+            bool changed = TimelineEditor.Clips.SelectAtPlayhead();
+            if (changed)
+            {
+                if (TimelineEditor.Transitions.GetSelected().Count > 0)
+                    TimelineEditor.Transitions.Deselect();
+                if (TimelineEditor.Markers.GetSelected().Count > 0)
+                    TimelineEditor.Markers.Deselect();
+            }
+        }
+        finally
+        {
+            _applyingFollowPlayhead = false;
+        }
     }
 
     // =========================================================================
@@ -1369,12 +1488,20 @@ public partial class TimelinePanelControl : UserControl
         }
     }
 
-    /// <summary>The tool, the select type or snapping changed: buttons, hover glow / cursor and canvas follow.</summary>
+    /// <summary>The tool, the select type, snapping or selection-follows-playhead changed: buttons, hover glow / cursor and canvas follow.</summary>
     private void OnContextChanged()
     {
         RefreshToolButton();
         RefreshSelectTypeButton();
         RefreshSnapButton();
+        RefreshFollowPlayheadButton();
+        bool follow = TimelineContext.Instance.SelectionFollowsPlayhead;
+        bool turnedOn = follow && !_lastFollowPlayheadEnabled;
+        _lastFollowPlayheadEnabled = follow;
+        if (SettingsStore.Instance.Current.SelectionFollowsPlayhead != follow)
+            SettingsStore.Instance.Update(s => s with { SelectionFollowsPlayhead = follow });
+        if (turnedOn && !PlaybackManager.Instance.IsPlaying && !Session.IsActive)
+            ApplySelectionFollowsPlayhead();
         TimelineHoverState.Instance.Refresh();
         _canvas.Invalidate();
     }
@@ -1412,6 +1539,17 @@ public partial class TimelinePanelControl : UserControl
         _snapBtn.Set(ToolIcons.Magnet, on ? "Snapping: on" : "Snapping: off", accent: on);
     }
 
+    private void RefreshFollowPlayheadButton()
+    {
+        if (_followPlayheadBtn == null)
+            return;
+
+        bool on = TimelineContext.Instance.SelectionFollowsPlayhead;
+        string? hint = global::SparkyEdit.Features.ShortcutRegistry.Timeline.HintFor(ShortcutAction.ToggleSelectionFollowsPlayhead);
+        string tip = (on ? "Selection follows playhead: on" : "Selection follows playhead: off") + (hint != null ? $" ({hint})" : "");
+        _followPlayheadBtn.Set(ToolIcons.FollowPlayhead, tip, accent: on);
+    }
+
     private void RebuildHeaderVisuals()
     {
         _headersStack.Children.Clear();
@@ -1423,6 +1561,7 @@ public partial class TimelinePanelControl : UserControl
         // The canvas reads ScrollOffsetY straight from the view state, but the headers only move through OnVerticalScrollChanged.
         // A restored / initial scroll never fires that callback, so apply it here or headers and lanes start out of step.
         _headersStack.RenderTransform = new TranslateTransform(0, -_viewState.ScrollOffsetY);
+        _previewHeadersStack.RenderTransform = new TranslateTransform(0, -_viewState.ScrollOffsetY);
 
         // Highest index (top) down to T1
         for (int i = _viewState.Tracks.Count - 1; i >= 0; i--)
@@ -1447,6 +1586,7 @@ public partial class TimelinePanelControl : UserControl
         double trackHeight = Config.DefaultTrackHeight;
         _headersStack.Margin = new Avalonia.Thickness(0, TimelineLayout.TopPaddingLogical + extraTracks * trackHeight, 0, 0);
         _previewHeadersStack.Margin = new Avalonia.Thickness(0, TimelineLayout.TopPaddingLogical, 0, 0);
+        _previewHeadersStack.RenderTransform = new TranslateTransform(0, -_viewState.ScrollOffsetY);
 
         int firstNew = _viewState.Tracks.Count;
         for (int i = extraTracks - 1; i >= 0; i--)
@@ -1517,6 +1657,8 @@ public partial class TimelinePanelControl : UserControl
         }
 
         _viewState.CombineWaveformChannels = settings.ClipAudioWaveformLook.ToCombineChannels();
+        _viewState.ShowAudioLoudness = settings.AudioLoudnessLook == AudioLoudnessLookPreference.Loudness;
+        TimelineContext.Instance.SelectionFollowsPlayhead = settings.SelectionFollowsPlayhead;
 
         FilmstripDisplayMode mode = settings.ClipVideoFilmstripLook.ToDisplayMode();
         for (int i = 0; i < _viewState.Clips.Count; i++)

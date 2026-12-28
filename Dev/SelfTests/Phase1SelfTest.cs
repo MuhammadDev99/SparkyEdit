@@ -263,6 +263,35 @@ public static class Phase1SelfTest
         int vfIdx = vaapiNv12.IndexOf("-vf");
         Check("VAAPI rawNv12 uses -vf hwupload only", vfIdx >= 0 && vaapiNv12[vfIdx + 1] == "hwupload");
 
+        // Standalone audio range export formats
+        Check("Audio extensions",
+            ExportAudioFormats.Extension(ExportAudioFormat.Wav) == ".wav"
+            && ExportAudioFormats.Extension(ExportAudioFormat.Wav24) == ".wav"
+            && ExportAudioFormats.Extension(ExportAudioFormat.Mp3) == ".mp3"
+            && ExportAudioFormats.Extension(ExportAudioFormat.Flac) == ".flac"
+            && ExportAudioFormats.Extension(ExportAudioFormat.Aac) == ".m4a");
+        Check("Audio HasBitrate",
+            ExportAudioFormats.HasBitrate(ExportAudioFormat.Mp3)
+            && ExportAudioFormats.HasBitrate(ExportAudioFormat.Aac)
+            && !ExportAudioFormats.HasBitrate(ExportAudioFormat.Wav)
+            && !ExportAudioFormats.HasBitrate(ExportAudioFormat.Wav24)
+            && !ExportAudioFormats.HasBitrate(ExportAudioFormat.Flac));
+        Check("Audio NeedsFfmpeg",
+            !ExportAudioFormats.NeedsFfmpeg(ExportAudioFormat.Wav)
+            && !ExportAudioFormats.NeedsFfmpeg(ExportAudioFormat.Wav24)
+            && ExportAudioFormats.NeedsFfmpeg(ExportAudioFormat.Mp3)
+            && ExportAudioFormats.NeedsFfmpeg(ExportAudioFormat.Flac)
+            && ExportAudioFormats.NeedsFfmpeg(ExportAudioFormat.Aac));
+        List<string> mp3Args = ExportAudioFormats.Arguments(ExportAudioFormat.Mp3, "in.wav", "out.mp3", 256);
+        Check("Audio MP3 args", mp3Args.Contains("libmp3lame") && mp3Args.Contains("256k") && mp3Args.Contains("-vn") && mp3Args[^1] == "out.mp3");
+        List<string> flacArgs = ExportAudioFormats.Arguments(ExportAudioFormat.Flac, "in.wav", "out.flac", 192);
+        Check("Audio FLAC args", flacArgs.Contains("flac") && flacArgs.Contains("-vn") && flacArgs[^1] == "out.flac");
+        List<string> aacArgs = ExportAudioFormats.Arguments(ExportAudioFormat.Aac, "in.wav", "out.m4a", 192);
+        Check("Audio AAC args", aacArgs.Contains("aac") && aacArgs.Contains("192k") && aacArgs.Contains("+faststart") && aacArgs.Contains("-vn") && aacArgs[^1] == "out.m4a");
+        Check("Audio EstimateBytes WAV16 1s", ExportAudioFormats.EstimateBytes(ExportAudioFormat.Wav, 30, 30, 192) == 48000L * 4 + 44);
+        Check("Audio EstimateBytes WAV24 1s", ExportAudioFormats.EstimateBytes(ExportAudioFormat.Wav24, 30, 30, 192) == 48000L * 6 + 44);
+        Check("Audio EstimateBytes MP3 1s", ExportAudioFormats.EstimateBytes(ExportAudioFormat.Mp3, 30, 30, 192) == 24000L);
+
         List<string> cpuNv12 = ExportFormats.Arguments(s264, 1920, 1080, 60, null, "out.mp4", hardware: false, rawNv12: true);
         Check("CPU rawNv12 omits -vf scale and outputs yuv420p", !cpuNv12.Contains("-vf") && cpuNv12.Contains("yuv420p"));
 

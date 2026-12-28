@@ -70,6 +70,18 @@ public static class TrackLibrary
         return asset;
     }
 
+    /// <summary>Replaces an existing saved track in place (keeping its id and name so clips already referencing it pick up the updated samples).</summary>
+    public static TrackAsset Update(int id, TrackAsset replacement)
+    {
+        int index = Assets.FindIndex(a => a.Id == id);
+        if (index >= 0)
+            Assets[index] = replacement;
+        else
+            Assets.Add(replacement);
+        Touch();
+        return replacement;
+    }
+
     /// <summary>Keeps a camera solve as a new card (see <see cref="TrackAsset.FromCamera"/>), named "Camera track", "Camera track 2" ...</summary>
     public static TrackAsset AddCamera(int sourceClipId, CameraSolution solution, string baseName, TrackFootageInfo? footage = null)
     {
@@ -111,6 +123,7 @@ public static class TrackLibrary
             _nextId = Math.Max(_nextId, item.Id + 1);
         }
         TrackLinkSync.Forget();
+        TrackingSession.Instance.ResetHydrated();
         Touch();
     }
 

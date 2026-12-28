@@ -21,7 +21,8 @@
 - `McpServer.cs` (470) McpMode, McpOptions, McpServer
 - `McpSketchfab.cs` (387) McpSketchfab - Lets the AI find, download, look at and use models from Sketchfab, through the same client and download queue as the Sketchfab window: sketchfab_search : the public search, with the preview pictures of the results sent b
 - `McpSpeechEdit.cs` (1001) McpSpeechEdit - Source-cached, boolean-toggle speech editing workflow: - prepare : transcribes an unedited source audio asset once, caches exact word timestamps, and writes a clean .edit.json with fillers/stutters/repeats pre-marked fal
-- `McpTools.cs` (842) McpResult, McpTool, Args, McpTools - What a tool hands back: text and / or images (the MCP "content" list) and whether it failed.
+- `McpTools.cs` (843) McpResult, McpTool, Args, McpTools - What a tool hands back: text and / or images (the MCP "content" list) and whether it failed.
+- `McpTrack.cs` (473) McpTrack - Native MCP point-tracking tool ( track ): drives TrackingSession, TrackLibrary, and TrackLinks directly (inspect, add_marker, move_marker, track/retrack, save, apply) using the exact same non-destructive multi-clip track
 - `McpWebImages.cs` (592) McpWebImages - Exposes SparkyEdit's Web Images panel (Bing, DuckDuckGo, and GIPHY GIFs) to MCP: web_image_search : searches Bing / DuckDuckGo / GIFs and returns numbered 4×4 contact sheets (16 images per sheet) so the AI can visually p
 - `McpZFighting.cs` (346) McpZFighting - Detects coplanar / near-depth overlapping geometry (Z-fighting) on a 3D model or at a timeline time, highlighting every conflicting pixel in bright red over a neutral grayscale render and listing the conflicting part pai
 - `MotionAnalysis.cs` (246) MotionSample, MotionClip, MotionIssue, MotionAnalysis - A clip's Transform and Opacity at one moment.
@@ -49,4 +50,4 @@
 
 ## Features/Mcp/Simple/
 - `PlaceExecutor.cs` (425) PlaceExecutor - Translates declarative JSON timeline operations (standard pixels, timeline seconds, CSS easings) into a single atomic Sparky C# script executed inside one undo step.
-- `SimpleMcpTools.cs` (807) SimpleMcpTools - The 10-tool "Fearless" MCP surface: generic, familiar verbs that hide SparkyEdit-specific quirks and let AI build freely with HTML/Canvas/WebGL2, Shadertoy-style HLSL, AI media, and declarative timeline ops.
+- `SimpleMcpTools.cs` (812) SimpleMcpTools - The 10-tool "Fearless" MCP surface: generic, familiar verbs that hide SparkyEdit-specific quirks and let AI build freely with HTML/Canvas/WebGL2, Shadertoy-style HLSL, AI media, and declarative timeline ops.

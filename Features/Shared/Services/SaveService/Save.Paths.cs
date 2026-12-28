@@ -37,6 +37,12 @@ public static class SparkyPaths
     /// <summary>Documents/SparkyEdit/Sketchfab Models: where the Sketchfab window saves downloads unless the user picked another folder.</summary>
     public static string DefaultSketchfabRoot => Path.Combine(DefaultProjectsRoot, "Sketchfab Models");
 
+    /// <summary>Documents/SparkyEdit/Export/Video: default folder for video exports.</summary>
+    public static string DefaultVideoExportRoot => Path.Combine(DefaultProjectsRoot, "Export", "Video");
+
+    /// <summary>Documents/SparkyEdit/Export/Audio: default folder for audio exports.</summary>
+    public static string DefaultAudioExportRoot => Path.Combine(DefaultProjectsRoot, "Export", "Audio");
+
     /// <summary>Subfolder automatically created inside any user-chosen AI storage location.</summary>
     public const string AiModelsFolderName = "SparkyEditAI";
 

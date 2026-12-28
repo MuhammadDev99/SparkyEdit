@@ -38,6 +38,9 @@ public static class LinkResolver
 {
     // The parameter keys of the effect (part of the file format: never rename).
     public const string TargetKey = "target";
+    public const int MaxTargets = 8;
+    public static readonly string[] TargetKeys = ["target", "target2", "target3", "target4", "target5", "target6", "target7", "target8"];
+    public static readonly string[] TargetScaleKeys = ["targetscale", "targetscale2", "targetscale3", "targetscale4", "targetscale5", "targetscale6", "targetscale7", "targetscale8"];
     public const string SourceKindKey = "sourcekind";
     public const string SourceClipKey = "sourceclip";
     public const string SourceKey = "source";
@@ -237,30 +240,64 @@ public static class LinkResolver
             EffectInstance inst = effects.Items[i];
             if (!inst.Enabled || !string.Equals(inst.Ref.DefId, ClipEffects.LinkDefId, StringComparison.Ordinal))
                 continue;
-            int target = TargetOf(effects, inst.Ref, localFrame);
-            if (target == 0 || (target >> 2) != paramBase)
-                continue;
-            int component = target & 3;
-            if ((handled & (1 << component)) != 0)
-                continue;
 
-            def ??= EffectRegistry.FindParam(fx.DefId, key);
-            if (def == null || def.Kind is ParamKind.Bool or ParamKind.Choice or ParamKind.Color || component >= ComponentsInfo.CountOf(def.Kind))
-                continue;
-            if (!Evaluate(clip, inst, localFrame, scrub, out _, out double shaped))
-                continue;
+            bool evaluated = false;
+            bool ok = false;
+            double shaped = 0.0;
+            double outMin = 0.0;
+            double outMax = 0.0;
 
-            double outMin = SceneBuilder.ParamCore(clip, inst.Ref, OutMinKey, localFrame, scrub).X;
-            double outMax = SceneBuilder.ParamCore(clip, inst.Ref, OutMaxKey, localFrame, scrub).X;
-            double result = outMin + ((outMax - outMin) * shaped);
-            value = value.WithComponent(component, Math.Clamp(result, def.Min, def.Max));
-            handled |= 1 << component;
+            for (int s = 0; s < TargetKeys.Length; s++)
+            {
+                int target = TargetAt(effects, inst.Ref, s, localFrame);
+                if (target == 0 || (target >> 2) != paramBase)
+                    continue;
+                int component = target & 3;
+                if ((handled & (1 << component)) != 0)
+                    continue;
+
+                def ??= EffectRegistry.FindParam(fx.DefId, key);
+                if (def == null || def.Kind is ParamKind.Bool or ParamKind.Choice or ParamKind.Color || component >= ComponentsInfo.CountOf(def.Kind))
+                    continue;
+                if (!evaluated)
+                {
+                    evaluated = true;
+                    ok = Evaluate(clip, inst, localFrame, scrub, out _, out shaped);
+                    if (ok)
+                    {
+                        outMin = SceneBuilder.ParamCore(clip, inst.Ref, OutMinKey, localFrame, scrub).X;
+                        outMax = SceneBuilder.ParamCore(clip, inst.Ref, OutMaxKey, localFrame, scrub).X;
+                    }
+                }
+                if (!ok)
+                    break;
+
+                double scale = Math.Clamp(SceneBuilder.ParamCore(clip, inst.Ref, TargetScaleKeys[s], localFrame, scrub).X, 1.0, 200.0) / 100.0;
+                double result = outMin + ((outMax - outMin) * shaped * scale);
+                value = value.WithComponent(component, Math.Clamp(result, def.Min, def.Max));
+                handled |= 1 << component;
+            }
         }
         return value;
     }
 
-    private static int TargetOf(ClipEffects effects, EffectRef link, int localFrame) =>
-        (int)Math.Round(ClipEffects.Get(effects, link, TargetKey, localFrame).X);
+    public static int TargetAt(ClipEffects? effects, EffectRef link, int slot, int localFrame = 0) =>
+        (int)Math.Round(ClipEffects.Get(effects, link, TargetKeys[slot], localFrame).X);
+
+    public static double TargetScaleAt(ClipEffects? effects, EffectRef link, int slot, int localFrame = 0) =>
+        Math.Clamp(ClipEffects.Get(effects, link, TargetScaleKeys[slot], localFrame).X, 1.0, 200.0);
+
+    public static bool TargetsCode(ClipEffects effects, EffectRef link, int code, int localFrame = 0)
+    {
+        if (code == 0)
+            return false;
+        for (int s = 0; s < TargetKeys.Length; s++)
+        {
+            if (TargetAt(effects, link, s, localFrame) == code)
+                return true;
+        }
+        return false;
+    }
 
     /// <summary>
     /// The Link's response at a frame: <paramref name="rawNorm"/> = the source over its range (0..1, after Delay and Smooth), <paramref name="shaped"/> = after Curve and Invert (0..1, what the output range is applied to).
@@ -478,9 +515,21 @@ public static class LinkResolver
             EffectInstance inst = effects.Items[i];
             if (!inst.Enabled || !string.Equals(inst.Ref.DefId, ClipEffects.LinkDefId, StringComparison.Ordinal))
                 continue;
-            int target = TargetOf(effects, inst.Ref, localFrame);
-            if (target != 0 && (target >> 2) == paramBase && Evaluate(clip, inst, localFrame, scrub, out _, out _))
-                linked |= ComponentsInfo.FromIndex(target & 3);
+            bool evaluated = false;
+            bool ok = false;
+            for (int s = 0; s < TargetKeys.Length; s++)
+            {
+                int target = TargetAt(effects, inst.Ref, s, localFrame);
+                if (target == 0 || (target >> 2) != paramBase)
+                    continue;
+                if (!evaluated)
+                {
+                    evaluated = true;
+                    ok = Evaluate(clip, inst, localFrame, scrub, out _, out _);
+                }
+                if (ok)
+                    linked |= ComponentsInfo.FromIndex(target & 3);
+            }
         }
         return linked;
     }
@@ -744,7 +793,7 @@ public static class LinkResolver
         for (int i = 0; i < effects.Items.Count; i++)
         {
             EffectInstance inst = effects.Items[i];
-            if (!inst.Enabled || !string.Equals(inst.Ref.DefId, ClipEffects.LinkDefId, StringComparison.Ordinal) || TargetOf(effects, inst.Ref, 0) != code)
+            if (!inst.Enabled || !string.Equals(inst.Ref.DefId, ClipEffects.LinkDefId, StringComparison.Ordinal) || !TargetsCode(effects, inst.Ref, code, 0))
                 continue;
             if ((int)Math.Round(ClipEffects.Get(effects, inst.Ref, SourceKindKey, 0).X) != SourceParameter)
                 return false;

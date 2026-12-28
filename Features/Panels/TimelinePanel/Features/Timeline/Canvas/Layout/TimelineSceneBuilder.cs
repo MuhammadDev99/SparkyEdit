@@ -22,7 +22,8 @@ public struct GpuItemInstance
 /// [srcStartSec + j*srcSecPerPixel, +srcSecPerPixel). Returns the texture row, or -1 if unavailable.
 /// </summary>
 public delegate int WaveformRowResolver(
-    string path, double srcStartSec, double srcSecPerPixel, int firstColumn, int columnCount, out int channels);
+    string path, double srcStartSec, double srcSecPerPixel, int firstColumn, int columnCount, out int channels,
+    Func<int, float>? columnLinearGain = null, int gainHash = 0);
 
 public static class TimelineSceneBuilder
 {
@@ -366,6 +367,8 @@ public static class TimelineSceneBuilder
                 var c = cv.Model;
                 if (c.Asset is SparkyEdit.AssetPanel.SequenceAsset ? c.Type != ClipType.Audio : (c.Type != ClipType.Audio || string.IsNullOrEmpty(cv.PeakFilePath)))
                     continue;
+                if (state.ShowAudioLoudness && ClipEffects.IsAnimated(c.Effects, EffectRegistry.Volume.Ref, "level"))
+                    continue; // animated volume bakes per-column gain on the per-clip path
 
                 bool candUsePreview = cv.IsPreview && !cv.IsDuplicatePreview;
                 int clipStart = candUsePreview ? cv.StartFramePreview : c.Start;
@@ -647,6 +650,10 @@ public static class TimelineSceneBuilder
             float tileAspect = 0f; // 0 => shader falls back to 16:9
             // Media.y: the waveform row of an audio clip, or the texture array layer of a thumbnail clip's sheet (a clip is never both)
             float waveRow = 0f, waveFirstCol = 0f, waveCols = 0f;
+            bool volAnimated = state.ShowAudioLoudness
+                && c.Type is ClipType.Audio or ClipType.Sequence
+                && ClipEffects.IsAnimated(c.Effects, EffectRegistry.Volume.Ref, "level");
+            float trackGainDb = c.Track != null ? c.Track.AudioGainDb : 0f;
             string? wavePath = c.Type is ClipType.Audio or ClipType.Sequence ? WavePathOf(cv, sequenceWavePaths) : null;
             if (wavePath != null)
             {
@@ -654,7 +661,7 @@ public static class TimelineSceneBuilder
                 // reads (j - Media.z), so Media.z = -off. Anything that does not fit the group (an Alt-drag ghost that moved elsewhere in the source, say)
                 // falls through to the per-clip path.
                 bool sharedWave = false;
-                if (resolveWaveform != null && laneOnScreen && waveGroupOf != null && waveGroups != null && waveGroupOf[i] >= 0)
+                if (!volAnimated && resolveWaveform != null && laneOnScreen && waveGroupOf != null && waveGroups != null && waveGroupOf[i] >= 0)
                 {
                     WaveGroup shared = waveGroups[waveGroupOf[i]];
                     if (shared.Row >= 0
@@ -704,7 +711,23 @@ public static class TimelineSceneBuilder
                             srcSecPerPx = -srcSecPerPx;
                         }
 
-                        int row = resolveWaveform(wavePath, srcStart, srcSecPerPx, firstCol, colCount, out int waveChannels);
+                        Func<int, float>? colGain = null;
+                        int gainHash = 0;
+                        if (volAnimated)
+                        {
+                            var effects = c.Effects;
+                            float tg = trackGainDb;
+                            double invScale = 1.0 / Math.Max(1e-6, (double)zoom * dpi);
+                            gainHash = HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(effects), tg, zoom, dpi);
+                            colGain = col =>
+                            {
+                                int lf = (int)Math.Round(col * invScale);
+                                double db = ClipEffects.Get(effects, EffectRegistry.Volume.Ref, "level", lf).X + tg;
+                                return db <= -95.5 ? 0f : MathF.Pow(10f, (float)Math.Clamp(db, -96.0, 24.0) / 20f);
+                            };
+                        }
+
+                        int row = resolveWaveform(wavePath, srcStart, srcSecPerPx, firstCol, colCount, out int waveChannels, colGain, gainHash);
                         if (row >= 0)
                         {
                             flags |= 256;
@@ -741,6 +764,32 @@ public static class TimelineSceneBuilder
             float speedPct = (float)Math.Round(effectiveSpeed * 100.0);
             // The audio clip of a sequence has the colour of a sequence clip (teal), the one of a project the colour of a project clip (indigo), not the green of other audio
             (Vector4 body, Vector4 head) = ResolveColors(c.Color, c.Type == ClipType.Audio && c.Asset is SparkyEdit.AssetPanel.SequenceAsset audioOwner ? (audioOwner is SparkyEdit.AssetPanel.ProjectAsset ? ClipType.Project : ClipType.Sequence) : c.Type);
+            if (c.Type is ClipType.Audio or ClipType.Sequence)
+            {
+                if (!state.ShowAudioLoudness)
+                {
+                    body.W = 0f;
+                }
+                else
+                {
+                    flags |= 1 << 19; // useLoudnessShading
+                    if (volAnimated)
+                    {
+                        body.W = 0f; // per-column gain is already baked into PeaksTex
+                    }
+                    else
+                    {
+                        float clipVolDb = cv.VolumeDbPreview ?? (float)ClipEffects.Get(c.Effects, EffectRegistry.Volume.Ref, "level", 0).X;
+                        body.W = Math.Clamp(clipVolDb + trackGainDb, -96f, 24f);
+                        if (c.Type == ClipType.Audio)
+                        {
+                            flags |= 1 << 17; // hasVolumeLine
+                            if (cv.IsVolumeLineHot)
+                                flags |= 1 << 18; // isVolumeLineHot
+                        }
+                    }
+                }
+            }
             float titleSlot = cv.TitleSlot; // the atlas row of the name (set by TextAtlasManager.UpdateDynamicTitles); -1 draws "Unknown"
 
             // An effect card is being dragged over the timeline: the clips that will get it are tinted green, the clip that cannot take it red

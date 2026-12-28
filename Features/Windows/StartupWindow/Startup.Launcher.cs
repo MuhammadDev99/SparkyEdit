@@ -38,6 +38,7 @@ public static class AppLauncher
         catch (Exception ex)
         {
             // Last line of defence: nothing above may stop the editor from launching.
+            CrashReportService.Instance.ReportNonFatalException(ex, "startup_error");
             LogInfo($"[Startup] Launcher failed: {ex}");
             EnsureEditor(desktop);
         }
@@ -81,6 +82,7 @@ public static class AppLauncher
         catch (Exception ex)
         {
             // Rule 3: log it and carry on with a plain editor.
+            CrashReportService.Instance.ReportNonFatalException(ex, "startup_error");
             LogInfo($"[Startup] Startup path failed, launching the editor directly: {ex}");
             choice = null;
         }

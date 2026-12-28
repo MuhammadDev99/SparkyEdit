@@ -5,19 +5,19 @@
 - `RtShadows.cpp` (1001)  - RtShadows.cpp: see RtShadows.h.
 - `RtShadows.h` (217) types Instance, DirtyBox, Stats, CutoutPool, Slot - RtShadows: the acceleration structures behind the RAY TRACED SUN SHADOW.
 - `SceneMath.h` (135) types Mat4 - SceneMath.h: tiny row-major 4x4 helpers shared by the SceneRenderer modules and RtShadows.h (System.Numerics convention, row vectors).
-- `SceneRenderer.h` (516) 145 exports; types SRLight, SRFrameStats, SRParticle, SREmitter, SREmitterPicture - SceneRenderer: a thin flat-C layer over Diligent Engine, called from C# through P/Invoke.
+- `SceneRenderer.h` (519) 146 exports; types SRLight, SRFrameStats, SRParticle, SREmitter, SREmitterPicture - SceneRenderer: a thin flat-C layer over Diligent Engine, called from C# through P/Invoke.
 - `ShadowPerf.h` (581) types DrawStat, DrawTable, Accum, Bind, Scoped - ShadowPerf.h: nanosecond time of every phase of the shadow work (and of the frame around it), summed since the renderer was made.
 
 ## Native/SceneRenderer/Api/
-- `D3D12Api.cpp` (307)  - Api/D3D12Api.cpp: the process wide D3D12 device, still image textures, the decoder fences (SR_InitD3D12 ...).
-- `DevFrames.cpp` (298) types DevImport, VkFns, RendererVk - Api/DevFrames.cpp: Linux zero-copy video layers.
-- `FrameApi.cpp` (265)  - Api/FrameApi.cpp: frame control and statistics (SR_BeginFrame, SR_EndFrame, SR_Redraw, SR_Clear, SR_GetFrameStats, shadow perf).
-- `Layers.cpp` (1359)  - Api/Layers.cpp: queueing flat layers: pictures, zero copy decoder textures (SR_AddLayer*).
-- `Lifecycle.cpp` (265) 1 exports - Api/Lifecycle.cpp: creating, resizing and destroying renderers (SR_Create*, SR_Destroy, SR_Resize, SR_LastError).
-- `Models.cpp` (545)  - Api/Models.cpp: queueing built-in meshes and imported model parts (SR_AddMesh*, SR_Model*).
-- `ReadbackApi.cpp` (638) types PSIn, PSIn - Api/ReadbackApi.cpp: CPU readback of the finished canvas texture (the picture at the project's resolution, BEFORE the letterboxed blit into the window: no surround, no viewer overlay).
-- `SceneSettings.cpp` (262)  - Api/SceneSettings.cpp: scene settings: camera, lights, shadows, fidelity, culling, bulb settings.
-- `ViewApi.cpp` (149)  - Api/ViewApi.cpp: the overlay and the scene view: camera, geometry, HUD pictures.
+- `D3D12Api.cpp` (307) 8 exports - Api/D3D12Api.cpp: the process wide D3D12 device, still image textures, the decoder fences (SR_InitD3D12 ...).
+- `DevFrames.cpp` (298) 4 exports; types DevImport, VkFns, RendererVk - Api/DevFrames.cpp: Linux zero-copy video layers.
+- `FrameApi.cpp` (265) 25 exports - Api/FrameApi.cpp: frame control and statistics (SR_BeginFrame, SR_EndFrame, SR_Redraw, SR_Clear, SR_GetFrameStats, shadow perf).
+- `Layers.cpp` (1372) 47 exports - Api/Layers.cpp: queueing flat layers: pictures, zero copy decoder textures (SR_AddLayer*).
+- `Lifecycle.cpp` (265) 7 exports - Api/Lifecycle.cpp: creating, resizing and destroying renderers (SR_Create*, SR_Destroy, SR_Resize, SR_LastError).
+- `Models.cpp` (545) 16 exports - Api/Models.cpp: queueing built-in meshes and imported model parts (SR_AddMesh*, SR_Model*).
+- `ReadbackApi.cpp` (638) 7 exports; types PSIn, PSIn - Api/ReadbackApi.cpp: CPU readback of the finished canvas texture (the picture at the project's resolution, BEFORE the letterboxed blit into the window: no surround, no viewer overlay).
+- `SceneSettings.cpp` (262) 29 exports - Api/SceneSettings.cpp: scene settings: camera, lights, shadows, fidelity, culling, bulb settings.
+- `ViewApi.cpp` (149) 6 exports - Api/ViewApi.cpp: the overlay and the scene view: camera, geometry, HUD pictures.
 - `VkAdapterLookup.cpp` (545) types PciSlot, XProbe, Info - Api/VkAdapterLookup.cpp: selects the configured Vulkan GPU by PCI slot (SPARKYEDIT_VK_PCI_SLOT) for Diligent and exports a lightweight Vulkan instance layer (VK_LAYER_SPARKY_device_select) that rotates the chosen GPU to 
 
 ## Native/SceneRenderer/Diagnostics/
@@ -33,8 +33,8 @@
 - `DepthGrid.cpp` (147)  - Frame/DepthGrid.cpp: the DEPTH MESH of the 3D scene (Stage 10 of the VFX unlock plan, docs/vfx-unlock/stage-10-depth-mesh.md).
 - `DepthOfField.cpp` (306)  - Frame/DepthOfField.cpp: the camera's Depth of Field (SR_SetDepthOfField).
 - `DrawMesh.cpp` (213)  - Frame/DrawMesh.cpp: drawing one mesh / model part.
-- `EffectTextures.cpp` (454) types Mip, Mip16 - Frame/EffectTextures.cpp: the IMAGE SETS of shader effects (the "textures" of a .speffect).
-- `GaussianBlur.cpp` (299)  - Frame/GaussianBlur.cpp: the GPU Gaussian blur of the "Gaussian Blur" effect (Effects/Blur/gaussianblur.*).
+- `EffectTextures.cpp` (454) 2 exports; types Mip, Mip16 - Frame/EffectTextures.cpp: the IMAGE SETS of shader effects (the "textures" of a .speffect).
+- `GaussianBlur.cpp` (415)  - Frame/GaussianBlur.cpp: the GPU Gaussian blur of the "Gaussian Blur" effect (Effects/Blur/gaussianblur.*).
 - `HalfFloat.h` (48)  - Frame/HalfFloat.h: IEEE 754 binary16 <-> binary32, no dependencies (builds the mip chain of an RGBA16F image set, Frame/EffectTextures.cpp).
 - `InlinePasses.cpp` (488) types StageRestore - Frame/InlinePasses.cpp: the effect passes of adjustment layers and isolated 3D objects.
 - `LayerSlots.cpp` (143)  - Frame/LayerSlots.cpp: the per layer slots: constant buffers, textures and bindings.
@@ -42,7 +42,7 @@
 - `MultiPass.cpp` (413)  - Frame/MultiPass.cpp: Stage 06 of the VFX unlock plan, MULTI PASS EFFECTS (`"passes"` in a .speffect, docs/vfx-unlock/stage-06-multipass-effects.md).
 - `Overlay.cpp` (265)  - Frame/Overlay.cpp: the viewer overlay, the scene view geometry and the HUD pictures.
 - `PairComposite.cpp` (78)  - Frame/PairComposite.cpp: Stage 03 pair transitions.
-- `PassExecutor.cpp` (1392) types LayerSource, Cand, Fnv, StageRestore, PassRes - Frame/PassExecutor.cpp: the effect passes.
+- `PassExecutor.cpp` (1393) types LayerSource, Cand, Fnv, StageRestore, PassRes - Frame/PassExecutor.cpp: the effect passes.
 - `Present.cpp` (694)  - Frame/Present.cpp: pass 2: canvas -> window blit and present, the device lost check, and the Draw entry point.
 - `RenderCanvas.cpp` (1986) types PairLive, IsoRange - Frame/RenderCanvas.cpp: pass 1: compositing every queued draw into the canvas texture.
 - `SkyWeather.cpp` (329)  - Frame/SkyWeather.cpp: the Sky clip (SR_SetSky).
@@ -55,11 +55,11 @@
 - `Globals.cpp` (33)  - Globals.cpp: definitions of the process wide state declared in Globals.h.
 - `Globals.h` (58) types D12Global - Globals.h: the few pieces of process wide state (shared by every renderer window).
 - `RendererContext.h` (1071) types SRRenderer, OutputDesc, AuxExtTex, TmpArray, TmpRingEntry - pragma once SceneRenderer.dll: composites decoded video layers (BGRA / NV12 / I420) and real 3D meshes (cube, sphere) on Diligent Engine (D3D11 or D3D12).
-- `Types.h` (799) types HudConsts, ViewVertex, TextConsts, TsConsts, TextVertex - Types.h: the plain data structs the renderer passes around: shader constant blocks, draw commands, slots, mesh data.
+- `Types.h` (804) types HudConsts, ViewVertex, TextConsts, TsConsts, TextVertex - Types.h: the plain data structs the renderer passes around: shader constant blocks, draw commands, slots, mesh data.
 
 ## Native/SceneRenderer/Pipelines/
 - `BlitOverlayPipelines.cpp` (175)  - Pipelines/BlitOverlayPipelines.cpp: the canvas -> window blit pipelines and the viewer overlay pipeline.
-- `BlurPipeline.cpp` (97)  - Pipelines/BlurPipeline.cpp: the four pipelines of the GPU Gaussian blur (convert, reduce from the layer, reduce, blur; shaders in Shaders/BlurShaders.h).
+- `BlurPipeline.cpp` (98)  - Pipelines/BlurPipeline.cpp: the four pipelines of the GPU Gaussian blur (convert, reduce from the layer, reduce, blur; shaders in Shaders/BlurShaders.h).
 - `EffectPipeline.cpp` (752) types Tok - Pipelines/EffectPipeline.cpp: the pipelines of the shader effects (the Effects panel).
 - `LayerPipeline.cpp` (486)  - Pipelines/LayerPipeline.cpp: the flat layer pipeline (video / image quads) and the MSAA sample count pick.
 - `MeshPipeline.cpp` (398) types Face - Pipelines/MeshPipeline.cpp: the built-in mesh pipeline and the cube / sphere geometry.
@@ -71,7 +71,7 @@
 
 ## Native/SceneRenderer/Shaders/
 - `BlendShaders.h` (137) types PSIn - BlendShaders.h: the HLSL of the blend mode composite (kBlendPS).
-- `BlurShaders.h` (133)  - BlurShaders.h: HLSL for the GPU Gaussian blur of the "Gaussian Blur" effect (see Frame/GaussianBlur.cpp).
+- `BlurShaders.h` (152)  - BlurShaders.h: HLSL for the GPU Gaussian blur of the "Gaussian Blur" effect (see Frame/GaussianBlur.cpp).
 - `DepthMeshUse.h` (20)  - Shaders/DepthMeshUse.h: the kill switch of the depth mesh (Stage 10 of the VFX unlock plan).
 - `DofShaders.h` (125)  - DofShaders.h: HLSL for the camera's Depth of Field (see Frame/DepthOfField.cpp).
 - `LayerShaders.h` (1144) types VSOut, VSOut, PSIn, PSIn, TransitionInput - LayerShaders.h: HLSL source strings (kVS, kPS).

@@ -306,7 +306,7 @@ public static class PointTrackJob
     {
         if (ratio <= 0.0 || ratio >= 0.999)
             return o;
-        o.PatchSize = Math.Clamp((int)Math.Round(o.PatchSize * ratio / 4.0) * 4, 16, 64);
+        o.PatchSize = Math.Clamp((int)Math.Round(o.PatchSize * ratio / 4.0) * 4, TrackingSession.MinPatch, TrackingSession.MaxPatch);
         o.SearchRadius = Math.Clamp((int)Math.Round(o.SearchRadius * ratio), 8, 256);
         return o;
     }
@@ -428,6 +428,7 @@ public static class PointTrackJob
         int lastFrame = startFrame;
         float margin = req.Options.PatchSize / 2f;
         int sinceReport = 0;
+        int lostStreak = 0;
 
         for (int f = startFrame + step; step > 0 ? f <= limit : f >= limit; f += step)
         {
@@ -457,6 +458,30 @@ public static class PointTrackJob
             {
                 pass.End = $"The tracker rejected the window at frame {f}.";
                 break;
+            }
+
+            if (res.Lost != 0)
+            {
+                lostStreak++;
+                if (lostStreak <= 2 || lostStreak % 6 == 0)
+                {
+                    int ww = Math.Min(media.Width, NativeTracker.MaxRoi);
+                    int wh = Math.Min(media.Height, NativeTracker.MaxRoi);
+                    int wx = Math.Clamp((int)Math.Round(pass.X[lastFrame]) - ww / 2, 0, Math.Max(0, media.Width - ww));
+                    int wy = Math.Clamp((int)Math.Round(pass.Y[lastFrame]) - wh / 2, 0, Math.Max(0, media.Height - wh));
+                    var wideRoi = new TkRoi { X = wx, Y = wy, W = ww, H = wh };
+                    if (decoder.TryReadLuma(media, seconds[f], wideRoi.X, wideRoi.Y, wideRoi.W, wideRoi.H, luma, wideRoi.W, out _)
+                        && tracker.Track(luma, wideRoi.W, wideRoi, out TkResult wideRes)
+                        && wideRes.Lost == 0)
+                    {
+                        res = wideRes;
+                        lostStreak = 0;
+                    }
+                }
+            }
+            else
+            {
+                lostStreak = 0;
             }
 
             bool outside = res.X < -margin || res.X > media.Width - 1 + margin || res.Y < -margin || res.Y > media.Height - 1 + margin;

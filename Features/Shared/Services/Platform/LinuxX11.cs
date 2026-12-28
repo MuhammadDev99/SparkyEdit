@@ -108,7 +108,7 @@ internal static class LinuxX11
     /// in unscaled 1x coordinates. This moves and resizes both to the exact physical pixel bounds relative
     /// to the TopLevel window. Returns true if X11 window geometry was updated.
     /// </summary>
-    public static bool SyncControlHost(Avalonia.Controls.Control host, IntPtr childXid)
+    public static bool SyncControlHost(Avalonia.Controls.Control host, IntPtr childXid, bool force = false)
     {
         if (!OperatingSystem.IsLinux() || childXid == IntPtr.Zero || !host.IsVisible)
             return false;
@@ -138,7 +138,7 @@ internal static class LinuxX11
 
         lock (s_gate)
         {
-            if (s_lastHostBounds.TryGetValue(childXid, out var prev) && prev == (px, py, pw, ph))
+            if (!force && s_lastHostBounds.TryGetValue(childXid, out var prev) && prev == (px, py, pw, ph))
                 return false;
 
             IntPtr holder = IntPtr.Zero;

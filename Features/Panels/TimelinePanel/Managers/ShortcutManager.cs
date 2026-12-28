@@ -218,6 +218,7 @@ public sealed class ShortcutManager
 
             // Tools & Snapping
             case ShortcutAction.ToggleSnapping: timelineCmd.ToggleSnapping(); break;
+            case ShortcutAction.ToggleSelectionFollowsPlayhead: timelineCmd.ToggleSelectionFollowsPlayhead(); break;
             case ShortcutAction.ToggleSelectType: timelineCmd.ToggleSelectType(); break;
             case ShortcutAction.ToolSelection: timelineCmd.SetTool(TimelineTool.Selection); break;
             case ShortcutAction.ToolTrackSelectForward: timelineCmd.SetTool(TimelineTool.TrackSelectForward); break;

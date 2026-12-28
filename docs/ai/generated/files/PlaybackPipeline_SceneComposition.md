@@ -13,7 +13,7 @@
 - `GlyphTriangulator.cs` (278) GlyphTriangulator - Fills the outline of a glyph with triangles (the back face of 3D text).
 - `HandheldOffset.cs` (141) HandheldOffset - The Handheld effect on a built-in 3D object (cube, sphere) or an imported model.
 - `Homography.cs` (105) Homography - 2D projective maps (3x3, column-vector convention: [X Y W] = H * [x y 1]).
-- `LinkResolver.cs` (835) LinkParam, LinkResolver - One parameter component a Link can read or write: which effect, which parameter, which of its components (X = 0 ...
+- `LinkResolver.cs` (884) LinkParam, LinkResolver - One parameter component a Link can read or write: which effect, which parameter, which of its components (X = 0 ...
 - `ModelData.cs` (116) ModelTextureFilter, ModelTexture, ModelMaterial, ModelPart, ModelData - How an imported model's texture is sampled.
 - `ModelRasterizer.cs` (306) ModelRasterizer - Draws an imported 3D model (ModelData) into a square picture on the CPU, exactly like PrimitiveRasterizer does for the cube and the sphere: same picture format (BGRA8, STRAIGHT alpha, tightly packed), same rotation rules
 - `ModelSkeleton.cs` (305) ModelSkinBinding, ModelSkeleton, ModelPose : IEquatable<ModelPose>, PoseMath, ModelPartSkin, SkinWorkspace, +1 more - How the joints of ONE glTF skin map onto the model's bones: a vertex stores a joint number of its skin, JointBones turns it into a bone of the ModelSkeleton, and InverseBind is that joint's inverse bind matrix (already i
@@ -30,7 +30,7 @@
 - `PrimitiveRasterizer.cs` (176) PrimitiveRasterizer - Draws a built-in 3D object (cube / sphere) into a square picture on the CPU: orthographic camera, two lights, anti-aliased by 2x2 supersampling.
 - `RenderMode.cs` (62) RenderMode - Whether a clip is part of the 3D scene or a flat 2D layer slapped over it.
 - `RenderScene.cs` (136) RenderLayer, RenderScene, RenderPbrMaterial, LayerEffect - One thing to draw: a clip's picture, where it goes and how opaque it is.
-- `SceneBuilder.cs` (1793) SceneBuilder - Draw order (see RenderMode): first the 3D scene (built-in 3D objects and video / image clips switched to 3D), sorted by their distance from the camera, farthest first, WITHOUT looking at the track; then the 2D layers (vi
+- `SceneBuilder.cs` (1860) SceneBuilder - Draw order (see RenderMode): first the 3D scene (built-in 3D objects and video / image clips switched to 3D), sorted by their distance from the camera, farthest first, WITHOUT looking at the track; then the 2D layers (vi
 - `SceneCamera.cs` (35) SceneCamera, SceneDepthOfField - The camera clip that frames the scene at one frame (see CameraOf).
 - `SceneEnvironment.cs` (51) SceneLightType, SceneLight, SceneEnvironment - The kinds of light the renderer understands.
 - `SceneListener.cs` (102) SceneListener - Where the 3D audio listener (the "ears" of the 3D speakers) stands.

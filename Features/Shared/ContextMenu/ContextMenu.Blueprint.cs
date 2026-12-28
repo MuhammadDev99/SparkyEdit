@@ -31,6 +31,12 @@ public class ContextMenuOption
     /// <summary>A thin divider line instead of a row. Never selectable.</summary>
     public bool IsSeparator { get; init; }
 
+    /// <summary>Optional child items shown in a cascading side submenu when hovered or clicked.</summary>
+    public IReadOnlyList<ContextMenuOption>? Children { get; init; }
+
+    /// <summary>True when this row opens a side submenu.</summary>
+    public bool HasSubmenu => Children is { Count: > 0 };
+
     public static ContextMenuOption Separator => new() { Text = string.Empty, OnSelected = static () => { }, IsSeparator = true };
 }
 

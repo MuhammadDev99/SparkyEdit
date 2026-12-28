@@ -647,7 +647,12 @@ struct BlurWork
     RefCntAutoPtr<IShaderResourceBinding> ChainSrb[kBlurMaxLevels - 1];
     RefCntAutoPtr<ITexture>               P[2];                      // level k, ping pong: the horizontal pass writes P[1], the vertical pass writes P[0] = the result
     RefCntAutoPtr<IShaderResourceBinding> PSrb[2];
-    RefCntAutoPtr<IShaderResourceBinding> ResultSrb;                 // g_TexA = P[0], Constants = the slot's own buffer: what the layer is finally drawn with
+    RefCntAutoPtr<ITexture>               MaskSrc, MaskOut;          // full-res premultiplied source (when input is not already one) and masked composite output, allocated lazily
+    RefCntAutoPtr<IShaderResourceBinding> MaskCompSrb;               // g_TexA = unblurred premul, g_TexB = P[0], Constants = Cb
+    ITexture*                             MaskCompTexA = nullptr;
+    ITexture*                             MaskCompTexB = nullptr;
+    ITexture*                             ResultKey = nullptr;
+    RefCntAutoPtr<IShaderResourceBinding> ResultSrb;                 // g_TexA = ResultKey (P[0] or MaskOut), Constants = the slot's own buffer: what the layer is finally drawn with
     RefCntAutoPtr<IBuffer>                ResultCb;                  // the buffer ResultSrb was made for
     RefCntAutoPtr<IBuffer>                Cb;                        // constants of the passes that read these textures
     int                                   SrcW = 0, SrcH = 0, Levels = -1;

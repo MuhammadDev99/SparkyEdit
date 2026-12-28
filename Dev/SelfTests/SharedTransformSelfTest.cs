@@ -48,6 +48,7 @@ public static class SharedTransformSelfTest
             TestCopyPasteKeepsGroup();
             TestDuplicateKeepsGroup();
             TestPasteAttributesAndGroup();
+            TestRemoveAttributes();
             // TestHybridGroupPivotRules(); (added with the 3D work)
             Console.WriteLine("SharedTransformSelfTest: all passed");
             return 0;
@@ -713,6 +714,89 @@ public static class SharedTransformSelfTest
         SelectOnly(f.A);
         TimelineEditor.Timeline.PasteAttributes();
         Check("pasting the attributes of a clip without a group keeps the target in its group", ReferenceEquals(f.A.SharedTransform, group));
+        TimelineEditor.History.ClearAll();
+    }
+
+    private static void TestRemoveAttributes()
+    {
+        Fixture f = Setup();
+        Clip c = f.Control;
+        int origStart = c.Start;
+        int origDuration = c.Duration;
+        double origSpeed = c.Speed;
+
+        SelectOnly(c);
+        c.Effects = null;
+        c.SharedTransform = null;
+        c.TemplateClipId = null;
+        c.Color = null;
+        c.FxEnabled = true;
+        c.IsEnabled = true;
+        c.IsViewLocked = false;
+        Check("CanRemoveAttributes is false on a default clip", !TimelineEditor.Timeline.CanRemoveAttributes());
+
+        SharedTransformAsset group = NewGroup(f, c);
+        c.Effects = ClipEffects.WithValue(
+            ClipEffects.WithValue(null, EffectRegistry.Transform.Ref, "position", new ParamValue(10, 20, 0), Components.X | Components.Y | Components.Z, 0, Interpolation.Linear),
+            EffectRegistry.Opacity.Ref, "opacity", new ParamValue(50.0), Components.X, 0, Interpolation.Linear);
+        c.Color = LabelColor.Orange;
+        c.FxEnabled = false;
+        c.IsEnabled = false;
+        c.IsViewLocked = true;
+        c.TemplateClipId = f.A.Id;
+
+        Check("CanRemoveAttributes is true after adding attributes", TimelineEditor.Timeline.CanRemoveAttributes());
+
+        // Selective removal: only Transform
+        TimelineEditor.Timeline.RemoveAttributes(new RemoveAttributesOptions(
+            EffectDefIds: new HashSet<string> { EffectRegistry.Transform.Id },
+            RemoveSharedTransform: false,
+            RemoveTemplate: false,
+            ResetColor: false,
+            ResetFxEnabled: false,
+            ResetEnabled: false,
+            ResetViewLock: false
+        ));
+        Check("selective remove drops Transform", c.Effects?.Has(EffectRegistry.Transform.Ref) != true);
+        Check("selective remove keeps Opacity", c.Effects?.Has(EffectRegistry.Opacity.Ref) == true);
+        Check("selective remove keeps SharedTransform", ReferenceEquals(c.SharedTransform, group));
+        Check("selective remove keeps Color", c.Color == LabelColor.Orange);
+        Check("selective remove keeps ViewLock", c.IsViewLocked);
+
+        // Full removal
+        TimelineEditor.Timeline.RemoveAttributes();
+        Check("full remove clears all effects", c.Effects == null);
+        Check("full remove clears SharedTransform", c.SharedTransform == null);
+        Check("full remove clears TemplateClipId", c.TemplateClipId == null);
+        Check("full remove resets Color", c.Color == null);
+        Check("full remove resets FxEnabled", c.FxEnabled);
+        Check("full remove resets IsEnabled", c.IsEnabled);
+        Check("full remove resets IsViewLocked", !c.IsViewLocked);
+        Check("full remove preserves Start/Duration/Speed", c.Start == origStart && c.Duration == origDuration && Math.Abs(c.Speed - origSpeed) < 1e-9);
+        Check("CanRemoveAttributes is false after full remove", !TimelineEditor.Timeline.CanRemoveAttributes());
+
+        // Undo restores everything removed by the full remove in one step
+        TimelineEditor.History.Undo();
+        Check("undo restores Opacity", c.Effects?.Has(EffectRegistry.Opacity.Ref) == true);
+        Check("undo restores SharedTransform", ReferenceEquals(c.SharedTransform, group));
+        Check("undo restores TemplateClipId", c.TemplateClipId == f.A.Id);
+        Check("undo restores Color", c.Color == LabelColor.Orange);
+        Check("undo restores FxEnabled", !c.FxEnabled);
+        Check("undo restores IsEnabled", !c.IsEnabled);
+        Check("undo restores IsViewLocked", c.IsViewLocked);
+
+        // Redo removes them again
+        TimelineEditor.History.Redo();
+        Check("redo clears effects again", c.Effects == null && c.SharedTransform == null && c.Color == null && !c.IsViewLocked);
+
+        // Locked track clips are untouched
+        TimelineEditor.History.Undo();
+        c.Track.IsLocked = true;
+        Check("CanRemoveAttributes ignores locked track clip", !TimelineEditor.Timeline.CanRemoveAttributes());
+        TimelineEditor.Timeline.RemoveAttributes();
+        Check("RemoveAttributes skips locked track clip", c.Effects?.Has(EffectRegistry.Opacity.Ref) == true && c.Color == LabelColor.Orange);
+        c.Track.IsLocked = false;
+
         TimelineEditor.History.ClearAll();
     }
 }

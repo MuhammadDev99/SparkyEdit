@@ -73,6 +73,7 @@ public enum ShortcutAction
     // Markers & View
     AddMarker,
     ToggleSnapping,
+    ToggleSelectionFollowsPlayhead,
     ToggleSelectType,
     ZoomIn,
     ZoomOut,

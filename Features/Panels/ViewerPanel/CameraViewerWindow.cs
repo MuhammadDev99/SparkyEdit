@@ -149,6 +149,7 @@ public sealed partial class CameraViewerWindow : Border
     private TransformSpace _transformSpace = TransformSpace.Global;
     private readonly ViewerToggle _snapToggle;             // the magnet
     private bool _snapping = true;
+    private bool _safeGuides;
     private bool _overlayShown;                        // the renderer holds an overlay
     private int _overlayFingerprint;                   // what that overlay shows (skip uploading the same thing again)
     private readonly List<OverlayQuad> _overlayQuads = new();
@@ -2178,6 +2179,11 @@ public sealed partial class CameraViewerWindow : Border
                 TransformSpace = TransformSpace == TransformSpace.Global ? TransformSpace.Local : TransformSpace.Global;
                 break;
             case ViewerHudButton.Snap: Snapping = !Snapping; break;
+            case ViewerHudButton.SafeGuides:
+                _safeGuides = !_safeGuides;
+                if (_surface != null)
+                    ApplyGizmo(_surface, _gizmos);
+                break;
             case ViewerHudButton.Fit: ResetView(); break;
         }
         _hudKey = string.Empty; // draw the buttons again right away
@@ -2187,7 +2193,7 @@ public sealed partial class CameraViewerWindow : Border
     private void UpdateHud(VideoSurface surface)
     {
         float scale = surface.PixelScale > 0f ? surface.PixelScale : 1f;
-        ViewerHudState state = new(_controls, _pivot == TransformPivotPoint.BoundingBoxCenter, _transformSpace == TransformSpace.Local, _snapping, _hudHover, _pathMode, _pathRound, _pathEdit, ViewerGizmo.ViewZoom != 1.0 || ViewerGizmo.ViewPanX != 0.0 || ViewerGizmo.ViewPanY != 0.0, _particleMode, _emitters.Count > 0 ? (int)_emitters[0].Look.Shape : -1, _maskMode, _masks.Count > 0 ? _masks[0].Mode : -1, _trackMode, _hudMore, (int)(surface.PixelSize.Height / scale), SparkyEdit.SceneViewerPanel.HudTheme.Opacity(_hudOver || _hudMore), Group: GroupHudState(), PivotTarget: PivotTargetHudState());
+        ViewerHudState state = new(_controls, _pivot == TransformPivotPoint.BoundingBoxCenter, _transformSpace == TransformSpace.Local, _snapping, _hudHover, _pathMode, _pathRound, _pathEdit, ViewerGizmo.ViewZoom != 1.0 || ViewerGizmo.ViewPanX != 0.0 || ViewerGizmo.ViewPanY != 0.0, _particleMode, _emitters.Count > 0 ? (int)_emitters[0].Look.Shape : -1, _maskMode, _masks.Count > 0 ? _masks[0].Mode : -1, _trackMode, _hudMore, (int)(surface.PixelSize.Height / scale), SparkyEdit.SceneViewerPanel.HudTheme.Opacity(_hudOver || _hudMore), Group: GroupHudState(), PivotTarget: PivotTargetHudState(), SafeGuides: _safeGuides);
         string key = state.Key + "|" + scale + "|" + ThemeColors.IsLight;
         bool changed = false;
         if (key != _hudKey)
@@ -2342,7 +2348,19 @@ public sealed partial class CameraViewerWindow : Border
             {
                 // Edit group mode: one box around every member of the selected group (axis aligned: the group's own turn is not the box's), with the group's pivot
                 SharedTransformAsset? groupMode = GroupModeAsset;
-                IReadOnlySet<int>? only = _drag?.ClipIds ?? (groupMode != null ? GroupMemberIds(groupMode) : null);
+                IReadOnlySet<int>? only = _drag?.ClipIds;
+                if (only == null && SessionManager.Instance.Current is MarqueeDragSession { PreviewSelection: { } preview } marquee
+                    && ReferenceEquals(marquee.Timeline, TimelineContext.Instance.ActiveTimeline))
+                {
+                    var previewIds = new HashSet<int>(preview.Count);
+                    for (int i = 0; i < preview.Count; i++)
+                        previewIds.Add(preview[i].Id);
+                    only = previewIds;
+                }
+                else if (only == null && groupMode != null)
+                {
+                    only = GroupMemberIds(groupMode);
+                }
                 next = ViewerGizmo.FindAll(scene, width, height, only, groupMode != null ? TransformPivotPoint.IndividualOrigins : _pivot, _transformSpace, _boxMemory, scrub);
                 if (groupMode != null)
                     AttachGroupPivot(next, groupMode, scene.Frame);
@@ -2447,8 +2465,28 @@ public sealed partial class CameraViewerWindow : Border
             : [];
         bool brushShown = RotoBrushActive && (_pointer != null || brushStrokes.Count > 0 || (_rotoBrushDragging && _rotoBrushUvs.Count > 0));
         bool keyBrushShown = KeyBrushActive;
-        bool has = next.Count > 0 || marquee || _guides.Count > 0 || pathShown || _emitters.Count > 0 || _masks.Count > 0 || _tracks.Count > 0 || brushShown || keyBrushShown;
+        bool safeGuidesShown = false;
+        double sLeft = 0, sTop = 0, sW = 0, sH = 0;
+        if (_safeGuides && _scene is { CanvasWidth: > 0, CanvasHeight: > 0 } safeScene)
+        {
+            (int sw, int sh) = surface.PixelSize;
+            if (sw > 0 && sh > 0)
+            {
+                (sLeft, sTop, sW, sH) = ViewerGizmo.Letterbox(sw, sh, safeScene.CanvasWidth, safeScene.CanvasHeight);
+                safeGuidesShown = true;
+            }
+        }
+        bool has = next.Count > 0 || marquee || _guides.Count > 0 || pathShown || _emitters.Count > 0 || _masks.Count > 0 || _tracks.Count > 0 || brushShown || keyBrushShown || safeGuidesShown;
         HashCode fp = new();
+        fp.Add(safeGuidesShown);
+        if (safeGuidesShown)
+        {
+            fp.Add((int)Math.Round(sLeft));
+            fp.Add((int)Math.Round(sTop));
+            fp.Add((int)Math.Round(sW));
+            fp.Add((int)Math.Round(sH));
+            fp.Add((int)MathF.Round(surface.PixelScale * 100f));
+        }
         foreach (ViewerGizmo g in next)
         {
             bool isActive = ReferenceEquals(g, active);
@@ -2496,6 +2534,8 @@ public sealed partial class CameraViewerWindow : Border
         _overlayFingerprint = fingerprint;
 
         _overlayQuads.Clear();
+        if (safeGuidesShown)
+            ViewerGizmo.AppendSafeGuides(_overlayQuads, (float)sLeft, (float)sTop, (float)sW, (float)sH, surface.PixelScale);
         foreach (ViewerGizmo g in next)
         {
             bool isActive = ReferenceEquals(g, active);
@@ -5004,7 +5044,7 @@ public sealed partial class CameraViewerWindow : Border
         return false;
     }
 
-    /// <summary>The surface's right / middle button. A right click cancels a running G / S / R (and does not open the frame menu); otherwise the normal handling.</summary>
+    /// <summary>The surface's right / middle button. A right click cancels a running G / S / R or deselects selected clips (and does not open the frame menu); otherwise the normal handling.</summary>
     private void OnSurfaceButtonModal(int button, bool down, SurfacePointer pointer)
     {
         if (button == 1)
@@ -5014,6 +5054,13 @@ public sealed partial class CameraViewerWindow : Border
                 if (_modalKind != ScreenElementControlType.None)
                 {
                     EndModal(false, pointer);
+                    _swallowRightUp = true;
+                    return;
+                }
+                if (_drag == null && _pick == null && _pathGrab == null && _pathBand == null && _maskDrag == null && _emitterDrag == null
+                    && TimelineEditor.Clips.GetSelected().Count > 0)
+                {
+                    DeselectInViewport();
                     _swallowRightUp = true;
                     return;
                 }

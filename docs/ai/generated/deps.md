@@ -4,20 +4,20 @@
 
 ## Most depended-on modules
 
-- `Features/Panels/TimelinePanel`: 878 references
-- `Features/Panels/AssetPanel`: 594 references
+- `Features/Panels/TimelinePanel`: 888 references
+- `Features/Panels/AssetPanel`: 619 references
 - `PlaybackPipeline/SceneComposition`: 301 references
 - `Features/Panels/EffectsPanel`: 160 references
 - `Features/Panels/RotoPanel`: 126 references
-- `Features/Tracking`: 83 references
+- `Features/Tracking`: 88 references
 - `PlaybackPipeline/GpuRendering`: 72 references
 - `Features/Shared`: 70 references
-- `Dev/SelfTests`: 68 references
+- `Dev/SelfTests`: 69 references
 - `Features/Paths`: 68 references
 - `Features/Panels/EffectControlsPanel`: 65 references
+- `PlaybackPipeline/AudioOutput`: 65 references
 - `PlaybackPipeline/FrameScheduling`: 63 references
-- `PlaybackPipeline/AudioOutput`: 62 references
-- `Features/Panels/ViewerPanel`: 60 references
+- `Features/Panels/ViewerPanel`: 62 references
 - `PlaybackPipeline/VideoAndImageDecoding`: 60 references
 
 ## Per module: what it uses
@@ -27,7 +27,7 @@
 - `Dev/DevPanel` -> `Features/Panels/TimelinePanel` (6), `PlaybackPipeline/VideoAndImageDecoding` (3), `Features/Mcp` (2)
 - `Dev/Logger` -> `Features/Panels/TimelinePanel` (2), `Features/Panels/EffectsPanel` (2)
 - `Dev/SelfTests` -> `Features/Paths` (56), `Features/Panels/TimelinePanel` (50), `Features/Panels/AssetPanel` (38), `PlaybackPipeline/SceneComposition` (37), `Features/Panels/EffectsPanel` (26), `Features/Panels/ScriptPanel` (14), `Features/Mcp` (14), `PlaybackPipeline/FrameScheduling` (12), `PlaybackPipeline/AudioOutput` (10), `PlaybackPipeline/VideoAndImageDecoding` (8)
-- `Features/Mcp` -> `Features/Panels/TimelinePanel` (116), `Features/Panels/AssetPanel` (39), `Features/Panels/ScriptPanel` (33), `PlaybackPipeline/SceneComposition` (23), `Features/Panels/EffectsPanel` (14), `Features/Panels/ViewerPanel` (8), `PlaybackPipeline/AudioOutput` (6), `Features/Panels/EffectControlsPanel` (6), `PlaybackPipeline/GpuRendering` (4), `PlaybackPipeline/FrameScheduling` (4)
+- `Features/Mcp` -> `Features/Panels/TimelinePanel` (122), `Features/Panels/AssetPanel` (39), `Features/Panels/ScriptPanel` (33), `PlaybackPipeline/SceneComposition` (23), `Features/Panels/EffectsPanel` (14), `Features/Panels/ViewerPanel` (8), `PlaybackPipeline/AudioOutput` (6), `Features/Panels/EffectControlsPanel` (6), `PlaybackPipeline/GpuRendering` (4), `PlaybackPipeline/FrameScheduling` (4)
 - `Features/Panels/AiModels` -> `Features/Panels/RecordPanel` (2)
 - `Features/Panels/AssetPanel` -> `Features/Panels/TimelinePanel` (89), `Features/Panels/RotoPanel` (19), `PlaybackPipeline/SceneComposition` (18), `Features/Tracking` (9), `Features/Panels/TrackPanel` (9), `Features/Panels/DepthPanel` (9), `Features/Panels/TranscribePanel` (5), `PlaybackPipeline/GpuRendering` (3), `PlaybackPipeline/VideoAndImageDecoding` (2), `PlaybackPipeline/AudioOutput` (2)
 - `Features/Panels/CustomElementsPanel` -> `Features/Panels/AssetPanel` (6), `Features/Panels/TimelinePanel` (1)
@@ -45,7 +45,7 @@
 - `Features/Panels/SilencePanel` -> `Features/Panels/TimelinePanel` (14), `PlaybackPipeline/AudioOutput` (4), `Features/Panels/AiModels` (4), `Features/Shared` (2), `Features/Panels/TtsPanel` (2), `Features/Panels/TranscribePanel` (2), `Features/Panels/RecordPanel` (2), `Features/Panels/AssetPanel` (2)
 - `Features/Panels/SlowMoPanel` -> `Features/Panels/TimelinePanel` (12), `Features/Panels/TtsPanel` (6), `Features/Panels/DepthPanel` (4), `Features/Panels/AiModels` (4), `Features/Shared` (2), `Features/Panels/RecordPanel` (2)
 - `Features/Panels/TextEffectsPanel` -> `Features/Panels/TimelinePanel` (10), `Features/Panels/AssetPanel` (6), `Features/Shared` (3), `Features/Panels/TransitionsPanel` (1)
-- `Features/Panels/TimelinePanel` -> `Features/Panels/AssetPanel` (162), `Features/Panels/EffectsPanel` (37), `PlaybackPipeline/SceneComposition` (33), `Features/Shared` (13), `Features/Panels/TextEffectsPanel` (11), `Features/Panels/RotoPanel` (10), `Features/Tracking` (8), `Features/Panels/EffectControlsPanel` (8), `PlaybackPipeline/AudioOutput` (7), `Features/Panels/TransitionsPanel` (6)
+- `Features/Panels/TimelinePanel` -> `Features/Panels/AssetPanel` (184), `Features/Panels/EffectsPanel` (37), `PlaybackPipeline/SceneComposition` (33), `Features/Shared` (13), `Features/Panels/TextEffectsPanel` (11), `Features/Panels/RotoPanel` (10), `Features/Tracking` (9), `PlaybackPipeline/AudioOutput` (8), `Features/Panels/EffectControlsPanel` (8), `Features/Panels/TransitionsPanel` (6)
 - `Features/Panels/TrackPanel` -> `Features/Panels/TimelinePanel` (16), `Features/Tracking` (10), `Features/Panels/RecordPanel` (4), `Features/Panels/AssetPanel` (3), `Features/Panels/TransitionControlsPanel` (2)
 - `Features/Panels/TranscribePanel` -> `Features/Panels/TimelinePanel` (20), `Features/Panels/AssetPanel` (11), `Features/Panels/TtsPanel` (10), `Features/Shared` (4), `Features/Panels/RecordPanel` (4), `Features/Panels/AiModels` (4), `PlaybackPipeline/AudioOutput` (2), `Features/Panels/EffectControlsPanel` (2)
 - `Features/Panels/TransitionControlsPanel` -> `Features/Panels/TimelinePanel` (10), `Features/Panels/AssetPanel` (8), `Features/Panels/TransitionsPanel` (6), `Features/Shared` (2), `Features/Panels/EffectControlsPanel` (2)
@@ -56,13 +56,13 @@
 - `Features/Panels/WebImagesPanel` -> `Features/Panels/AssetPanel` (6), `Features/Panels/TtsPanel` (2), `Features/Panels/TimelinePanel` (2)
 - `Features/Paths` -> `Features/Panels/TimelinePanel` (24), `PlaybackPipeline/SceneComposition` (12), `PlaybackPipeline/GpuRendering` (4)
 - `Features/Shared` -> `Features/Panels/AssetPanel` (45), `Features/Panels/TimelinePanel` (34), `Features/Tracking` (23), `Features/Panels/TransitionsPanel` (16), `Features/Panels/RotoPanel` (14), `Features/Panels/TransitionControlsPanel` (7), `Features/Panels/EffectsPanel` (6), `Dev/Perf` (4), `PlaybackPipeline/SceneComposition` (3), `Features/Panels/EffectControlsPanel` (3)
-- `Features/Tracking` -> `Features/Panels/TimelinePanel` (39), `Features/Panels/AssetPanel` (15), `PlaybackPipeline/SceneComposition` (9), `PlaybackPipeline/FrameScheduling` (8), `PlaybackPipeline/VideoAndImageDecoding` (2)
-- `Features/Windows` -> `Features/Panels/TimelinePanel` (36), `Features/Panels/AssetPanel` (34), `PlaybackPipeline/AudioOutput` (8), `Features/Panels/ViewerPanel` (6), `Features/Panels/EffectControlsPanel` (6), `PlaybackPipeline/SceneComposition` (2), `PlaybackPipeline/GpuRendering` (2), `PlaybackPipeline/FrameScheduling` (2), `Features/Panels/RecordPanel` (2)
+- `Features/Tracking` -> `Features/Panels/TimelinePanel` (39), `Features/Panels/AssetPanel` (18), `PlaybackPipeline/SceneComposition` (9), `PlaybackPipeline/FrameScheduling` (8), `PlaybackPipeline/VideoAndImageDecoding` (2)
+- `Features/Windows` -> `Features/Panels/TimelinePanel` (40), `Features/Panels/AssetPanel` (34), `PlaybackPipeline/AudioOutput` (10), `Features/Panels/ViewerPanel` (6), `Features/Panels/EffectControlsPanel` (6), `PlaybackPipeline/SceneComposition` (2), `PlaybackPipeline/GpuRendering` (2), `PlaybackPipeline/FrameScheduling` (2), `Features/Panels/RecordPanel` (2)
 - `PlaybackPipeline/AudioOutput` -> `PlaybackPipeline/SceneComposition` (17), `Features/Panels/TimelinePanel` (12), `Features/Panels/AssetPanel` (6), `PlaybackPipeline/FrameScheduling` (2), `Features/Panels/TransitionsPanel` (2), `Features/Panels/EffectsPanel` (2)
 - `PlaybackPipeline/FrameScheduling` -> `Features/Panels/AssetPanel` (23), `PlaybackPipeline/SceneComposition` (22), `Features/Panels/TimelinePanel` (17), `Features/Panels/DepthPanel` (10), `PlaybackPipeline/VideoAndImageDecoding` (9), `PlaybackPipeline/GpuRendering` (8), `Features/Panels/ViewerPanel` (6), `Features/Panels/TransitionsPanel` (2), `Features/Panels/TransitionControlsPanel` (2), `Features/Panels/SlowMoPanel` (2)
 - `PlaybackPipeline/GpuRendering` -> `PlaybackPipeline/SceneComposition` (24), `Features/Panels/AssetPanel` (10), `PlaybackPipeline/VideoAndImageDecoding` (6), `Features/Panels/EffectsPanel` (6), `PlaybackPipeline/FrameScheduling` (4), `Features/Panels/TransitionsPanel` (4), `Features/Mcp` (3), `Features/Panels/TimelinePanel` (2), `Features/Panels/RotoPanel` (1)
 - `PlaybackPipeline/Physics` -> `Features/Panels/TimelinePanel` (5), `PlaybackPipeline/SceneComposition` (2), `Features/Panels/EffectsPanel` (2), `Features/Panels/AssetPanel` (2), `Features/Tracking` (1)
-- `PlaybackPipeline/SceneComposition` -> `Features/Panels/TimelinePanel` (23), `Features/Panels/AssetPanel` (20), `Features/Panels/EffectsPanel` (14), `Features/Panels/RotoPanel` (12), `Features/Tracking` (7), `PlaybackPipeline/FrameScheduling` (6), `Features/Paths` (4), `PlaybackPipeline/VideoAndImageDecoding` (2), `PlaybackPipeline/Physics` (2), `PlaybackPipeline/AudioOutput` (2)
+- `PlaybackPipeline/SceneComposition` -> `Features/Panels/TimelinePanel` (23), `Features/Panels/AssetPanel` (20), `Features/Panels/EffectsPanel` (14), `Features/Panels/RotoPanel` (12), `Features/Tracking` (9), `PlaybackPipeline/FrameScheduling` (6), `Features/Paths` (4), `PlaybackPipeline/VideoAndImageDecoding` (2), `PlaybackPipeline/Physics` (2), `PlaybackPipeline/AudioOutput` (2)
 - `PlaybackPipeline/VideoAndImageDecoding` -> `Features/Panels/AssetPanel` (7), `PlaybackPipeline/SceneComposition` (6), `PlaybackPipeline/GpuRendering` (4), `PlaybackPipeline/FrameScheduling` (2), `Dev/Perf` (2)
 
 ## Namespace -> module (namespaces owned by one module)
@@ -121,5 +121,5 @@
 
 - `SparkyEdit`: `(root)` (6), `Features/Shared` (6), `Dev/Logger` (5), `Blueprint` (3), `Features/Panels/TimelinePanel` (2), `Dev` (1)
 - `SparkyEdit.Dev`: `Dev/DevPanel` (7), `Dev` (2)
-- `SparkyEdit.Features`: `Features/Shared` (67), `Features/Windows` (43), `Features/Panels/FontsPanel` (4), `Dev/Logger` (1)
+- `SparkyEdit.Features`: `Features/Shared` (67), `Features/Windows` (44), `Features/Panels/FontsPanel` (4), `Dev/Logger` (1)
 - `SparkyEdit.Themes`: `(root)` (1), `Features/Shared` (1)

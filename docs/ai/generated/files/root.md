@@ -1,7 +1,7 @@
 # (root) (generated file list)
 
 ## ./
-- `App.cs` (74) App : Application
+- `App.cs` (76) App : Application
 - `AppIcon.cs` (78) AppIcon - The SparkyEdit icon (Assets\SparkyEdit.ico, embedded as "SparkyEdit.AppIcon.ico").
 - `BuildDlls.py` (481) _is_virtiofs, sync_native_src, cmake_exe, fail, run, find_ffmpeg_dir - BuildDlls.py - builds SparkyEdit's native DLLs from Native\\ and copies them into lib\\.
 - `Config.cs` (19) Config

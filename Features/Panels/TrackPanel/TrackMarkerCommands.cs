@@ -21,15 +21,42 @@ internal static class TrackMarkerCommands
     /// <summary>A question is on screen (only one at a time).</summary>
     public static bool Confirming => _confirming;
 
-    /// <summary>The first selected video clip, or null.</summary>
+    /// <summary>The selected video clip under the playhead when several are selected, else the first selected video clip, or null.</summary>
     public static TlClip? SelectedVideo()
     {
+        int playhead = EffectCommands.Instance.PlayheadFrame;
+        TlClip? first = null;
         foreach (TlClip c in EffectCommands.Instance.GetTargets())
         {
-            if (c.Type == ClipType.Video)
+            if (c.Type != ClipType.Video)
+                continue;
+            first ??= c;
+            if (c.Start <= playhead && playhead < c.Start + c.Duration)
                 return c;
         }
-        return null;
+        return first;
+    }
+
+    /// <summary>All selected video clips that play the same video asset as <paramref name="primary"/>.</summary>
+    public static List<TlClip> SelectedVideosOfSameSource(TlClip primary)
+    {
+        var result = new List<TlClip>();
+        if (primary.Asset == null)
+        {
+            result.Add(primary);
+            return result;
+        }
+        int id = primary.Asset.Id;
+        foreach (TlClip c in EffectCommands.Instance.GetTargets())
+        {
+            if (c.Type != ClipType.Video || c.Asset == null)
+                continue;
+            if (ReferenceEquals(c.Asset, primary.Asset) || (id > 0 && c.Asset.Id == id))
+                result.Add(c);
+        }
+        if (result.Count == 0)
+            result.Add(primary);
+        return result;
     }
 
     /// <summary>

@@ -50,6 +50,15 @@ bool SRRenderer::EnsureBlurWork(BlurWork& w, int srcW, int srcH, int levels)
         b.Release();
     w.ResultSrb.Release();
     w.ResultCb.Release();
+    w.ResultKey = nullptr;
+    w.MaskCompSrb.Release();
+    w.MaskCompTexA = nullptr;
+    w.MaskCompTexB = nullptr;
+    if (w.SrcW != srcW || w.SrcH != srcH)
+    {
+        w.MaskSrc.Release();
+        w.MaskOut.Release();
+    }
     w.Levels = -1;
 
     auto makeTex = [&](int tw, int th, const char* name, RefCntAutoPtr<ITexture>& out) -> bool {
@@ -106,12 +115,12 @@ bool SRRenderer::EnsureBlurWork(BlurWork& w, int srcW, int srcH, int levels)
     return true;
 }
 
-// What a blurred picture is finally drawn with: g_TexA = the blurred picture, Constants = cb (the slot's own buffer, or the adjustment constants: the draw writes its constants there like any layer).
-IShaderResourceBinding* SRRenderer::BlurResultSrbFor(BlurWork& w, IBuffer* cb)
+// What a blurred picture is finally drawn with: g_TexA = tex (P[0] or MaskOut), Constants = cb (the slot's own buffer, or the adjustment constants: the draw writes its constants there like any layer).
+IShaderResourceBinding* SRRenderer::BlurResultSrbFor(BlurWork& w, ITexture* tex, IBuffer* cb)
 {
-    if (!cb || !w.P[0])
+    if (!cb || !tex)
         return nullptr;
-    if (w.ResultSrb && w.ResultCb.RawPtr() == cb)
+    if (w.ResultSrb && w.ResultCb.RawPtr() == cb && w.ResultKey == tex)
         return w.ResultSrb.RawPtr();
 
     w.ResultSrb.Release();
@@ -123,12 +132,13 @@ IShaderResourceBinding* SRRenderer::BlurResultSrbFor(BlurWork& w, IBuffer* cb)
         if (IShaderResourceVariable* v = w.ResultSrb->GetVariableByName(stage, name))
             v->Set(obj);
     };
-    bind(SHADER_TYPE_PIXEL, "g_TexA", w.P[0]->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
+    bind(SHADER_TYPE_PIXEL, "g_TexA", tex->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
     bind(SHADER_TYPE_PIXEL, "g_TexB", dummy);
     bind(SHADER_TYPE_PIXEL, "g_TexC", dummy);
     bind(SHADER_TYPE_VERTEX, "Constants", cb);
     bind(SHADER_TYPE_PIXEL, "Constants", cb);
-    w.ResultCb = cb;
+    w.ResultCb  = cb;
+    w.ResultKey = tex;
     return w.ResultSrb.RawPtr();
 }
 
@@ -220,7 +230,7 @@ bool SRRenderer::BlurPicture(BlurWork& w, IShaderResourceBinding* srcSrb, IBuffe
 // The result covers the SAME extent as the input (picture + the same room), reduced 2^k times. Edges: "repeat" repeats the border pixels of the texture the node blurs, "not repeat" leaves taps outside it out.
 // On a layer that has room (a pad effect somewhere in the chain) the texture's border is the border of the ROOM, which holds what the effects before the blur put there (transparent black where nothing did).
 // true  = ran (out.Srb) or radius ~0 (out.Idle: nothing drawn, the input goes on unchanged);   false = could not run (out.Why): the caller skips what it cannot run and says so (named in the report).
-bool SRRenderer::RunHostBlurPass(const DrawCmd& d, int fx, IShaderResourceBinding* inSrb, IBuffer* cb, float inLayout, float inHd, float alpha, int curW, int curH, float inRoomX, HostBlurResult& out)
+bool SRRenderer::RunHostBlurPass(const DrawCmd& d, int fx, IShaderResourceBinding* inSrb, ITexture* inTex, IBuffer* cb, float inLayout, float inHd, float alpha, int curW, int curH, float inRoomX, float inRoomY, HostBlurResult& out)
 {
     out = HostBlurResult{};
     if (fx < 0 || fx >= kMaxFx)
@@ -248,21 +258,123 @@ bool SRRenderer::RunHostBlurPass(const DrawCmd& d, int fx, IShaderResourceBindin
         HostBlurWorks.resize((size_t)HostBlurUsed + 1);
     BlurWork&   w        = HostBlurWorks[(size_t)HostBlurUsed];
     const float pictureW = (float)curW / (1.f + 2.f * std::max(inRoomX, 0.f));
+
+    auto ensureFullTex = [&](RefCntAutoPtr<ITexture>& tex, const char* name) -> bool {
+        if (tex && (int)tex->GetDesc().Width == curW && (int)tex->GetDesc().Height == curH)
+            return true;
+        tex.Release();
+        TextureDesc td;
+        td.Name              = name;
+        td.Type              = RESOURCE_DIM_TEX_2D;
+        td.Width             = (Uint32)curW;
+        td.Height            = (Uint32)curH;
+        td.MipLevels         = 1;
+        td.Format            = TEX_FORMAT_RGBA16_FLOAT;
+        td.BindFlags         = BIND_SHADER_RESOURCE | BIND_RENDER_TARGET;
+        td.Usage             = USAGE_DEFAULT;
+        td.ClearValue.Format = td.Format;
+        Device->CreateTexture(td, nullptr, &tex);
+        return tex != nullptr;
+    };
+
+    const bool hasMask = d.FxMasks != nullptr && d.FxMasks->M[fx][0] > 0.5f;
+    ITexture*  origTex = nullptr;
+    if (hasMask)
+    {
+        if (inLayout < -0.5f && inTex != nullptr)
+        {
+            origTex = inTex;
+        }
+        else
+        {
+            if (!ensureFullTex(w.MaskSrc, "Sparky blur mask source"))
+            {
+                out.Why = "the blur mask source texture could not be created";
+                return false;
+            }
+            const float noP[4] = {0.f, 0.f, 0.f, 0.f};
+            const float p1[4]  = {(float)curW, (float)curH, (float)curW, (float)curH};
+            BlurRun(BlurConvertPso, inSrb, cb, w.MaskSrc.RawPtr(), curW, curH, inLayout, inHd, alpha, noP, p1);
+            origTex = w.MaskSrc.RawPtr();
+        }
+    }
+
     if (!BlurPicture(w, inSrb, cb, curW, curH, inLayout, inHd, alpha, radiusPct, d.FxParams[fx][1] > 0.5f, pictureW))
     {
         out.Why = "the blur textures could not be created";
         return false;
     }
     ++HostBlurUsed;
-    IShaderResourceBinding* r = BlurResultSrbFor(w, cb);
-    if (!r || !w.P[0])
+
+    ITexture* resultTex = w.P[0].RawPtr();
+    if (hasMask && origTex && w.P[0] && w.Cb)
+    {
+        if (!ensureFullTex(w.MaskOut, "Sparky blur mask output"))
+        {
+            out.Why = "the blur mask output texture could not be created";
+            return false;
+        }
+        if (!w.MaskCompSrb || w.MaskCompTexA != origTex || w.MaskCompTexB != w.P[0].RawPtr())
+        {
+            w.MaskCompSrb.Release();
+            CreateLayerSrb(Pso.RawPtr(), w.MaskCompSrb);
+            if (!w.MaskCompSrb)
+            {
+                out.Why = "the blur mask composite binding could not be created";
+                return false;
+            }
+            ITextureView* dummy = Dummy->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+            auto bind = [&](SHADER_TYPE stage, const char* name, IDeviceObject* obj) {
+                if (IShaderResourceVariable* v = w.MaskCompSrb->GetVariableByName(stage, name))
+                    v->Set(obj);
+            };
+            bind(SHADER_TYPE_PIXEL, "g_TexA", origTex->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
+            bind(SHADER_TYPE_PIXEL, "g_TexB", w.P[0]->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
+            bind(SHADER_TYPE_PIXEL, "g_TexC", dummy);
+            bind(SHADER_TYPE_VERTEX, "Constants", w.Cb.RawPtr());
+            bind(SHADER_TYPE_PIXEL, "Constants", w.Cb.RawPtr());
+            w.MaskCompTexA = origTex;
+            w.MaskCompTexB = w.P[0].RawPtr();
+        }
+
+        const Mat4    ortho = Scale(2.f, 2.f, 1.f);
+        ITextureView* rtv   = w.MaskOut->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
+        Ctx->SetRenderTargets(1, &rtv, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        Viewport vp;
+        vp.TopLeftX = 0.f;
+        vp.TopLeftY = 0.f;
+        vp.Width    = (float)curW;
+        vp.Height   = (float)curH;
+        Ctx->SetViewports(1, &vp, (Uint32)curW, (Uint32)curH);
+        {
+            MapHelper<Consts> map(Ctx, w.Cb.RawPtr(), MAP_WRITE, MAP_FLAG_DISCARD);
+            Consts*           c = map.operator->();
+            std::memset(c, 0, sizeof(Consts));
+            std::memcpy(c->Mvp, ortho.m, sizeof(c->Mvp));
+            c->FxIn[1] = d.FxAspect;
+            c->FxIn[2] = inRoomX;
+            c->FxIn[3] = inRoomY;
+            for (int f = 0; f < kMaskFloats; ++f)
+                c->FxM[0][f] = d.FxMasks->M[fx][f];
+            std::memcpy(c->FxPts, d.FxMasks->Pts, (size_t)std::min(d.FxMasks->PointCount, kMaskPoolPoints) * 2 * sizeof(float));
+        }
+        Ctx->SetPipelineState(BlurMaskCompositePso);
+        Ctx->CommitShaderResources(w.MaskCompSrb, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        DrawAttribs da;
+        da.NumVertices = 6;
+        Ctx->Draw(da);
+        resultTex = w.MaskOut.RawPtr();
+    }
+
+    IShaderResourceBinding* r = BlurResultSrbFor(w, resultTex, cb);
+    if (!r || !resultTex)
     {
         out.Why = "the blur result could not be bound";
         return false;
     }
-    const TextureDesc& td = w.P[0]->GetDesc();
+    const TextureDesc& td = resultTex->GetDesc();
     out.Srb               = r;
-    out.Tex               = w.P[0].RawPtr();
+    out.Tex               = resultTex;
     out.W                 = (int)td.Width;
     out.H                 = (int)td.Height;
     return true;
@@ -293,6 +405,10 @@ uint64_t SRRenderer::HostBlurBytes() const
             if (t)
                 b += (uint64_t)t->GetDesc().Width * (uint64_t)t->GetDesc().Height * 8ull;
         }
+        if (w.MaskSrc)
+            b += (uint64_t)w.MaskSrc->GetDesc().Width * (uint64_t)w.MaskSrc->GetDesc().Height * 8ull;
+        if (w.MaskOut)
+            b += (uint64_t)w.MaskOut->GetDesc().Width * (uint64_t)w.MaskOut->GetDesc().Height * 8ull;
     }
     return b;
 }

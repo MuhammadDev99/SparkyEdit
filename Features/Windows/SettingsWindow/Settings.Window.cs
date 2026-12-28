@@ -299,6 +299,22 @@ public sealed partial class SettingsWindow : ISettingsWindowOperations, ISinglet
 
         timelinePage.Children.Add(
             Setting(
+                "Audio loudness",
+                "Reflect clip volume in waveform height and brightness, with a draggable volume line.",
+                MakeChoice<AudioLoudnessLookPreference>(
+                    refreshers,
+                    [
+                        (AudioLoudnessLookPreference.Classic, "Classic"),
+                        (AudioLoudnessLookPreference.Loudness, "Loudness"),
+                    ],
+                    () => store.Current.AudioLoudnessLook,
+                    v => store.Update(s => s with { AudioLoudnessLook = v })
+                )
+            )
+        );
+
+        timelinePage.Children.Add(
+            Setting(
                 "Video clips",
                 "Show one frame at the start of the clip, or frames repeated along the whole clip.",
                 MakeChoice<ClipVideoFilmstripLookPrefrence>(
@@ -310,6 +326,14 @@ public sealed partial class SettingsWindow : ISettingsWindowOperations, ISinglet
                     () => store.Current.ClipVideoFilmstripLook,
                     v => store.Update(s => s with { ClipVideoFilmstripLook = v })
                 )
+            )
+        );
+
+        timelinePage.Children.Add(
+            Setting(
+                "Selection follows playhead",
+                "Automatically select the clip under the playhead as you move, scrub, or pause playback. You can also toggle it from the timeline toolbar or with Shift+F.",
+                MakeSelectionFollowsPlayheadSwitch(refreshers, store)
             )
         );
 
@@ -964,6 +988,8 @@ public sealed partial class SettingsWindow : ISettingsWindowOperations, ISinglet
                 return;
             bool on = enabled.IsChecked == true;
             store.Update(s => s with { SendCrashReports = on });
+            if (on)
+                _ = System.Threading.Tasks.Task.Run(() => CrashReportService.Instance.FlushPendingAsync());
         };
 
         refreshers.Add(Refresh);
@@ -1138,6 +1164,32 @@ public sealed partial class SettingsWindow : ISettingsWindowOperations, ISinglet
                 return;
             bool on = enabled.IsChecked == true;
             store.Update(s => s with { ShowViewportPerformance = on });
+        };
+
+        refreshers.Add(Refresh);
+        Refresh();
+        return enabled;
+    }
+
+    /// <summary>"Selection follows playhead" switch on the Timeline page. Writes straight to the store.</summary>
+    private static Control MakeSelectionFollowsPlayheadSwitch(List<Action> refreshers, ISettingsOperations store)
+    {
+        var enabled = new ToggleRow(Loc.T("Automatically select the clip under the playhead"));
+        bool refreshing = false; // setting a control from the store must not write back to the store
+
+        void Refresh()
+        {
+            refreshing = true;
+            enabled.IsChecked = store.Current.SelectionFollowsPlayhead;
+            refreshing = false;
+        }
+
+        enabled.IsCheckedChanged += (_, _) =>
+        {
+            if (refreshing)
+                return;
+            bool on = enabled.IsChecked == true;
+            store.Update(s => s with { SelectionFollowsPlayhead = on });
         };
 
         refreshers.Add(Refresh);

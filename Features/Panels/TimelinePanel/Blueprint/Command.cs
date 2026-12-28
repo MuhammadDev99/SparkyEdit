@@ -16,6 +16,8 @@ public interface IClipCommands
     void Paste();
     bool CanPasteAttributes(); // a clip is on the clipboard
     void PasteAttributes(); // gives the selected clips the effects, on/off switches and colour of the copied clip
+    bool CanRemoveAttributes(); // at least one selected unlocked clip has an effect or non-default look attribute
+    void RemoveAttributes(); // opens the Remove Attributes dialog and clears the chosen attributes from the selected clips
 
     // Navigation
     void GoToNext();
@@ -184,6 +186,7 @@ public interface ITimelineCommands
 
     // Tools & Snapping
     void ToggleSnapping();
+    void ToggleSelectionFollowsPlayhead();
     void ToggleSelectType(); // 'T': marquee mode: clips -> clip edges -> gaps -> cuts
     void SetTool(TimelineTool tool);
 

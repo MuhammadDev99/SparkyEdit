@@ -518,6 +518,8 @@
 - `anaglyph.speffect` 3D Anaglyph Stereoscopic
 - `ascii.hlsl` (76) sparky:frame - ASCII / Matrix: procedural 5x5 bitmap glyph mosaic (Color ASCII, Matrix Rain, Mono Terminal).
 - `ascii.speffect` ASCII / Matrix
+- `auraglow.hlsl` (147) sparky:multipass - Aura Edge Glow: Viral inverted-blur phonk / dark aura CC.
+- `auraglow.speffect` Aura Edge Glow
 - `bevelalpha.hlsl` (41)  - Bevel Alpha: directional 3D bevel highlight & shadow shading on text and alpha edges.
 - `bevelalpha.speffect` Bevel Alpha
 - `blueprintgrid.hlsl` (21) sparky:frame - CAD Technical Blueprint: white-on-blue wireframe edges + drafting grid.
@@ -678,6 +680,8 @@
 - `vhstape.speffect` VHS Tape
 - `vignette.hlsl` (13) sparky:frame - sparky:frame <- marker: on a 3D object / 3D particles this effect sees the object's on-screen bounding rectangle as its picture (uv 0..1), not the whole canvas Vignette: radial darkening towards the corners.
 - `vignette.speffect` Vignette
+- `viralcomic.hlsl` (182) sparky:multipass - Viral Comic HDR: airbrushed painterly smoothing + 2-level local HDR clarity sculpting + glossy S-curve + crisp dark comic ink contours.
+- `viralcomic.speffect` Viral Comic HDR
 - `wireframe.hlsl` (37) sparky:frame - Neon Wireframe Relief: brightness-displaced glowing elevation scanlines.
 - `wireframe.speffect` Neon Wireframe Relief
 - `woodcut.hlsl` (30) sparky:frame - Woodcut Engraving: carved linocut variable-width wavy lines.
@@ -724,6 +728,8 @@
 - `polaroid.speffect` Polaroid Instant Frame
 - `roundcorners.hlsl` (89) sparky:cuts sparky:frame - sparky:cuts <- marker: this effect turns parts of the picture transparent; on a 3D object its depth must not stay in the scene where the picture was cut away (see isoOwnDepthWanted in Native/SceneRenderer/Frame/RenderCan
 - `roundcorners.speffect` Round Corners
+- `zoom.hlsl` (39) sparky:cuts sparky:frame - sparky:cuts sparky:frame Zoom: scales the picture around an adjustable focal offset and configurable edge handling.
+- `zoom.speffect` Zoom
 
 ## Effects/Utility/
 - `clipmask.hlsl` (11) sparky:cuts - sparky:cuts <- marker: this effect turns parts of the picture transparent; on a 3D object its depth must not stay in the scene where the picture was cut away (see isoOwnDepthWanted in Native/SceneRenderer/Frame/RenderCan
@@ -731,3 +737,25 @@
 - `link.speffect` Link
 - `smoothframes.speffect` Smooth Frames
 - `speedramp.speffect` Speed Ramp
+
+## Effects/Viral/
+- `angelglow.hlsl` (112) sparky:multipass - Angel Soft Glow: wide dreamy pastel-white Orton highlight glow + soft-focus + airy lift + champagne/rose tint + subtle glint.
+- `angelglow.speffect` Angel Soft Glow
+- `astralsoul.hlsl` (66) sparky:multipass - Astral Soul Out: rising, expanding translucent glowing ghost echo with subtle animated wave warp.
+- `astralsoul.speffect` Astral Soul Out
+- `cyberpunkcc.hlsl` (101) sparky:multipass - Neon Cyberpunk CC: cyan/indigo shadows + hot magenta highlights + dual-scale Karis neon bloom + glossy contrast.
+- `cyberpunkcc.speffect` Neon Cyberpunk CC
+- `darksigmacc.hlsl` (83) sparky:multipass - Dark Sigma CC: deep crushed obsidian blacks + steel-blue shadows + metallic local clarity + dark vignette.
+- `darksigmacc.speffect` Dark Sigma CC
+- `glitchbeat.hlsl` (55)  - Glitch Beat Strobe: animated block displacement + glowing white/inverted glitch rectangles + RGB split + scan-tears.
+- `glitchbeat.speffect` Glitch Beat Strobe
+- `impactframe.hlsl` (53)  - Manga Impact Frame: high-contrast B&W anime ink + edge accent + polar radial speed lines + invert flash.
+- `impactframe.speffect` Manga Impact Frame
+- `phonkimpact.hlsl` (66)  - Phonk Bass Impact: beat-drop radial zoom punch + chromatic RGB split + 10-tap zoom blur + flash + micro-shake.
+- `phonkimpact.speffect` Phonk Bass Impact
+- `qualitycc.hlsl` (168) sparky:multipass - 4K Quality CC: Viral Topaz/CapCut/AE crisp glossy CC look.
+- `qualitycc.speffect` 4K Quality CC
+- `velocityflash.hlsl` (98) sparky:multipass - Velocity Glow Flash: blown-out white-core highlight bloom + exposure boost + horizontal RGB kick + creamy rolloff.
+- `velocityflash.speffect` Velocity Glow Flash
+- `vhsdreamcore.hlsl` (108) sparky:multipass - VHS Dreamcore: hazy Pro-Mist bloom + blurred horizontal VHS chroma bleed + tracking wobble + scanlines + nostalgic warmth + grain.
+- `vhsdreamcore.speffect` VHS Dreamcore

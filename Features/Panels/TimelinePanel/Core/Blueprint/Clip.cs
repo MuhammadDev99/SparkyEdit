@@ -202,6 +202,7 @@ public interface IClipOperations
 
     void Select(IReadOnlyList<SelectClip> selects);
     void Deselect();
+    bool SelectAtPlayhead(int? frame = null);
     IReadOnlyList<Clip> GetSelected();
 
     IReadOnlyList<Clip> GetAll(Timeline? timeline = null);

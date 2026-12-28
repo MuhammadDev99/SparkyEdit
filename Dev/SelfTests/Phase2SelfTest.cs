@@ -23,6 +23,7 @@ public static class Phase2SelfTest
             TestRoundTrip();
             TestRenameAndRatio();
             TestReopenPlacement();
+            TestReorderTab();
             Console.WriteLine("Phase2SelfTest: all passed");
             return 0;
         }
@@ -148,6 +149,29 @@ public static class Phase2SelfTest
                 Check($"'{name}': '{id}' returns to its place", Shape(back!) == Shape(DockPresets.Create(name).Root));
             }
         }
+    }
+
+    private static void TestReorderTab()
+    {
+        DockNode tabs = DockNode.MakeTabs("a", "a", "b", "c", "d");
+
+        Check("reorder right moves tab", DockTreeOps.ReorderTab(tabs, "a", 2));
+        Check("reorder right order", tabs.Panels.SequenceEqual(["b", "c", "a", "d"]));
+
+        Check("reorder left moves tab", DockTreeOps.ReorderTab(tabs, "a", 0));
+        Check("reorder left order", tabs.Panels.SequenceEqual(["a", "b", "c", "d"]));
+
+        Check("reorder clamps high index", DockTreeOps.ReorderTab(tabs, "a", 99));
+        Check("reorder high order", tabs.Panels.SequenceEqual(["b", "c", "d", "a"]));
+
+        Check("reorder clamps low index", DockTreeOps.ReorderTab(tabs, "a", -5));
+        Check("reorder low order", tabs.Panels.SequenceEqual(["a", "b", "c", "d"]));
+
+        Check("reorder same index is no-op", !DockTreeOps.ReorderTab(tabs, "b", 1));
+        Check("reorder missing panel returns false", !DockTreeOps.ReorderTab(tabs, "missing", 0));
+
+        DockNode split = DockNode.MakeSplit(DockSplitOrientation.Horizontal, 0.5, tabs, DockNode.MakeTabs("x", "x"));
+        Check("reorder on split node returns false", !DockTreeOps.ReorderTab(split, "a", 1));
     }
 
     private static string Shape(DockNode n) => n.IsSplit

@@ -66,6 +66,19 @@ public sealed partial class CameraViewerWindow
             ExportWindow.Instance.Show();
     }
 
+    /// <summary>Copies the current rendered canvas frame into BGRA8888 bytes at project resolution.</summary>
+    public bool TryCopyCurrentFrame(ref byte[]? bgra, out int width, out int height, out string? error)
+    {
+        width = 0;
+        height = 0;
+        if (_surface == null)
+        {
+            error = "The viewer is not ready.";
+            return false;
+        }
+        return _surface.TryCopyCanvas(ref bgra, out width, out height, out error);
+    }
+
     /// <summary>Puts the picture the viewer shows on the clipboard: the project's resolution, no letterbox, no on-screen controls.</summary>
     [SupportedOSPlatform("windows")]
     public void CopyFrameToClipboard(IntPtr owner)

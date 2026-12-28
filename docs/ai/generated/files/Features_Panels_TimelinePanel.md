@@ -1,14 +1,14 @@
 # Features/Panels/TimelinePanel (generated file list)
 
 ## Features/Panels/TimelinePanel/
-- `Timeline.Context.cs` (118) TimelineContext : ISingleton<TimelineContext> - The one place every script in the timeline asks "what context am I working in?": the active tool, what a selection picks, whether snapping is on, and which timeline / view state / canvas everything acts on.
+- `Timeline.Context.cs` (132) TimelineContext : ISingleton<TimelineContext> - The one place every script in the timeline asks "what context am I working in?": the active tool, what a selection picks, whether snapping is on, and which timeline / view state / canvas everything acts on.
 - `Timeline.Panel.Blueprint.axaml` (39)
 - `Timeline.Panel.Blueprint.axaml.cs` (11) TimelinePanelBlueprint : UserControl
 - `TimelinePanel.Tabs.cs` (302) TimelinePanelControl - The tab strip above the timeline.
-- `TimelinePanel.cs` (1531) TimelinePanelControl : UserControl
+- `TimelinePanel.cs` (1673) TimelinePanelControl : UserControl
 
 ## Features/Panels/TimelinePanel/Blueprint/
-- `Command.cs` (208) IClipCommands, ITransitionCommands, IMarkerCommands, ITrackCommands, ITimelineCommands - Clip Commands
+- `Command.cs` (211) IClipCommands, ITransitionCommands, IMarkerCommands, ITrackCommands, ITimelineCommands - Clip Commands
 - `EffectCommand.cs` (127) IEffectCommands - What the Effect Controls panel talks to (the panel never references TimelineEditor).
 - `Hover.cs` (76) ClipHover, TransitionHover, TrackHover, TimelineHover, MarkerHover, GlobalHover - IsPrimary is false when something else (e.g.
 - `MarqueeSelectMode.cs` (10) MarqueeSelectMode - What a marquee drag (and a click on empty space) selects: whole clips, the clip edges (head / tail) inside the band, or the gaps between clips.
@@ -26,11 +26,11 @@
 - `Utils.cs` (19) Utils
 
 ## Features/Panels/TimelinePanel/Core/Blueprint/
-- `Clip.cs` (286) ClipType, ClipSelectType, Clip, ClipLook, SplitClip, SelectClip, +3 more
+- `Clip.cs` (287) ClipType, ClipSelectType, Clip, ClipLook, SplitClip, SelectClip, +3 more
 - `ClipTemplates.cs` (395) ClipTemplates - Resolves and merges live Template clip inheritance.
 - `CornerPin.cs` (83) CornerPin - CORNER PIN: the pin parameters of the Transform effect.
 - `Cut.cs` (67) Cut, ICutOperations - An edit point that can be deleted ("uncut"): the touching clips Left and Right are the two halves of one clip that was split and never moved, slipped, stretched or changed since, so joining them gives back exactly the cl
-- `Effects.cs` (2615) ParamKind : byte, Components : byte, ComponentsInfo, ParamValue, ParamDependency, ParamDef, +16 more - EFFECTS: MODEL (EffectControls blueprint, section 2) - A parameter is ONE unit: one keyframe track, a key holds the whole value.
+- `Effects.cs` (2629) ParamKind : byte, Components : byte, ComponentsInfo, ParamValue, ParamDependency, ParamDef, +16 more - EFFECTS: MODEL (EffectControls blueprint, section 2) - A parameter is ONE unit: one keyframe track, a key holds the whole value.
 - `Gap.cs` (69) Gap, IGapOperations
 - `History.cs` (245) HistoryLimits, ClipData, TransitionData, MarkerData, TextSpansChange, TextContentChange, +8 more - ========================================================================================== HISTORY BLUEPRINT Model: state-delta history.
 - `KeyAggregation.cs` (240) KeyAggregation - LOCAL TIME ONLY clip-local time exists.
@@ -39,7 +39,7 @@
 - `SpeedLink.cs` (198) SpeedLink - A Speed Ramp whose Speed is driven by a Link effect.
 - `SpeedRamp.cs` (620) SpeedRamp - Pure speed-ramp time integration and duration math for the fx.speedramp effect.
 - `Timecode.cs` (68) Timecode
-- `Timeline.cs` (195) FrameRate, ProjectResolution, ProjectAudio, Timeline, ITimelineOperations
+- `Timeline.cs` (211) FrameRate, ProjectResolution, ProjectAudio, Timeline, ITimelineOperations, RemoveAttributesOptions
 - `Track.cs` (60) Track, ITrackOperations
 - `Transition.cs` (222) TransitionType, Transition, TransitionSettings, TransitionEdge, ITransitionOperations
 
@@ -61,7 +61,7 @@
 - `Errors.cs` (120) ClipErrors
 - `Excise.cs` (65) ClipOperations : IClipOperations
 - `LengthAndGap.cs` (384) ClipGapPair, ClipOperations : IClipOperations - Two neighbouring clips of one track (nothing between them) that are both in the request, and the empty space between them.
-- `Main.cs` (569) ClipOperations : IClipOperations
+- `Main.cs` (648) ClipOperations : IClipOperations
 - `Move.cs` (748) MoveProfileTelemetry, ClipOperations : IClipOperations
 - `Multicam.cs` (111) MulticamOps - Builds synced multi-angle SequenceAssets and performs live-cut angle switching.
 - `Nesting.cs` (920) ClipOperations : IClipOperations - Every clip that plays a sequence shares the same asset (and so the same timeline): copy / paste and duplicate keep sharing it, a change to the sequence shows everywhere.
@@ -100,7 +100,7 @@
 - `Main.cs` (257) SharedTransforms - FRAMES here are frames of the TIMELINE the clips sit in, NOT clip-local frames (unlike EffectOperations): a group's movement is the same for every member at the same moment, so its keys have to be where the playhead is, 
 
 ## Features/Panels/TimelinePanel/Core/Operations/Timeline/
-- `Clipboard.cs` (409) TimelineClipboard, TimelineOperations
+- `Clipboard.cs` (561) TimelineClipboard, TimelineOperations
 - `Errors.cs` (20) TimelineErrors
 - `Main.cs` (330) TimelineOperations : ITimelineOperations
 
@@ -116,9 +116,9 @@
 ## Features/Panels/TimelinePanel/Features/Clip/
 - `Clip.AssetPlacement.cs` (754) AssetPlacement - Puts assets from the asset panel on the timeline.
 - `Clip.AssetUsage.cs` (109) AssetUsage - Finds and removes the clips that use assets, in EVERY timeline of the project (the project's own sequence and all nested sequences), not just the one on screen.
-- `Clip.Commands.cs` (724) ClipCommands : IClipCommands, ISingleton<ClipCommands>
+- `Clip.Commands.cs` (752) ClipCommands : IClipCommands, ISingleton<ClipCommands>
 - `Clip.ExternalDropPreview.cs` (288) ExternalDropPreview : IDisposable - The ghost clips of a drop from Explorer.
-- `Clip.Interactions.cs` (770) ClipInteractions : IInputListener, ISingleton<ClipInteractions> - Dragging above the top track (no scrolling needed, the pointer may even leave the canvas) targets tracks that do not exist yet, each assumed to be Config.DefaultTrackHeight tall.
+- `Clip.Interactions.cs` (939) ClipInteractions : IInputListener, ISingleton<ClipInteractions> - Dragging above the top track (no scrolling needed, the pointer may even leave the canvas) targets tracks that do not exist yet, each assumed to be Config.DefaultTrackHeight tall.
 - `Clip.RateStretch.cs` (477) RateStretchInteractions : IInputListener, ISingleton<RateStretchInteractions> - The pointer is tracked in content space (frame), so wheel scrolling and zooming keep the edge under the cursor.
 - `Clip.Razor.cs` (175) RazorInteractions : IInputListener, ISingleton<RazorInteractions> - A click on a locked track, on the very first / last frame of a clip, or outside any clip cuts nothing (the playhead buzzes, see CommandFailure).
 - `Clip.Resize.cs` (714) ClipResizeInteractions : IInputListener, ISingleton<ClipResizeInteractions> - Hover : the trim cursor ('[' for the head, ']' for the tail) shows while the pointer is over an edge (see TimelineCursorController).
@@ -131,13 +131,17 @@
 - `Clip.TrackSelect.cs` (338) TrackSelectInteractions : IInputListener, ISingleton<TrackSelectInteractions> - Hover : the clips a click would select are highlighted (Shift switches between all tracks and one track).
 
 ## Features/Panels/TimelinePanel/Features/Clip/ClipOptionsWindow/
+- `AudioGainWindow.cs` (495) AudioGainMode, AudioGainResult, AudioGainWindow : ISingleton<AudioGainWindow>
 - `Blueprint.cs` (32) ClipColorChange, ClipOptionsWindowResult, IClipOptionsWindowOperations - A colour edit. Color null = back to the clip type's default colour.
 - `Clip.Window.cs` (460) ClipOptionsWindow : IClipOptionsWindowOperations, ISingleton<ClipOptionsWindow> - The clip options dialog: a real window owned by the main window (modal, so the timeline cannot change underneath it).
 - `RenameSequenceWindow.cs` (132) RenameSequenceResult, RenameSequenceWindow : ISingleton<RenameSequenceWindow> - What the dialog returns: the typed name and whether several sequences get a numbered suffix.
 - `SequenceSettingsWindow.cs` (262) SequenceSettingsResult, SequenceSettingsWindow : ISingleton<SequenceSettingsWindow> - Result of the Sequence Settings dialog.
 
+## Features/Panels/TimelinePanel/Features/Clip/RemoveAttributesWindow/
+- `RemoveAttributesWindow.cs` (391) RemoveAttributesWindow : ISingleton<RemoveAttributesWindow> - Selective "Remove Attributes" modal dialog matching ClipOptionsWindow styling.
+
 ## Features/Panels/TimelinePanel/Features/Effect/
-- `Effect.Commands.cs` (581) EffectCommands : IEffectCommands, ISingleton<EffectCommands>
+- `Effect.Commands.cs` (584) EffectCommands : IEffectCommands, ISingleton<EffectCommands>
 
 ## Features/Panels/TimelinePanel/Features/Marker/
 - `Marker.Commands.cs` (268) MarkerCommands : IMarkerCommands, ISingleton<MarkerCommands>
@@ -152,11 +156,11 @@
 ## Features/Panels/TimelinePanel/Features/Timeline/
 - `CommandFailure.cs` (35) CommandFailure - How a command reports that it failed.
 - `Playhead.cs` (79) Playhead - Playhead feedback. Buzz is the "you can't do that" signal: the needle and its cap shake sideways and turn red for a moment.
-- `Timeline.Commands.cs` (354) TimelineCommands : ITimelineCommands, ISingleton<TimelineCommands>
+- `Timeline.Commands.cs` (411) TimelineCommands : ITimelineCommands, ISingleton<TimelineCommands>
 - `Timeline.Hover.Debug.cs` (176) TimelineHoverDebugPanel : UserControl - Live read-out of TimelineHoverState.
 - `Timeline.Hover.State.cs` (532) TimelineHoverState : IInputListener, ISingleton<TimelineHoverState> - Every GlobalHover slot is filled from the canvas hit (timeline, track, clip, transition); markers have no hit test yet.
-- `Timeline.Input.cs` (1299) TimelineInput : IInputListener, ISingleton<TimelineInput>
-- `Timeline.Menus.cs` (402) TimelineMenus - Builds every timeline context menu in one place: ruler, empty lane space, marker flag and clip.
+- `Timeline.Input.cs` (1317) TimelineInput : IInputListener, ISingleton<TimelineInput>
+- `Timeline.Menus.cs` (943) TimelineMenus - Builds every timeline context menu in one place: ruler, empty lane space, marker flag and clip.
 - `Timeline.Sessions.cs` (18) TimelineSessions : ITimelineSessions, ISingleton<TimelineSessions>
 - `Timeline.Snapping.cs` (430) SnapSession, EdgeSnap - Snap targets : frame 0, playhead, work-area in/out, markers and every edge of every clip that is NOT moving.
 - `Timeline.Sync.cs` (27) TimelineSync : IUISyncable<Timeline>, ISingleton<TimelineSync>
@@ -165,29 +169,29 @@
 - `TimelineCursorShapes.cs` (252) TimelineCursorShapes - To change a cursor, edit its path data here.
 - `TimelineCursors.cs` (19) TimelineCursors - Usage: CursorService.Instance.Set(TimelineCursors.Get(TimelineCursor.ClipTrimHead)); CursorService.Instance.Clear();
 - `TimelineNavigatorBar.cs` (237) TimelineNavigatorBar : Control - Premiere-style horizontal navigator: a pill showing the visible part of the timeline with a round handle at each end.
-- `TimelineToolbar.cs` (395) TimelineChip : Border, TimelineToolbarItems, ToolIcons - Compact toolbar for the timeline sidebar corner: a flat dropdown chip for the active tool and one for the select type.
+- `TimelineToolbar.cs` (406) TimelineChip : Border, TimelineToolbarItems, ToolIcons - Compact toolbar for the timeline sidebar corner: a flat dropdown chip for the active tool and one for the select type.
 - `TimelineVerticalNavigatorBar.cs` (290) TimelineVerticalNavigatorBar : Control - Vertical twin of TimelineNavigatorBar: a pill showing the visible part of the track stack with a round handle at each end.
 
 ## Features/Panels/TimelinePanel/Features/Timeline/Canvas/
-- `Timeline.Canvas.Contract.cs` (441) CanvasRect, EdgeZone : byte, CanvasHitTargetType : byte, ClipHit, TransitionHit, MarkerHit, +14 more - ========================================================================= 1.
+- `Timeline.Canvas.Contract.cs` (476) CanvasRect, EdgeZone : byte, CanvasHitTargetType : byte, ClipHit, TransitionHit, MarkerHit, +15 more - ========================================================================= 1.
 - `Timeline.Canvas.cs` (724) VeldridTimelineCanvas : TimelineCanvas
 
 ## Features/Panels/TimelinePanel/Features/Timeline/Canvas/Layout/
 - `TextTransitionMarkers.cs` (104) TextTransitionMarkers - A text animation of the Text Effects panel is not a Transition object: it is ordinary keys on the clip's Opacity, Transform and Text effects.
 - `TimelineLayout.cs` (548) TimelineLayout
 - `TimelinePalette.cs` (44) TimelinePalette - The colours of the timeline's own surfaces (lanes, ruler, dividers, work area), as the GPU wants them (plain RGBA 0..1).
-- `TimelineSceneBuilder.cs` (1598) GpuItemInstance, TimelineSceneBuilder
+- `TimelineSceneBuilder.cs` (1647) GpuItemInstance, TimelineSceneBuilder
 - `TransitionPreviewResolver.cs` (327) TransitionPreviewResolver - It mirrors what the engine does on release (Move / Resize -> ValidateAndUpdateTransition, ResolveDualTransitionOverlaps, IsTransitionStillValid), but on view-state frames only.
 
 ## Features/Panels/TimelinePanel/Features/Timeline/Canvas/Rendering/
 - `SequenceWaveforms.cs` (167) SequenceWaveforms - The waveform of a sequence clip: the peaks of the audio clips inside the sequence (at any depth), laid out on the sequence's own time and added together.
 - `TextAtlasManager.cs` (774) TextAtlasManager : IDisposable
 - `TextLayer.cs` (197) TextAlign, TextStyle : IDisposable, TextLayer : IDisposable
-- `VeldridTimelineRenderer.cs` (706) QuadVertex, TimelineUniforms, VeldridTimelineRenderer : IDisposable
-- `WaveformPyramid.cs` (359) WaveformPyramid, WaveformStore : IDisposable - Per-channel peak amplitude data for one audio file, stored as a multi-resolution pyramid.
+- `VeldridTimelineRenderer.cs` (714) QuadVertex, TimelineUniforms, VeldridTimelineRenderer : IDisposable
+- `WaveformPyramid.cs` (382) WaveformPyramid, WaveformStore : IDisposable - Per-channel peak amplitude data for one audio file, stored as a multi-resolution pyramid.
 
 ## Features/Panels/TimelinePanel/Features/Timeline/Canvas/Shaders/
-- `TrackLane.frag` (878)
+- `TrackLane.frag` (908)
 - `TrackLane.vert` (135)
 
 ## Features/Panels/TimelinePanel/Features/Track/
@@ -218,5 +222,5 @@
 - `CommandManager.cs` (6) CommandManager
 - `PlaybackManager.cs` (391) PlaybackManager : ISingleton<PlaybackManager>
 - `SessionManager.cs` (85) SessionManager
-- `ShortcutManager.cs` (234) ShortcutManager
+- `ShortcutManager.cs` (235) ShortcutManager
 - `SyncManager.cs` (93) SyncManager

@@ -34,14 +34,7 @@ internal static class AudioMixer
                 continue;
             }
 
-            float panL = 1f, panR = 1f;
-            if (MathF.Abs(s.Pan) > 0.001f)
-            {
-                float angle = (Math.Clamp(s.Pan, -1f, 1f) + 1f) * (MathF.PI * 0.25f);
-                const float sqrt2 = 1.41421356f;
-                panL = MathF.Cos(angle) * sqrt2;
-                panR = MathF.Sin(angle) * sqrt2;
-            }
+            PanGains(s.Pan, out float panL, out float panR);
 
             float pkL = 0f, pkR = 0f;
             for (long n = a; n < b; n++)
@@ -73,6 +66,19 @@ internal static class AudioMixer
         {
             AudioMeterHub.ReportMaster(dst.Slice(0, frames * 2));
             AudioMeterHub.CommitTracks();
+        }
+    }
+
+    private static void PanGains(float pan, out float panL, out float panR)
+    {
+        panL = 1f;
+        panR = 1f;
+        if (MathF.Abs(pan) > 0.001f)
+        {
+            float angle = (Math.Clamp(pan, -1f, 1f) + 1f) * (MathF.PI * 0.25f);
+            const float sqrt2 = 1.41421356f;
+            panL = MathF.Cos(angle) * sqrt2;
+            panR = MathF.Sin(angle) * sqrt2;
         }
     }
 
@@ -203,14 +209,15 @@ internal static class AudioMixer
             if (!write)
                 continue;
 
+            PanGains(s.Pan, out float panL, out float panR);
             float pkL = 0f, pkR = 0f;
             for (int i = 0; i < count; i++)
             {
                 long n = start + i;
                 float g = GainAt(s, n);
                 int o = (int)(n - n0) * 2;
-                float oL = l[i] * g;
-                float oR = r[i] * g;
+                float oL = l[i] * g * panL;
+                float oR = r[i] * g * panR;
                 dst[o] += oL;
                 dst[o + 1] += oR;
                 float aL = MathF.Abs(oL), aR = MathF.Abs(oR);

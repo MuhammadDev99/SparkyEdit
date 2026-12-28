@@ -130,3 +130,22 @@ float4 main(in PSIn i) : SV_TARGET
     return acc / wsum + Touch();
 }
 )";
+
+// Composite the unblurred input (g_TexA, premultiplied) and the blurred result (g_TexB, premultiplied) using the effect's mask in g_FxM[0..3] / g_FxPts.
+// g_FxIn.y = picture aspect ratio, g_FxIn.zw = room (inRoomX, inRoomY) around the picture inside the texture.
+inline constexpr const char* kBlurMaskCompositePS = R"(
+float4 main(in PSIn i) : SV_TARGET
+{
+    EffectInput e = (EffectInput)0;
+    e.uv     = (i.UV - 0.5) * (1.0 + 2.0 * g_FxIn.zw) + 0.5;
+    e.aspect = max(g_FxIn.y, 0.0001);
+    e.mask0  = g_FxM[0];
+    e.mask1  = g_FxM[1];
+    e.mask2  = g_FxM[2];
+    e.mask3  = g_FxM[3];
+    float  cov  = SparkyMaskCoverage(e);
+    float4 orig = g_TexA.SampleLevel(g_Sampler, i.UV, 0);
+    float4 blur = g_TexB.SampleLevel(g_Sampler, i.UV, 0);
+    return lerp(orig, blur, cov) + Touch();
+}
+)";

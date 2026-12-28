@@ -1,0 +1,21 @@
+{
+  "id": "darksigmacc",
+  "name": "Dark Sigma CC",
+  "description": "Viral dark moody Sigma and cold cinematic TikTok CC: deep crushed obsidian blacks, steel-blue shadow toning, desaturated muted midtones, crisp metallic local clarity, dark edge vignette, and cool silver highlights. Drop on an Adjustment Layer or clip.",
+  "category": "Viral",
+  "shader": "darksigmacc.hlsl",
+  "passes": [
+    { "name": "blur_d1", "entry": "Down",  "scale": 0.5,  "input": "source",  "format": "r11g11b10f" },
+    { "name": "blur_d2", "entry": "Down",  "scale": 0.25, "input": "blur_d1", "format": "r11g11b10f" },
+    { "name": "blur_up", "entry": "Up",    "scale": 0.5,  "input": "blur_d2", "extra": ["blur_d1"], "format": "r11g11b10f" },
+    { "name": "final",   "entry": "Final", "scale": 1.0,  "input": "source",  "extra": ["blur_up"] }
+  ],
+  "params": [
+    { "name": "Darkness",   "default": 45, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Clarity",    "default": 60, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Cold Tone",  "default": 55, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Desaturate", "default": 65, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Vignette",   "default": 50, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 },
+    { "name": "Contrast",   "default": 50, "min": 0, "max": 100, "step": 1, "unit": "%", "decimals": 0 }
+  ]
+}

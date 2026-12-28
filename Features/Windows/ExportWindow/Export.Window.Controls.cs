@@ -214,12 +214,15 @@ public sealed partial class ExportWindow
     }
 
     /// <summary>One "name   value" line of the summary; the value is returned so it can be updated.</summary>
-    private static TextBlock SummaryRow(Grid grid, string name, int row)
+    private static TextBlock SummaryRow(Grid grid, string name, int row) => SummaryRow(grid, name, row, out _);
+
+    /// <summary>One "name   value" line of the summary; returns the value and outputs the key label so both can be toggled together.</summary>
+    private static TextBlock SummaryRow(Grid grid, string name, int row, out TextBlock keyBlock)
     {
         grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        var key = new TextBlock { Text = name, FontSize = 13, Foreground = ThemeColors.Neutral[10], VerticalAlignment = VerticalAlignment.Top };
+        keyBlock = new TextBlock { Text = name, FontSize = 13, Foreground = ThemeColors.Neutral[10], VerticalAlignment = VerticalAlignment.Top };
         var value = new TextBlock { FontSize = 14, Foreground = ThemeColors.Neutral[14], TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Top };
-        AddCell(grid, key, 0, row);
+        AddCell(grid, keyBlock, 0, row);
         AddCell(grid, value, 1, row);
         return value;
     }
@@ -283,14 +286,23 @@ public sealed partial class ExportWindow
     // =====================================================================
 
     private static readonly string[] KnownExtensions = [".mp4", ".mov", ".webm", ".mkv", ".png"];
+    private static readonly string[] KnownAudioExtensions = [".wav", ".mp3", ".flac", ".m4a", ".ogg", ".opus"];
 
     /// <summary>The path without a video extension ("a/b.mp4" -> "a/b", "a/My.Project" stays).</summary>
     private static string StripKnownExtension(string path) =>
         KnownExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) ? Path.ChangeExtension(path, null) : path;
 
+    /// <summary>The path without an audio extension ("a/b.wav" -> "a/b", "a/My.Project" stays).</summary>
+    private static string StripKnownAudioExtension(string path) =>
+        KnownAudioExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) ? Path.ChangeExtension(path, null) : path;
+
     /// <summary>The path with the extension of the format ("" for a folder of pictures).</summary>
     private static string WithFormat(string path, ExportCodec codec) =>
         codec == ExportCodec.PngSequence ? StripKnownExtension(path) : StripKnownExtension(path) + ExportFormats.Extension(codec);
+
+    /// <summary>The path with the extension of the audio format.</summary>
+    private static string WithAudioFormat(string path, ExportAudioFormat format) =>
+        StripKnownAudioExtension(path) + ExportAudioFormats.Extension(format);
 
     /// <summary>The path itself, or "name (2)" when that exists already, so the suggested name never overwrites anything.</summary>
     private static string FreeName(string path, ExportCodec codec)
@@ -304,6 +316,21 @@ public sealed partial class ExportWindow
         {
             string candidate = WithFormat($"{bare} ({i})", codec);
             if (!Taken(candidate))
+                return candidate;
+        }
+        return path;
+    }
+
+    /// <summary>The audio path itself, or "name (2)" when that exists already, so the suggested name never overwrites anything.</summary>
+    private static string FreeAudioName(string path, ExportAudioFormat format)
+    {
+        if (!File.Exists(path))
+            return path;
+        string bare = StripKnownAudioExtension(path);
+        for (int i = 2; i < 100; i++)
+        {
+            string candidate = WithAudioFormat($"{bare} ({i})", format);
+            if (!File.Exists(candidate))
                 return candidate;
         }
         return path;
